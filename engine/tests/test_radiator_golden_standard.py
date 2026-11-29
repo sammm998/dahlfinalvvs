@@ -234,3 +234,19 @@ def test_service_golden_from_list_and_drawing(tmp_path_factory):
         g = c.get(f"/api/drawings/{did}/radiators/golden", headers=H)
         assert g.status_code == 200, g.text
         assert g.json()["summary"]["radiators"] == 7 and g.json()["notice"] is None
+
+
+def test_ocr_lines_with_nr40_labels_and_kv_effects_are_read():
+    import pymupdf
+    from vvs_engine import radiators as R
+    doc = pymupdf.open()
+    page = doc.new_page(width=800, height=600)
+    lines = [(100, 100, 160, 108, "NR40-33-318"), (100, 110, 150, 118, "700W/0,17"),
+             (400, 300, 460, 308, "NR40-22-309"), (400, 310, 450, 318, "250W/0,07"), (50, 50, 90, 58, "A02-214")]
+    r = R.read_page(page, 0, lines=lines)
+    got = {x["designation"]: (x["w"], x["kv"], x["h"], x["l"], x["kind"]) for x in r["radiators"]}
+    assert got == {"NR40 33-318": (700, 0.17, 300, 1800, "ventil"), "NR40 22-309": (250, 0.07, 300, 900, "ventil")}
+    row = G.rows_from_reader({"summary": R.summary(r["radiators"])})
+    res = G.run(row)["results"]
+    assert {x["source_text"]: x["rsk"] for x in res}["NR40 22-309"] == "6672283"   # vändbar D22 300x900
+    assert "E005" in next(x for x in res if x["source_text"] == "NR40 33-318")["deviations"]  # typ 33 kräver H/V

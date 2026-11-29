@@ -46,23 +46,25 @@ from typing import Any
 HERE = Path(__file__).parent
 
 # tillverkarens kod: familj, typ, höjd i dm och längd i dm (TPv4 22-218 = typ 22, 200 x 1800)
-DESIG_DM = re.compile(r"(?<![A-ZÅÄÖ0-9])(?:(?P<count>\d{1,2})\s*[x×*]\s*)?(?P<fam>TPV4|TP\s?V4|TPV|FCV|CV|PCV|TP|PC|C)\s?"
+DESIG_DM = re.compile(r"(?<![A-ZÅÄÖ0-9])(?:(?P<count>\d{1,2})\s*[x×*]\s*)?(?P<fam>TPV4|TP\s?V4|TPV|FCV|CV|PCV|NR\s?40|GRAD\s?40|G40|TP|PC|C)[\s\-–]?"
                       r"(?P<type>10|11|20|21|22|30|33)\s?[-–\s]\s?(?P<h>[1-9])(?P<l>\d{2})(?![\d.,])", re.I)
 # millimeterform: C22-300-1200, K22 300x1200, D22-300-1200
 DESIG_MM = re.compile(r"(?<![A-ZÅÄÖ0-9])(?:(?P<count>\d{1,2})\s*[x×*]\s*)?(?P<fam>TPV4|TPV|FCV|CV|PCV|TP|PC|C|K|D|KV)\s?"
                       r"(?P<type>10|11|20|21|22|30|33)\s?[-–\s]\s?(?P<h>\d{3})\s?[-x×]\s?(?P<l>\d{3,4})(?![\d.,])", re.I)
 EFFECT = re.compile(r"(?<![\d,.])(?P<w>\d{2,5})\s*W(?![a-zåäö])(?:\s*[-–/]?\s*(?P<q>\d{1,4}(?:[.,]\d+)?)\s*l/h)?"
-                    r"(?:\s*[-–/]?\s*Kv\s*=?\s*(?P<kv>\d+(?:[.,]\d+)?))?", re.I)
+                    r"(?:\s*[-–/]?\s*Kv\s*=?\s*(?P<kv>\d+(?:[.,]\d+)?))?"
+                    r"(?:\s*/\s*(?P<kv2>\d[.,]\d{1,3})(?![\d]))?", re.I)
 HUS = re.compile(r"^HUS\s+(\d{1,2})$", re.I)
 LGH = re.compile(r"^LGH\s+(\d{3,5})$", re.I)
 ROOM = re.compile(r"^(SOVRUM|KÖK/VARDAGSRUM|KÖK|VARDAGSRUM|VARDAGS|ALLRUM|RUM|HALL|ENTRÉ|ENTRE|BAD|BAD/TVÄTT|WC|DUSCH|TVÄTT|"
                   r"KLK|ARB\.RUM|ARBETSRUM|KONTOR|PASSAGE|TRAPPHUS|KORRIDOR|MATRUM|GROVENTRÉ|FÖRRÅD|TEKNIK|KONFERENS|"
                   r"PERSONALRUM|OMKLÄDNING|LOKAL|GYM|SAMLINGSLOKAL|KLASSRUM|GRUPPRUM)\b", re.I)
 
-VALVE_FAMILIES = {"TPV4", "TPV", "TP", "FCV", "CV", "PCV", "D", "KV"}
+VALVE_FAMILIES = {"TPV4", "TPV", "TP", "FCV", "CV", "PCV", "D", "KV", "NR40", "G40", "GRAD40"}
 MAKERS = {"TPV4": ("Purmo", "Thermopanel V4"), "TPV": ("Purmo", "Thermopanel V4"), "TP": ("Purmo", "Thermopanel"),
           "FCV": ("Purmo", "Plan Ventil Compact"), "CV": ("Purmo", "Ventil Compact"), "PCV": ("Purmo", "Ventil Compact"),
-          "C": ("Purmo", "Compact"), "PC": ("Purmo", "Compact"), "K": ("", "kompakt"), "D": ("", "ventil"), "KV": ("", "ventil")}
+          "C": ("Purmo", "Compact"), "PC": ("Purmo", "Compact"), "K": ("", "kompakt"), "D": ("", "ventil"), "KV": ("", "ventil"),
+          "NR40": ("", "NR40 (ventilradiator)"), "G40": ("Grad-IN", "G40"), "GRAD40": ("Grad-IN", "G40")}
 TYPE_ORDER = ["10", "11", "20", "21", "22", "30", "33"]
 DEFAULT_TEMPS = (55.0, 45.0, 20.0)
 
@@ -108,7 +110,7 @@ def parse_designation(text: str) -> list[dict[str, Any]]:
             name = m.group(0).strip()
             if m.group("count"):
                 name = re.sub(r"^\d{1,2}\s*[x×*]\s*", "", name)
-            fam_disp = "TPv4" if fam in ("TPV4", "TPV") else fam
+            fam_disp = "TPv4" if fam in ("TPV4", "TPV") else "G40" if fam == "GRAD40" else fam
             designation = (f"{fam_disp} {m.group('type')}-{h // 100}{l // 100:02d}" if unit == "dm"
                            else f"{fam_disp}{m.group('type')}-{h}-{l}")
             out.append({"designation": designation, "written": name, "family": fam, "maker": maker, "series": series,
@@ -120,10 +122,10 @@ def parse_designation(text: str) -> list[dict[str, Any]]:
 
 def parse_effect(text: str) -> dict[str, Any] | None:
     m = EFFECT.search(text)
-    if not m or not (m.group("q") or m.group("kv") or re.search(r"\d\s*W\s*$", text.strip())):
+    if not m or not (m.group("q") or m.group("kv") or m.group("kv2") or re.search(r"\d\s*W\s*$", text.strip())):
         return None
     f = lambda s: float(s.replace(",", ".")) if s else None
-    return {"w": int(m.group("w")), "flow_lh": f(m.group("q")), "kv": f(m.group("kv"))}
+    return {"w": int(m.group("w")), "flow_lh": f(m.group("q")), "kv": f(m.group("kv") or m.group("kv2"))}
 
 
 def _lines_of_page(page) -> list[tuple[float, float, float, float, str]]:
@@ -183,9 +185,55 @@ def _zones(lines, points: list[tuple[float, float]]) -> tuple[list[str], dict[st
     return [f"Hus {keys[a]}" for a in assign], {"method": method, "zones": [f"Hus {k}" for k in keys]}
 
 
-def read_page(page, page_no: int = 0) -> dict[str, Any]:
+def _ocr_lines(page, dpi: int = 250) -> list[tuple[float, float, float, float, str]]:
+    """Textrader ur sidans bild med tesseract, för blad där texten är utritad som linjer (vektoriserad vid
+    PDF-utskrift). Läses i överlappande rutor; samma rad läst i två rutor räknas en gång."""
+    import numpy as np
+    import pymupdf
+    import pytesseract
+    s = dpi / 72.0
+    W, H = page.rect.width, page.rect.height
+    tile = 2000 / s
+    rows: list[tuple[float, float, float, float, str]] = []
+    y = 0.0
+    while y < H:
+        x = 0.0
+        while x < W:
+            clip = pymupdf.Rect(x, y, min(W, x + tile), min(H, y + tile))
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(s, s), clip=clip, colorspace=pymupdf.csGRAY)
+            img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width)
+            d = pytesseract.image_to_data(img, config="--psm 11", output_type=pytesseract.Output.DICT)
+            grp: dict[tuple, list] = defaultdict(list)
+            for i, w in enumerate(d["text"]):
+                if w.strip() and float(d["conf"][i]) > 30:
+                    grp[(d["block_num"][i], d["par_num"][i], d["line_num"][i])].append(i)
+            for idx in grp.values():
+                txt = " ".join(d["text"][i].strip() for i in idx)
+                txt = re.sub(r"NR\s?4\W?0", "NR40", txt)          # OCR läser 40 som 4&0
+                x0 = min(d["left"][i] for i in idx) / s + clip.x0
+                y0 = min(d["top"][i] for i in idx) / s + clip.y0
+                x1 = max(d["left"][i] + d["width"][i] for i in idx) / s + clip.x0
+                y1 = max(d["top"][i] + d["height"][i] for i in idx) / s + clip.y0
+                if any(t == txt and abs(a - x0) < 3 and abs(b - y0) < 3 for a, b, _, _, t in rows):
+                    continue
+                rows.append((x0, y0, x1, y1, txt))
+            x += tile * 0.9
+        y += tile * 0.9
+    return rows
+
+
+def ocr_available() -> bool:
+    try:
+        import pytesseract
+        pytesseract.get_tesseract_version()
+        return True
+    except Exception:                                      # noqa: BLE001 - utan tesseract: ingen OCR
+        return False
+
+
+def read_page(page, page_no: int = 0, lines: list | None = None) -> dict[str, Any]:
     """Radiatorerna på en sida (pymupdf.Page) med effekt, flöde, Kv, hus, lägenhet och närmaste rum."""
-    lines = _lines_of_page(page)
+    lines = _lines_of_page(page) if lines is None else lines
     labels, effects = [], []
     for ln in lines:
         found = parse_designation(ln[4])
@@ -232,18 +280,33 @@ def read_page(page, page_no: int = 0) -> dict[str, Any]:
             "text_lines": len(lines)}
 
 
-def read_pdf(path: str, pages: list[int] | None = None) -> dict[str, Any]:
+def read_pdf(path: str, pages: list[int] | None = None, ocr: bool = True, max_ocr_pages: int = 6) -> dict[str, Any]:
     import pymupdf
     doc = pymupdf.open(path)
     sheets = []
+    ocr_ok = None
     for i in pages if pages is not None else range(doc.page_count):
         if 0 <= i < doc.page_count:
-            sheets.append(read_page(doc[i], i))
+            sh = read_page(doc[i], i)
+            if not sh["radiators"] and ocr and max_ocr_pages > 0:
+                ocr_ok = ocr_available() if ocr_ok is None else ocr_ok
+                if ocr_ok:
+                    max_ocr_pages -= 1
+                    o = read_page(doc[i], i, lines=_ocr_lines(doc[i]))
+                    if o["radiators"]:
+                        for r in o["radiators"]:
+                            r["source"] = "ocr"
+                        o["ocr"] = True
+                        sh = o
+            sheets.append(sh)
     rads = [r for s in sheets for r in s["radiators"]]
     for k, r in enumerate(rads, 1):
         r["nr"] = k
     no_text = [s["page"] for s in sheets if s["text_lines"] == 0]
     notice = None
+    if any(s.get("ocr") for s in sheets):
+        notice = ("Radiatortexten är utritad som linjer i PDF:en och har lästs med OCR. Kontrollera antal och "
+                  "beteckningar mot ritningen - OCR kan missa eller feltolka enstaka etiketter.")
     if not rads:
         notice = ("Inga radiatorbeteckningar hittades som text i ritningen. Om beteckningarna syns på ritningen är de "
                   "utritade som linjer (vektoriserad text vid PDF-utskrift) och kan inte läsas utan OCR. Ladda upp en "

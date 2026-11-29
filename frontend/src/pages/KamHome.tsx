@@ -36,7 +36,7 @@ export default function KamHomePage() {
           {list.length === 0 && <p className="muted small">{tr("Inga förhandlingar ännu.")}</p>}
           <table className="qty small"><tbody>{list.map((n) => (
             <tr key={n.id}><td><Link to={`/kam/${n.id}`}><b>{n.name}</b></Link><div className="muted">{n.customer} {n.kundnr ? `· ${n.kundnr}` : ""}</div></td>
-              <td><span className="badge small">{tr(STATUS[n.status] || n.status)}</span></td>
+              <td><span className="badge small">{tr(STATUS[n.status] || n.status)}</span>{n.shared && <span className="badge small" style={{ marginLeft: 4 }}>{tr("Delad")}</span>}</td>
               <td className="muted">{trf("{0} justerade grupper", n.n_adjusted)}</td><td className="muted">{(n.updated_at || "").slice(0, 10)}</td></tr>))}</tbody></table>
         </section>
       </div>

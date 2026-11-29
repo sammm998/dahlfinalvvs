@@ -131,6 +131,7 @@ export const api = {
   negUpdate: (id: string, body: any) => req(`/api/kam/negotiations/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   negDelete: (id: string) => req(`/api/kam/negotiations/${id}`, { method: "DELETE" }),
   negUpload: (id: string, files: File[]) => { const fd = new FormData(); files.forEach((f) => fd.append("files", f)); return req(`/api/kam/negotiations/${id}/files`, { method: "POST", body: fd }); },
+  negImportUrl: (id: string, url: string) => req(`/api/kam/negotiations/${id}/import-url`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) }),
   negReset: (id: string) => req(`/api/kam/negotiations/${id}/files/reset`, { method: "POST" }),
   negGroups: (id: string) => req(`/api/kam/negotiations/${id}/groups`),
   negAdjust: (id: string, body: any) => req(`/api/kam/negotiations/${id}/adjustments`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),

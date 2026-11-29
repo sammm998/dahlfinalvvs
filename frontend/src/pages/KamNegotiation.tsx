@@ -155,7 +155,7 @@ export default function KamNegotiationPage() {
     <main>
       <style>{VIZ_CSS}</style>
       <p className="small no-print"><Link to="/kam">← {tr("KAM")}</Link></p>
-      <h1 style={{ marginBottom: 4 }}>{neg.name} <span className="badge">{tr(STATUS[neg.status] || neg.status)}</span></h1>
+      <h1 style={{ marginBottom: 4 }}>{neg.name} <span className="badge">{tr(STATUS[neg.status] || neg.status)}</span>{neg.shared && <span className="badge" style={{ marginLeft: 6 }} title={tr("Alla inloggade ser och kan arbeta i den här förhandlingen")}>{tr("Delad")}</span>}</h1>
       <p className="muted small">{trf("Kund {0} · kundnr {1} · gäller från {2}", neg.customer || "–", neg.kundnr || "–", neg.valid_from || "–")} · <span className="warn">{tr("Simulerad – ingen M3-koppling, underlaget läses ur filer")}</span></p>
       <div className="row no-print" style={{ gap: 6, flexWrap: "wrap", margin: "10px 0" }}>
         {([["underlag", "Underlag"], ["oversikt", "Översikt"], ["justering", "Justeringsvy"], ["insikter", "Insikter och förslag"], ["kund", "Kundpresentation"], ["attest", "Attest och export"]] as const).map(([k, l]) => (
@@ -195,6 +195,7 @@ const NEEDS: { key: string; label: string; ok: (s: any) => boolean; what: string
 
 function Underlag({ neg, setNeg, busy, setBusy, setErr, reload }: any) {
   const [files, setFiles] = useState<File[]>([]);
+  const [url, setUrl] = useState("");
   const [meta, setMeta] = useState({ name: neg.name, customer: neg.customer, kundnr: neg.kundnr, valid_from: neg.valid_from });
   const s = neg.data_status || {};
   const running = neg.job?.state === "running";
@@ -212,6 +213,14 @@ function Underlag({ neg, setNeg, busy, setBusy, setErr, reload }: any) {
         <div className="row" style={{ gap: 8, marginTop: 8 }}>
           <button className="small" disabled={!files.length || running || !!busy} onClick={upload}>{busy === "up" ? tr("Laddar upp…") : tr("Läs in")}</button>
           {neg.files?.length > 0 && <button className="ghost small" disabled={running} onClick={async () => { if (confirm(tr("Töm underlaget? Justeringarna sparas."))) { setNeg(await api.negReset(neg.id)); await reload(); } }}>{tr("Töm underlaget")}</button>}
+        </div>
+        <p className="small muted" style={{ marginTop: 12, marginBottom: 4 }}>{tr("Eller hämta filerna från en delad länk (Google Drive eller annan https-länk, gärna en zip med allt). Servern hämtar dem – inga stora uppladdningar genom webbläsaren.")}</p>
+        <div className="row" style={{ gap: 8 }}>
+          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://drive.google.com/file/d/…" style={{ flex: 1, minWidth: 240 }} disabled={running} />
+          <button className="secondary small" disabled={!url.trim() || running || !!busy} onClick={async () => {
+            setBusy("url"); setErr("");
+            try { setNeg(await api.negImportUrl(neg.id, url.trim())); setUrl(""); } catch (e: any) { setErr(e.message); } finally { setBusy(""); }
+          }}>{tr("Hämta från länk")}</button>
         </div>
         {neg.job?.state && <p className={`small ${neg.job.state === "error" ? "error" : ""}`} style={{ marginTop: 8 }}>
           {running ? "⏳ " : neg.job.state === "done" ? "✓ " : ""}{neg.job.step}{neg.job.state === "done" && neg.job.groups ? ` – ${trf("{0} artiklar i {1} kalkylgrupper", neg.job.articles, neg.job.groups)}` : ""}
@@ -231,6 +240,9 @@ function Underlag({ neg, setNeg, busy, setBusy, setErr, reload }: any) {
           <label key={k} className="small" style={{ display: "block", marginBottom: 6 }}>{tr({ name: "Namn", customer: "Kund", kundnr: "Kundnummer", valid_from: "Gäller från" }[k])}<br />
             <input value={(meta as any)[k] || ""} onChange={(e) => setMeta({ ...meta, [k]: e.target.value })} style={{ width: "100%" }} /></label>))}
         <button className="secondary small" onClick={async () => { try { setNeg(await api.negUpdate(neg.id, meta)); } catch (e: any) { setErr(e.message); } }}>{tr("Spara")}</button>
+        <label className="small row" style={{ gap: 6, alignItems: "center", marginTop: 12 }}>
+          <input type="checkbox" checked={!!neg.shared} onChange={async (e) => { try { setNeg(await api.negUpdate(neg.id, { shared: e.target.checked })); } catch (er: any) { setErr(er.message); } }} />
+          {tr("Dela med alla inloggade (t.ex. KAM-chef och säljare)")}</label>
       </section>
     </div>
   );
