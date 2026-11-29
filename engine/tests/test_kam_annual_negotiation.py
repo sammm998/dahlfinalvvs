@@ -281,3 +281,62 @@ def test_price_basis_alone_does_not_bring_articles_into_the_basket():
     assert "999" not in {r["artnr"] for r in K.compute_articles(inp)}
     K.merge(inp, "bruttolista", {"articles": {"999": {"brutto_nu": 20.0}}})
     assert "999" in {r["artnr"] for r in K.compute_articles(inp)}
+
+
+def test_drive_links_become_direct_downloads_and_zips_are_unpacked(tmp_path):
+    import os
+    import sys
+    import zipfile
+    sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "backend")))
+    from app.kam_negotiation import _expand, direct_url
+    assert direct_url("https://drive.google.com/file/d/AbCdEfGhIjKlMnOpQrStUvWxYz012345/view?usp=sharing") == \
+        "https://drive.usercontent.google.com/download?id=AbCdEfGhIjKlMnOpQrStUvWxYz012345&export=download&confirm=t"
+    assert direct_url("https://example.com/a.zip") == "https://example.com/a.zip"
+    with pytest.raises(ValueError):
+        direct_url("http://example.com/a.zip")
+    z = tmp_path / "mapp.zip"
+    with zipfile.ZipFile(z, "w") as f:
+        f.writestr("mapp/Nya priser.xlsx", b"x")
+        f.writestr("mapp/Rabattbrev kund X.txt", b"AA1010   Namn  10.0")
+        f.writestr("mapp/bild.png", b"x")
+        f.writestr("mapp/tom.xlsx", b"")
+        f.writestr("../../utanfor.txt", b"AA1010 x 1.0")
+    got = _expand("mapp.zip", str(z), str(tmp_path), ["Rabattbrev kund X"])
+    names = sorted(n for n, _ in got)
+    assert names == ["Nya priser.xlsx", "utanfor.txt"]                 # bara läsbara filer, platta namn
+    assert all(os.path.dirname(p) == str(tmp_path) for _, p in got) and not z.exists()
+
+
+def test_shared_negotiation_is_visible_to_everyone(tmp_path_factory):
+    import os
+    import sys
+    tmp = tmp_path_factory.mktemp("kamshare")
+    os.environ["VVS_DATABASE_URL"] = f"sqlite:///{tmp}/test.db"
+    os.environ["VVS_STORAGE_ROOT"] = str(tmp / "storage")
+    os.environ["VVS_SECRET_KEY"] = "test"
+    sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "backend")))
+    for m in list(sys.modules):
+        if m == "app" or m.startswith("app."):
+            del sys.modules[m]
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.db import KamNegotiation, SessionLocal
+    from app.kam_negotiation import mark_interrupted
+    with TestClient(app) as c:
+        tok = lambda e: {"Authorization": "Bearer " + c.post("/api/auth/register", json={"email": e, "password": "hemligt1"}).json()["access_token"]}
+        A, B = tok("a@dahl.se"), tok("b@dahl.se")
+        n = c.post("/api/kam/negotiations", json={"customer": "Kund"}, headers=A).json()
+        assert c.get(f"/api/kam/negotiations/{n['id']}", headers=B).status_code == 404
+        assert c.put(f"/api/kam/negotiations/{n['id']}", json={"shared": True}, headers=A).json()["shared"] is True
+        assert c.get(f"/api/kam/negotiations/{n['id']}", headers=B).status_code == 200
+        assert c.put(f"/api/kam/negotiations/{n['id']}", json={"shared": False}, headers=B).status_code == 403
+        with SessionLocal() as db:
+            x = db.get(KamNegotiation, n["id"])
+            x.settings = {"shared": True}
+            x.job = {"state": "running", "step": "Läser"}
+            db.commit()
+        assert c.get(f"/api/kam/negotiations/{n['id']}", headers=B).json()["shared"] is True
+        assert [x["id"] for x in c.get("/api/kam/negotiations", headers=B).json()["negotiations"]] == [n["id"]]
+        assert mark_interrupted() == 1
+        assert c.get(f"/api/kam/negotiations/{n['id']}", headers=B).json()["job"]["state"] == "error"
+        assert c.post(f"/api/kam/negotiations/{n['id']}/import-url", json={"url": "ftp://x"}, headers=B).status_code == 422

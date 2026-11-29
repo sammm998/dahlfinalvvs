@@ -314,4 +314,10 @@ export const kam: Record<string, string> = {
   "Artikel Data / Artikelregister": "Article data / article register",
   "Korg-filerna (Artikelnr, BRV % Akt R12, Antal total Akt R12)": "The basket files (Art no, GM % R12, Total qty R12)",
   "Tabell med Leverantör, Prisförändring, Volym, Kommentar": "Table with Supplier, Price change, Volume, Comment",
+  "Eller hämta filerna från en delad länk (Google Drive eller annan https-länk, gärna en zip med allt). Servern hämtar dem – inga stora uppladdningar genom webbläsaren.": "Or fetch the files from a shared link (Google Drive or another https link, ideally a zip with everything). The server fetches them – no large uploads through the browser.",
+  "Hämta från länk": "Fetch from link",
+  "Alla inloggade ser och kan arbeta i den här förhandlingen": "Everyone signed in can see and work in this negotiation",
+  "Delad": "Shared",
+  "Radiatortexten är utritad som linjer i PDF:en och har lästs med OCR. Kontrollera antal och beteckningar mot ritningen - OCR kan missa eller feltolka enstaka etiketter.": "The radiator text is drawn as lines in the PDF and has been read with OCR. Check quantities and designations against the drawing – OCR can miss or misread individual labels.",
+  "Dela med alla inloggade (t.ex. KAM-chef och säljare)": "Share with everyone signed in (e.g. KAM manager and sales)",
 };

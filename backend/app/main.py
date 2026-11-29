@@ -98,6 +98,12 @@ async def _lifespan(_app: FastAPI):
             except Exception as e:                             # noqa: BLE001
                 print(f"[disk] kunde inte städa: {type(e).__name__}: {e}", flush=True)
         threading.Thread(target=_reclaim, name="disk-reclaim", daemon=True).start()
+        # KAM: avbrutna inläsningar markeras, och exempelförhandlingen (KAM-chefens underlag) läggs in en gång
+        try:
+            from .kam_seed import start as _kam_seed
+            _kam_seed()
+        except Exception as e:                                 # noqa: BLE001
+            print(f"[kam] start: {type(e).__name__}: {e}", flush=True)
     # jobb som var på väg när tjänsten senast stängde körs igen; ett RUNNING som ingen kör är en lögn på skärmen
     if os.environ.get("PYTEST_CURRENT_TEST") is None or os.environ.get("VVS_RESUBMIT_ON_START") == "1":
         from . import jobs as _jobs

@@ -53,6 +53,7 @@ export default function RadiatorPanel({ drawingId, onZoom }: { drawingId: string
           ? tr("Ritningen har ingen läsbar text (skannad bild) – radiatoretiketterna kan inte läsas. Ladda upp den ursprungliga PDF:en från CAD.")
           : tr("Inga radiatoretiketter hittades som text på ritningen (t.ex. TPv4 22-218, CV22-512, C22-300-1200). Syns beteckningarna ändå på ritningen är texten utritad som linjer vid PDF-utskriften och kan inte läsas – ladda upp en PDF utskriven med text, eller kundens radiatorlista som Excel under Kom igång.")}</p>)}
       {s?.total > 0 && (<>
+        {res.notice && <p className="warn small" style={{ marginTop: 8 }}>{tr(res.notice)}</p>}
         <div className="row small" style={{ gap: 8, marginTop: 8, flexWrap: "wrap" }}>
           <span className="badge">{trf("{0} radiatorer", s.total)}</span>
           <span className="badge">{trf("{0} W projekterat", kr(s.w_total))}</span>

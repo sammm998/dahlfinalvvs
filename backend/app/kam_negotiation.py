@@ -88,9 +88,13 @@ def _inputs(nid: str) -> dict[str, Any]:
     return inp
 
 
+def _visible(n: KamNegotiation, user: User) -> bool:
+    return n.created_by == user.id or (user.role or "member") == "admin" or bool((n.settings or {}).get("shared"))
+
+
 def _neg(db: Session, user: User, nid: str) -> KamNegotiation:
     n = db.get(KamNegotiation, nid)
-    if not n or (n.created_by != user.id and (user.role or "member") != "admin"):
+    if not n or not _visible(n, user):
         raise HTTPException(404, "Förhandlingen finns inte")
     return n
 
@@ -121,6 +125,7 @@ def _out(n: KamNegotiation, full: bool = True) -> dict[str, Any]:
     d["created_at"] = n.created_at.isoformat() if n.created_at else None
     d["updated_at"] = n.updated_at.isoformat() if n.updated_at else None
     d["n_adjusted"] = len([k for k, v in (n.adjustments or {}).items() if v is not None])
+    d["shared"] = bool((n.settings or {}).get("shared"))
     d["simulated"] = True
     if full:
         d["data_status"] = _load(n.id, "status") or {}
@@ -212,6 +217,98 @@ def _ingest(nid: str, paths: list[tuple[str, str]], user_email: str) -> None:
                 pass
 
 
+# ---------------------------------------------------------------- hämtning via länk (Drive, SharePoint-export, https)
+
+SUPPORTED = re.compile(r"\.(xlsx|xlsm|xlsb|txt|csv)$", re.I)
+_DRIVE_ID = re.compile(r"(?:/d/|[?&]id=)([A-Za-z0-9_-]{20,})")
+
+
+def direct_url(url: str) -> str:
+    """En delningslänk till Google Drive blir en direkt nedladdning (också för filer som är för stora för
+    virusgranskningen); andra https-länkar hämtas som de är."""
+    url = (url or "").strip()
+    if not url.lower().startswith("https://"):
+        raise ValueError("Länken ska börja med https://")
+    m = _DRIVE_ID.search(url)
+    if m and ("drive.google.com" in url or "docs.google.com" in url or "drive.usercontent.google.com" in url):
+        return f"https://drive.usercontent.google.com/download?id={m.group(1)}&export=download&confirm=t"
+    return url
+
+
+def _download(url: str, tmpdir: str) -> tuple[str, str]:
+    import httpx
+    fd, path = tempfile.mkstemp(dir=tmpdir, suffix="-hamtad")
+    name = "hamtad"
+    size = 0
+    with os.fdopen(fd, "wb") as out, httpx.stream("GET", direct_url(url), follow_redirects=True, timeout=600) as r:
+        r.raise_for_status()
+        if "text/html" in (r.headers.get("content-type") or ""):
+            raise ValueError("Länken gav en webbsida, inte en fil - kontrollera att den är delad med 'alla med länken'")
+        cd = r.headers.get("content-disposition") or ""
+        m = re.search(r"filename\*=UTF-8''([^;]+)", cd) or re.search(r'filename="?([^";]+)"?', cd)
+        if m:
+            from urllib.parse import unquote
+            name = os.path.basename(unquote(m.group(1)))
+        for chunk in r.iter_bytes(1024 * 1024):
+            size += len(chunk)
+            if size > 2 * MAX_UPLOAD:
+                raise ValueError("Filen är större än 800 MB")
+            out.write(chunk)
+    return name, path
+
+
+def _expand(name: str, path: str, tmpdir: str, skip: list[str]) -> list[tuple[str, str]]:
+    """En zip packas upp; bara filer verktyget kan läsa tas med. Namnen plattas ut (inga kataloger ur arkivet)."""
+    import zipfile
+    skipped = lambda n: any(s.lower() in n.lower() for s in skip)
+    if not zipfile.is_zipfile(path) or name.lower().endswith((".xlsx", ".xlsm", ".xlsb")):
+        return [] if skipped(name) else [(name, path)]
+    out = []
+    with zipfile.ZipFile(path) as z:
+        for info in z.infolist():
+            base = os.path.basename(info.filename)
+            if info.is_dir() or not base or info.file_size == 0 or not SUPPORTED.search(base) or skipped(base):
+                continue
+            fd, dest = tempfile.mkstemp(dir=tmpdir, suffix="-" + re.sub(r"[^\w.\-]", "_", base))
+            with os.fdopen(fd, "wb") as fh, z.open(info) as src:
+                while chunk := src.read(1024 * 1024):
+                    fh.write(chunk)
+            out.append((base, dest))
+    os.unlink(path)
+    return out
+
+
+def import_url(nid: str, url: str, skip: list[str] | None = None, user_email: str = "tjänsten") -> None:
+    """Hämtar filen bakom länken, packar upp den och läser in den som en uppladdning. Körs i en tråd."""
+    tmpdir = os.path.join(tempfile.gettempdir(), "kam-upload")
+    os.makedirs(tmpdir, exist_ok=True)
+    try:
+        _job(nid, state="running", step="Hämtar filerna från länken")
+        name, path = _download(url, tmpdir)
+        _job(nid, step=f"Packar upp {name}")
+        paths = _expand(name, path, tmpdir, skip or [])
+        if not paths:
+            _job(nid, state="error", step="Länken innehöll inga filer verktyget kan läsa (.xlsx, .xlsm, .xlsb, .txt)")
+            return
+    except Exception as e:  # noqa: BLE001 - visas för användaren
+        _job(nid, state="error", step=f"Kunde inte hämta: {e}")
+        return
+    _ingest(nid, paths, user_email)
+
+
+def mark_interrupted() -> int:
+    """En inläsning som pågick när tjänsten startades om blir aldrig klar: säg det i stället för att visa 'pågår'."""
+    n_fixed = 0
+    with SessionLocal() as db:
+        for n in db.query(KamNegotiation).all():
+            if (n.job or {}).get("state") == "running":
+                n.job = {"state": "error", "step": "Inläsningen avbröts när tjänsten startades om - läs in igen",
+                         "at": _now().isoformat()}
+                n_fixed += 1
+        db.commit()
+    return n_fixed
+
+
 # ---------------------------------------------------------------- förhandlingen
 
 class NewNeg(BaseModel):
@@ -236,10 +333,8 @@ def create(body: NewNeg, user: User = Depends(current_user), db: Session = Depen
 
 @router.get("/api/kam/negotiations")
 def list_negs(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    q = db.query(KamNegotiation)
-    if (user.role or "member") != "admin":
-        q = q.filter(KamNegotiation.created_by == user.id)
-    return {"negotiations": [_out(n, full=False) for n in q.order_by(KamNegotiation.updated_at.desc()).limit(200)]}
+    q = db.query(KamNegotiation).order_by(KamNegotiation.updated_at.desc()).limit(500)
+    return {"negotiations": [_out(n, full=False) for n in q if _visible(n, user)][:200]}
 
 
 @router.get("/api/kam/negotiations/{nid}")
@@ -253,6 +348,7 @@ class Meta(BaseModel):
     kundnr: str | None = None
     valid_from: str | None = None
     insights: dict[str, float] | None = None
+    shared: bool | None = None
 
 
 @router.put("/api/kam/negotiations/{nid}")
@@ -264,6 +360,10 @@ def update_meta(nid: str, body: Meta, user: User = Depends(current_user), db: Se
             setattr(n, k, v.strip())
     if body.insights is not None:
         n.settings = {**(n.settings or {}), "insights": {k: float(v) for k, v in body.insights.items()}}
+    if body.shared is not None:
+        if n.created_by != user.id and (user.role or "member") != "admin":
+            raise HTTPException(403, "Bara den som skapade förhandlingen kan dela den")
+        n.settings = {**(n.settings or {}), "shared": bool(body.shared)}
     _log(n, user, "Uppgifterna ändrade")
     db.commit()
     return _out(n)
@@ -307,6 +407,28 @@ async def upload(nid: str, files: list[UploadFile] = File(...), user: User = Dep
     n.job = {"state": "running", "step": "Väntar", "at": _now().isoformat()}
     db.commit()
     threading.Thread(target=_ingest, args=(n.id, paths, user.email), daemon=True).start()
+    return _out(n)
+
+
+class FromUrl(BaseModel):
+    url: str
+    skip: list[str] = []
+
+
+@router.post("/api/kam/negotiations/{nid}/import-url")
+def from_url(nid: str, body: FromUrl, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Filerna hämtas av servern från en delad länk (t.ex. en Drive-mapp packad som zip) - inga stora
+    uppladdningar genom webbläsaren."""
+    n = _neg(db, user, nid)
+    if (n.job or {}).get("state") == "running":
+        raise HTTPException(409, "En inläsning pågår redan")
+    try:
+        direct_url(body.url)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    n.job = {"state": "running", "step": "Hämtar filerna från länken", "at": _now().isoformat()}
+    db.commit()
+    threading.Thread(target=import_url, args=(n.id, body.url, body.skip, user.email), daemon=True).start()
     return _out(n)
 
 
