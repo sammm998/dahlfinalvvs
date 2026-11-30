@@ -462,7 +462,10 @@ def rows_from_reader(read: dict[str, Any]) -> list[dict[str, Any]]:
         if not (s.get("type") and s.get("h") and s.get("l")) or s.get("kind") == "kompakt":
             code = None  # kompaktradiatorer ingår inte i Typ D-registret: redovisas som avvikelse
         else:
-            code = {"family": " ".join(x for x in (s.get("maker"), s.get("series")) if x) or "Ritning",
+            series = " ".join(x for x in (s.get("maker"), s.get("series")) if x)
+            fam = ("Thermopanel V4" if "Thermopanel V4" in series else "Grad-IN G40" if "G40" in series
+                   else series or "Ritning")
+            code = {"family": fam,
                     "model": s["designation"], "type": int(s["type"]), "height": int(s["h"]), "length": int(s["l"]),
                     "orientation": None}
         zones = ", ".join(f"{z}: {n}" for z, n in (s.get("per_zone") or {}).items() if n)
