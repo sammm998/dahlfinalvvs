@@ -250,3 +250,11 @@ def test_ocr_lines_with_nr40_labels_and_kv_effects_are_read():
     res = G.run(row)["results"]
     assert {x["source_text"]: x["rsk"] for x in res}["NR40 22-309"] == "6672283"   # vändbar D22 300x900
     assert "E005" in next(x for x in res if x["source_text"] == "NR40 33-318")["deviations"]  # typ 33 kräver H/V
+
+
+def test_reader_rows_for_tpv4_find_their_catalog_power():
+    read = {"summary": {"rows": [{"designation": "TPv4 22-316", "maker": "Purmo", "series": "Thermopanel V4", "kind": "ventil",
+                                  "type": "22", "h": 300, "l": 1600, "per_zone": {"Hus 5": 1}, "total": 1}]}}
+    x = G.run(G.rows_from_reader(read))["results"][0]
+    assert x["rsk"] == "6672287" and x["original_power_w"] is not None and "E007" not in x["deviations"]
+    assert x["technical_comparison_status"] == "COMPARABLE"

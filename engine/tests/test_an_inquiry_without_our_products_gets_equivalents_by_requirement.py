@@ -179,3 +179,11 @@ def test_a_product_page_is_read_from_its_structured_data_and_spec_table():
     prods = rows_to_products(rows)
     assert prods == [{"name": "Isella Aqua underskåp 60", "rsk": "8912079", "series": "", "category": "", "material": "",
                       "url": "", "price": 3200.0, "bredd": 600}]
+
+
+def test_fittings_for_kitchen_and_chests_are_not_a_chest():
+    """Riktig rumsbeskrivning: "Samma beslag till kök, garderober och kommoder" är beslag, inte en kommod."""
+    item = {"code": "", "name": "Samma beslag till kök", "manufacturer": "", "type": "",
+            "text": "Samma beslag till kök, garderober och kommoder i blankpolerat utförande", "spec": {}}
+    s = suggest(item, SEED)
+    assert s is None or not s["candidates"] or s["candidates"][0]["rsk"] != "8912079"

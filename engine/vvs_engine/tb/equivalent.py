@@ -56,6 +56,9 @@ DISCLAIMER = ("Förslag - likvärdighet är inte automatiskt fastställd. Kontro
               "och miljömässiga krav.")
 
 
+ACCESSORY_OF = re.compile(r"(?<![a-zåäö])(beslag|handtag|knoppar|knopp|gångjärn|lister|sockel|bänkskiva|vitvaror)(?![a-zåäö])")
+
+
 def _low(t: str) -> str:
     return (t or "").lower().replace(" ", " ")
 
@@ -110,7 +113,8 @@ def requirements(item: dict[str, Any]) -> dict[str, Any]:
     name = item.get("name") or ""
     pres = " ".join(x for x in (item.get("manufacturer"), item.get("type")) if x)
     text = " ".join([item.get("text") or ""] + [f"{k} {v}" for k, v in (item.get("spec") or {}).items()])
-    cat = category_of(name) or category_of(pres, text)
+    # benämningen avgör sorten; beslag/handtag "till kök, garderober och kommoder" är tillbehör, inte en kommod
+    cat = category_of(name) or (None if ACCESSORY_OF.search(_low(name)) else category_of(pres, text))
     dims = dims_of(name, cat) or dims_of(pres, cat) or dims_of(text, cat)
     whole = " ".join([name, pres, text])
     return {"category": cat, "category_label": CATEGORIES[cat][0] if cat else "", "dims": dims,
