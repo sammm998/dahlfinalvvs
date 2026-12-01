@@ -12,7 +12,9 @@ export default function KamHomePage() {
   const [list, setList] = useState<any[]>([]);
   const [err, setErr] = useState("");
   const [f, setF] = useState({ customer: "", kundnr: "", name: "", valid_from: "" });
-  useEffect(() => { api.negList().then((r: any) => setList(r.negotiations)).catch((e: any) => setErr(e.message)); }, []);
+  const [loaded, setLoaded] = useState(false);
+  const load = () => { setErr(""); api.negList().then((r: any) => { setList(r.negotiations); setLoaded(true); }).catch((e: any) => setErr(e.message)); };
+  useEffect(load, []);
   const create = async () => {
     try { const n = await api.negCreate(f); nav(`/kam/${n.id}`); } catch (e: any) { setErr(e.message); }
   };
@@ -21,7 +23,7 @@ export default function KamHomePage() {
       <h1>{tr("KAM – prisförhandling")}</h1>
       <p className="lead" style={{ maxWidth: 900 }}>{tr("Den årliga prisförhandlingen med en KAM-kund: läs in underlaget, se kundens hela korg per produktområde och kalkylgrupp, justera rabatterna med direkt effekt på pris och marginal, låt verktyget peka ut grupper där ni tappar försäljning eller marginal, och presentera effekten för kunden.")}</p>
       <p className="warn small">{tr("Simulerad: ingen skarp koppling till M3 ännu – underlaget läses ur filer.")}</p>
-      {err && <p className="error small">{err}</p>}
+      {err && <p className="error small">{err} {!loaded && <button className="secondary small" onClick={load}>{tr("Försök igen")}</button>}</p>}
       <div className="row" style={{ gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
         <section className="card" style={{ flex: "0 0 320px", padding: 14 }}>
           <h2 style={{ marginTop: 0 }}>{tr("Ny förhandling")}</h2>
@@ -33,7 +35,8 @@ export default function KamHomePage() {
         </section>
         <section className="card" style={{ flex: "1 1 520px", padding: 14 }}>
           <h2 style={{ marginTop: 0 }}>{tr("Förhandlingar")}</h2>
-          {list.length === 0 && <p className="muted small">{tr("Inga förhandlingar ännu.")}</p>}
+          {!loaded && !err && <p className="muted small">{tr("Hämtar…")}</p>}
+          {loaded && list.length === 0 && <p className="muted small">{tr("Inga förhandlingar ännu.")}</p>}
           <table className="qty small"><tbody>{list.map((n) => (
             <tr key={n.id}><td><Link to={`/kam/${n.id}`}><b>{n.name}</b></Link><div className="muted">{n.customer} {n.kundnr ? `· ${n.kundnr}` : ""}</div></td>
               <td><span className="badge small">{tr(STATUS[n.status] || n.status)}</span>{n.shared && <span className="badge small" style={{ marginLeft: 4 }}>{tr("Delad")}</span>}</td>

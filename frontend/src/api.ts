@@ -41,12 +41,35 @@ async function failure(res: Response): Promise<Error> {
   return new Error(`${tr(msg)} (${res.status})`);
 }
 
+/* Ett företagsnät med webbproxy (Dahls) kan stoppa ett anrop första gången: proxyn skickar det vidare via sin
+ * egen inloggning och tillbaka med ?_sm_byp=…, och på vägen tappar webbläsaren Authorization-huvudet och
+ * avbryter. Det syns som "Failed to fetch" och en tom sida. Ett läsande anrop provas därför igen - då har
+ * proxyn släppt igenom sajten. Ett skrivande anrop provas inte om (det kan ha gått fram), men får ett besked
+ * som säger vad som hände i stället för webbläsarens engelska. */
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+function toLogin() {
+  const here = window.location.pathname + window.location.search;
+  window.location.href = here.startsWith("/login") ? "/login" : `/login?next=${encodeURIComponent(here)}`;
+}
+
 async function req(path: string, init: RequestInit = {}): Promise<any> {
   const headers: Record<string, string> = { ...(init.headers as any) };
   const tok = getToken();
   if (tok) headers["Authorization"] = `Bearer ${tok}`;
-  const res = await fetch(path, { ...init, headers });
-  if (res.status === 401) { setToken(null); window.location.href = "/login"; throw new Error(tr("Ej inloggad")); }
+  const reading = !init.method || ["GET", "HEAD"].includes(init.method.toUpperCase());
+  let res: Response | null = null;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await fetch(path, { ...init, headers });
+    } catch {
+      if (reading && attempt < 3) { await sleep(400 * 3 ** attempt); continue; }
+      throw new Error(tr("Kunde inte nå tjänsten – nätverket eller en webbproxy stoppade anropet. Ladda om sidan och försök igen."));
+    }
+    // a 401 that came back through a redirect is the proxy's detour without our header, not a logout
+    if (res.status === 401 && res.redirected && reading && attempt < 3) { await sleep(400 * 3 ** attempt); continue; }
+    break;
+  }
+  if (res.status === 401) { setToken(null); toLogin(); throw new Error(tr("Ej inloggad")); }
   if (!res.ok) {
     throw await failure(res);
   }
@@ -300,7 +323,7 @@ export const api = {
     req(`/api/rules/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   fetchBlob: async (path: string) => {
     const res = await fetch(path, { headers: { Authorization: `Bearer ${getToken()}` } });
-    if (res.status === 401) { setToken(null); window.location.href = "/login"; throw new Error(tr("Ej inloggad")); }
+    if (res.status === 401) { setToken(null); toLogin(); throw new Error(tr("Ej inloggad")); }
     if (!res.ok) throw await failure(res);
     return res.blob();
   },

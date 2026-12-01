@@ -26,6 +26,8 @@ export const server: Record<string, string> = {
   "Du är den enda administratören - utse en till först": "You are the only administrator - appoint another one first",
   "E-postadressen är redan registrerad": "The e-mail address is already registered",
   "Ej inloggad": "Not signed in",
+  "Förhandlingen finns inte, eller så är den inte delad med dig. Be den som skapade den att kryssa i \"Dela med alla inloggade\".": "The negotiation does not exist, or it is not shared with you. Ask the person who created it to tick \"Share with everyone signed in\".",
+  "Kunde inte nå tjänsten – nätverket eller en webbproxy stoppade anropet. Ladda om sidan och försök igen.": "Could not reach the service – the network or a web proxy stopped the request. Reload the page and try again.",
   "En punkt skrivs som [x, y] i sidans punkter": "A point is written as [x, y] in the page's points",
   "Endast PDF-filer stöds": "Only PDF files are supported",
   "Ett avdrag skrivs som en lista med punkter": "A deduction is written as a list of points",

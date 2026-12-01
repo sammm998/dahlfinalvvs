@@ -44,8 +44,10 @@ import CadPickPage from "./pages/CadPick";
 import HangerPage from "./pages/Hanger";
 import { DahlLogo, DahlMark } from "./components/DahlLogo";
 
+/* En länk till en förhandling eller ett projekt ska leda dit efter inloggningen, inte till projektlistan. */
 function Guard({ children }: { children: JSX.Element }) {
-  return getToken() ? children : <Navigate to="/login" replace />;
+  const loc = useLocation();
+  return getToken() ? children : <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
 }
 
 function IconStart() {
