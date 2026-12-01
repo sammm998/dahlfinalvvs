@@ -95,7 +95,7 @@ def _visible(n: KamNegotiation, user: User) -> bool:
 def _neg(db: Session, user: User, nid: str) -> KamNegotiation:
     n = db.get(KamNegotiation, nid)
     if not n or not _visible(n, user):
-        raise HTTPException(404, "Förhandlingen finns inte")
+        raise HTTPException(404, "Förhandlingen finns inte, eller så är den inte delad med dig. Be den som skapade den att kryssa i \"Dela med alla inloggade\".")
     return n
 
 
