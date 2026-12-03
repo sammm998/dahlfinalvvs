@@ -1895,6 +1895,15 @@ def export(job_id: str, fmt: str, floor_height: float | None = None, include_hat
         return FileResponse(os.path.join(rd, "analysis-report.md"), media_type="text/markdown", filename=f"{base}-analysrapport.md")
     if fmt == "pdf":
         return FileResponse(os.path.join(rd, "production-overlay.pdf"), media_type="application/pdf", filename=f"{base}-markerad.pdf")
+    if fmt in ("dwg", "dxf"):
+        # Ritningen som CAD (vvs_engine/output/cad.py): varje blad konverterat i verklig skala med originalets
+        # lager, och mängdningen inritad på lager per kategori och beteckning. DWG där servern har LibreDWG,
+        # annars DXF - som AutoCAD öppnar lika väl - och filnamnet säger vilket det blev.
+        for kind in ((fmt, "dxf") if fmt == "dwg" else ("dxf",)):
+            zp = os.path.join(rd, "cad", f"ritningar-{kind}.zip")
+            if os.path.exists(zp):
+                return FileResponse(zp, media_type="application/zip", filename=f"{base}-{kind}.zip")
+        raise HTTPException(404, "CAD-filerna saknas för den här läsningen: den gjordes innan konverteringen fanns, läs om ritningen")
     if fmt == "control":
         # the sheet with every run in how sure the reading is of it: green, yellow, red (control_pdf.py)
         from .control_pdf import render

@@ -157,7 +157,8 @@ def analyze_pdf(pdf_path: str, out_dir: str, name: str | None = None, determinis
                 film_sink=None,
                 ocr_assist: bool = False, deadline_s: float | None = None, second_reader=None, known_families: dict | None = None,
                 known_legend: DrawingLegend | None = None, given_scale: dict[int, float] | float | None = None,
-                source_mode: str | None = None, source_ask=None, source_style="auto", source_detector=None) -> dict:
+                source_mode: str | None = None, source_ask=None, source_style="auto", source_detector=None,
+                cad: bool = True) -> dict:
     """deadline_s: a wall-clock budget for the whole document, checked between pages.
 
     A drawing set can carry a page dense enough that reading it takes longer than anyone will wait, and without a
@@ -194,9 +195,29 @@ def analyze_pdf(pdf_path: str, out_dir: str, name: str | None = None, determinis
     # A sheet lying on its side is turned to read first: everything after reads, and shows, the upright sheet.
     pdf_path, doc, checked, turns = _upright(pdf_path, doc, pages, out_dir, progress)
     vocab, held = _vocabulary(doc, known_legend, progress, ocr_assist, film_sink, held=checked)
+    # Först blir ritningen CAD: varje blad som DXF (och DWG där LibreDWG finns), med originalets lager, i bladets
+    # egen skala. Mängdningen läses sedan och ritas in på egna lager i samma filer (output/cad.py). En CAD-fil
+    # som inte går att skriva får aldrig stoppa mängden: den saknas då, och rapporten säger varför.
+    cadw = None
+    if cad:
+        try:
+            from .output.cad import CadWriter
+            cadw = CadWriter(pdf_path, out_dir)
+            cadw.convert_first(progress)
+        except Exception as e:      # noqa: BLE001
+            cadw = None
+            timings["cad_error"] = f"{type(e).__name__}: {e}"
     if progress:
         progress("READING_PDF")
     overlay = OverlayWriter(pdf_path, out_dir)
+
+    def cad_add(pa):
+        if cadw is None:
+            return
+        try:
+            cadw.add(pa)
+        except Exception as e:      # noqa: BLE001
+            timings.setdefault("cad_sheet_errors", []).append(f"blad {pa.page.info.index + 1}: {type(e).__name__}: {e}")
     first: PageAnalysis | None = None
     sheets: list[dict] = []
     # skalan någon har skrivit in: ett tal för hela handlingen, eller ett per blad
@@ -213,6 +234,7 @@ def analyze_pdf(pdf_path: str, out_dir: str, name: str | None = None, determinis
         # from what has been read rather than from a column of words with no verdict on any row
         learn_roles(vocab, pa.legend)
         overlay.add(pa)
+        cad_add(pa)
         sheets.append(sheet_record(pa))
         # The sheet is written down while it is still in hand. Keeping every reading until the end is what makes
         # a fifty-sheet set need fifty readings' worth of geometry at once, and reporting only the one sheet that
@@ -245,6 +267,7 @@ def analyze_pdf(pdf_path: str, out_dir: str, name: str | None = None, determinis
                               known_scale_pages=[p for p in set_scale_pages if p != i], source_mode=source_mode, source_ask=source_ask, source_style=source_style, source_detector=source_detector)
             learn_roles(vocab, pa.legend)
             overlay.replace(pa)
+            cad_add(pa)
             sheets[i] = sheet_record(pa)
             write_sheet(pa, doc, out_dir, vocab)      # bladet lästes om under handlingens skala; det som stod är inte längre sant
             rescaled += 1
@@ -256,6 +279,12 @@ def analyze_pdf(pdf_path: str, out_dir: str, name: str | None = None, determinis
         progress("GENERATING_OVERLAYS")
     t0 = time.perf_counter()
     overlays = overlay.close()
+    if cadw is not None:
+        try:
+            cad_files = cadw.close()
+            overlays = {**(overlays or {}), **{f"cad-{k}": v for k, v in cad_files.items()}} if isinstance(overlays, dict) else overlays
+        except Exception as e:      # noqa: BLE001
+            timings["cad_error"] = f"{type(e).__name__}: {e}"
     timings["overlays_ms"] = (time.perf_counter() - t0) * 1000
     rev = None
     if review:

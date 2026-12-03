@@ -1127,6 +1127,8 @@ export default function AnalysisPage() {
             <h4>Export</h4>
             <div className="row">
               <button onClick={() => dl(api.exportUrl(id!, "pdf"), `${fileBase}-markerad.pdf`)}>{tr("Markerad PDF")}</button>
+              <button onClick={() => dl(api.exportUrl(id!, "dwg"), `${fileBase}-dwg.zip`)}
+                title={tr("Ritningen konverterad till CAD i verklig skala med originalets lager, och varje mätt rör inritat på ett lager per kategori och beteckning (MÄNGD_…) med längd och mängdtabell")}>{tr("DWG med mängd")}</button>
               <button onClick={() => dl(api.exportUrl(id!, "control"), `${fileBase}-kontroll.pdf`)}
                 title={tr("Varje mätt rör i grönt (egen etikett), gult (härlett) eller rött (att granska), med beteckning och meter")}>{tr("Kontrollritning")}</button>
               <button onClick={() => dl(api.exportUrl(id!, "xlsx") + (exportQuery ? `?${exportQuery}` : ""), `${fileBase}-mangder.xlsx`)}>Excel</button>

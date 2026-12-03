@@ -126,7 +126,7 @@ def main(pdf: str, *, synthetic: bool = False) -> int:
         check("determinismen redovisas ärligt", cov.get("determinism") in ("PASS", "NOT_RUN_FOR_THIS_JOB"),
               str(cov.get("determinism")))
 
-        for fmt, kind in (("xlsx", b"PK"), ("csv", None), ("json", None), ("report", None), ("pdf", b"%PDF")):
+        for fmt, kind in (("xlsx", b"PK"), ("csv", None), ("json", None), ("report", None), ("pdf", b"%PDF"), ("dwg", b"PK")):
             res = c.get(f"/api/jobs/{j['id']}/export/{fmt}", headers=H)
             body = res.content
             ok = res.status_code == 200 and len(body) > 200 and (kind is None or body.startswith(kind))

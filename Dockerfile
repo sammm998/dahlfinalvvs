@@ -6,6 +6,18 @@ RUN npm ci --no-audit --no-fund
 COPY frontend ./
 RUN npm run build
 
+# LibreDWG för PDF → DWG (vvs_engine/output/cad.py skriver DXF och låter dxf2dwg göra DWG av den). Byggs ur en
+# fast version: Debians paket saknas i bookworm, och en ny master har brutit DXF-importen förut. Utan verktyget
+# levereras DXF, så ett misslyckat bygge här är en sämre fil, inte en trasig tjänst.
+FROM python:3.11-slim AS libredwg
+RUN apt-get update && apt-get install -y --no-install-recommends git cmake build-essential ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+RUN git clone --depth 1 --branch 0.15.9447 https://github.com/LibreDWG/libredwg.git /src \
+ && cd /src && git submodule update --init --depth 1 \
+ && cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DDISABLE_WERROR=ON \
+ && cmake --build build -j"$(nproc)" --target dxf2dwg dwg2dxf \
+ && mkdir -p /out/bin /out/lib && cp build/dxf2dwg build/dwg2dxf /out/bin/ && cp -P build/libredwg.so* /out/lib/
+
 FROM python:3.11-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
@@ -35,6 +47,9 @@ COPY models /app/models
 COPY reference_sources /app/reference_sources
 RUN pip install --no-cache-dir -e /app/engine
 COPY --from=frontend /fe/dist /app/frontend/dist
+COPY --from=libredwg /out/bin/ /usr/local/bin/
+COPY --from=libredwg /out/lib/ /usr/local/lib/
+RUN ldconfig && dxf2dwg --version
 # Left empty on purpose: an image that bakes in the word "unknown" answers the question "which code is running?"
 # with something that looks like an answer, and the platform's own commit variable is then never consulted.
 ARG VVS_BUILD=""
