@@ -1,7 +1,7 @@
 import { t as tr } from "../i18n";
 
 export const STAGE_LABELS: Record<string, string> = {
-  QUEUED: "Köad", READING_PDF: "Läser PDF", RESOLVING_UNREADABLE_TEXT: "Synagenten läser olästa tecken", REVIEWING: "Granskar resultatet", DISCOVERING_DRAWING_GRAMMAR: "Upptäcker ritningsgrammatik", EXTRACTING_VECTORS: "Extraherar vektorer",
+  QUEUED: "Köad", CONVERTING_DWG: "Konverterar PDF till DWG", READING_PDF: "Läser PDF", RESOLVING_UNREADABLE_TEXT: "Synagenten läser olästa tecken", REVIEWING: "Granskar resultatet", DISCOVERING_DRAWING_GRAMMAR: "Upptäcker ritningsgrammatik", EXTRACTING_VECTORS: "Extraherar vektorer",
   RECONSTRUCTING_TEXT: "Rekonstruerar text", READING_DESIGNATIONS: "Läser beteckningar", FINDING_LEADERS: "Hittar hänvisningslinjer",
   RESOLVING_PIPE_REPRESENTATION: "Tolkar rörrepresentation", ATTACHING_PIPES: "Kopplar rör", BUILDING_TOPOLOGY: "Bygger topologi",
   PIPESTUDIO_EXTRACT: "Kontrollerar originalets linjer", PIPESTUDIO_PROFILE: "Undersöker ritningens utförande",

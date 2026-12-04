@@ -166,6 +166,9 @@ export const projekt: Record<string, string> = {
   "Inte ansluten på servern": "Not connected on the server",
   "Läst med": "Read with",
   "Kontrollritning": "Control drawing",
+  "DWG med mängd": "DWG with takeoff",
+
+  "Ritningen konverterad till CAD i verklig skala med originalets lager, och varje mätt rör inritat på ett lager per kategori och beteckning (MÄNGD_…) med längd och mängdtabell": "The drawing converted to CAD at true scale with the original layers, and every measured pipe drawn on a layer per category and designation (MÄNGD_…) with its length and a quantity table",
   "Logikkontroll: att granska": "Consistency check: to review",
   "AI bekräftar": "AI confirms",
   "dimensionen byts där två rör möts, utan etikett eller reducering": "the size changes where two runs meet, with no label or reducer",
@@ -250,6 +253,7 @@ export const projekt: Record<string, string> = {
   "Bladet innehåller {0} PDF-annoteringar från {1}. Annoteringarna ingår inte i mängden. Ritningens ursprungliga text och geometri analyseras separat.": "The sheet carries {0} PDF annotations from {1}. The annotations are not part of the takeoff. The drawing's original text and geometry are read separately.",
   "Bladet bär {0} markeringar som inte gick att lyfta av: {1}.": "The sheet carries {0} markups that could not be lifted off: {1}.",
   "Läser PDF": "Reading the PDF",
+  "Konverterar PDF till DWG": "Converting the PDF to DWG",
   "Synagenten läser olästa tecken": "The vision agent reads unread characters",
   "Granskar resultatet": "Reviewing the result",
   "Upptäcker ritningsgrammatik": "Discovering the drawing's grammar",

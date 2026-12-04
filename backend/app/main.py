@@ -160,8 +160,10 @@ async def _unexpected(request: Request, exc: Exception):
     else:
         why = f"Serverfel: {type(exc).__name__}: {str(exc)[:200]}"
     return JSONResponse(status_code=500, content={"detail": why})
+# Lovable-frontenden (förhandsvisning och publicerad app) anropar API:t från sina egna domäner
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",")], allow_credentials=True,
-                   allow_methods=["*"], allow_headers=["*"])
+                   allow_origin_regex=settings.cors_origin_regex or None,
+                   allow_methods=["*"], allow_headers=["*"], expose_headers=["content-disposition", "x-filename"])
 
 
 app.include_router(admin_api.router)
@@ -197,6 +199,9 @@ from . import kam  # noqa: E402
 app.include_router(kam.router)
 from . import kam_negotiation  # noqa: E402
 app.include_router(kam_negotiation.router)
+# Motorn: Dahl Kalkylportalen (artefakten) som API, för Lovable-frontenden – se motor/README.md
+from . import motor_proxy  # noqa: E402
+app.include_router(motor_proxy.router)
 
 
 # ---------------------------------------------------------------- health / auth
@@ -2044,6 +2049,15 @@ def export(job_id: str, fmt: str, floor_height: float | None = None, include_hat
         return FileResponse(os.path.join(rd, "analysis-report.md"), media_type="text/markdown", filename=f"{base}-analysrapport.md")
     if fmt == "pdf":
         return FileResponse(os.path.join(rd, "production-overlay.pdf"), media_type="application/pdf", filename=f"{base}-markerad.pdf")
+    if fmt in ("dwg", "dxf"):
+        # Ritningen som CAD (vvs_engine/output/cad.py): varje blad konverterat i verklig skala med originalets
+        # lager, och mängdningen inritad på lager per kategori och beteckning. DWG där servern har LibreDWG,
+        # annars DXF - som AutoCAD öppnar lika väl - och filnamnet säger vilket det blev.
+        for kind in ((fmt, "dxf") if fmt == "dwg" else ("dxf",)):
+            zp = os.path.join(rd, "cad", f"ritningar-{kind}.zip")
+            if os.path.exists(zp):
+                return FileResponse(zp, media_type="application/zip", filename=f"{base}-{kind}.zip")
+        raise HTTPException(404, "CAD-filerna saknas för den här läsningen: den gjordes innan konverteringen fanns, läs om ritningen")
     if fmt == "control":
         # the sheet with every run in how sure the reading is of it: green, yellow, red (control_pdf.py)
         from .control_pdf import render

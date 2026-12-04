@@ -9,7 +9,7 @@ from typing import Any
 
 from ..geometry.core import GridIndex, Seg, bbox_expand, dist, point_seg_distance
 from ..pdf.extract import RawPage
-from ..text.model import TextRow, project, row_axes
+from ..text.model import Glyph, TextRow, project, row_axes
 from .. import rules as _rules
 
 MM_PER_PT = 25.4 / 72.0
@@ -202,6 +202,17 @@ def discover_scale(page: RawPage, lines: list[TextRow]) -> ScaleResult:
                                             detail={"ratio": n, "qualifier": re.findall(r"\(A[0-4]\)", ctx) + first}))
     # 2. scale bar: >=3 numeric labels (integers) equally spaced along one axis with a long line/bar nearby
     bar = _find_scale_bar(page, lines)
+    if bar is None:
+        # Stockens siffror skrivna med AutoCAD SHX-text är streck, och en etta är ett enda streck: läsningen av
+        # strecken tappar den. Texten finns ändå i PDF:en, i de dolda kommentarer AutoCAD lägger över varje
+        # SHX-text. Siffrorna läses därifrån - för sig, i sin egen storlek - och stocken mäts som vanligt mot det
+        # som är ritat. På ett blad med "0 1 2 5 METER" läste strecken bara 0 och 2, stocken hittades inte, och
+        # skaltexten "SKALA 1:50" med stockens nolla bredvid blev 1:500: varje meter 3,6 gånger för lång.
+        shx = _shx_rows(page)
+        if shx:
+            bar = _find_scale_bar(page, shx)
+            if bar is not None:
+                bar.detail = {**(bar.detail or {}), "labels_from": "autocad_shx_text"}
     if bar is not None:
         ev.append(bar)
     texts = [e for e in ev if e.kind == "scale_text"]
@@ -563,6 +574,33 @@ def _dimension_scale(page: RawPage, lines: list[TextRow]) -> ScaleEvidence | Non
     return ScaleEvidence(kind="dimensions", text=f"{len(agree)} måttsättningar", bbox=[0.0, 0.0, 0.0, 0.0],
                          value=value, detail={"agreeing": len(agree), "found": len(found),
                                               "ratio": round(value / (MM_PER_PT / 1000.0), 1)})
+
+
+def _shx_rows(page: RawPage) -> list[TextRow]:
+    """Tal skrivna som AutoCAD SHX-text, ur de dolda kommentarer AutoCAD lägger över dem, som rader.
+
+    Bara tal: stockens siffror är det som behövs, och en rad per kommentar i kommentarens egen ruta. Glyferna delar rutan jämnt; för ett tal på en eller två siffror är det nog för att ge
+    talets mitt, och mitten är det enda stocken mäter mot."""
+    info = page.info
+    if (getattr(info, "rotation", 0) or 0) % 360:
+        return []       # ett vridet blad: kommentarernas rutor står i det ovridna bladets riktning, och läses inte här
+    out: list[TextRow] = []
+    for k, a in enumerate(getattr(info, "annots", None) or []):
+        if (a.get("author") or "") != "AutoCAD SHX Text" or len(a.get("rect") or []) != 4:
+            continue
+        txt = (a.get("content") or "").strip()
+        if not re.fullmatch(r"\d{1,5}(?:[.,]\d{1,3})?", txt):
+            continue
+        x0, y0, x1, y1 = a["rect"]
+        w, h = x1 - x0, y1 - y0
+        if w <= 0 or h <= 0:
+            continue
+        n = len(txt)
+        glyphs = [Glyph(gid=f"shx{k}_{i}", char=ch, bbox=(x0 + i * w / n, y0, x0 + (i + 1) * w / n, y1), source="text")
+                  for i, ch in enumerate(txt)]
+        out.append(TextRow(rid=f"shx{k}", page=info.index, text=txt, glyphs=glyphs, bbox=(x0, y0, x1, y1),
+                           angle=0.0, height=h, source="text", layer="AutoCAD SHX Text"))
+    return out
 
 
 def _find_scale_bar(page: RawPage, lines: list[TextRow]) -> ScaleEvidence | None:

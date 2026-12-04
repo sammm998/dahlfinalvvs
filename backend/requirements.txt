@@ -13,6 +13,8 @@ pymupdf>=1.24,<2
 shapely>=2.0
 numpy>=1.26
 scipy>=1.11
+# PDF → DXF/DWG (vvs_engine/output/cad.py) och DXF/DWG in (vvs_engine/cad)
+ezdxf>=1.4,<2
 email-validator>=2.1
 openai>=2,<3
 anthropic>=1.11,<2
@@ -24,5 +26,3 @@ google-genai>=1.30,<3
 # Binary Excel (.xlsb) for KAM price files.
 pyxlsb>=1.0.10,<2
 
-# DXF drawings (vvs_engine/cad): read the CAD file's own layers, texts, blocks and units.
-ezdxf>=1.4,<2
