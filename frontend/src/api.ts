@@ -125,6 +125,10 @@ export const api = {
   // discipline: vad ritningen ska läsas som (vvs, el, ventilation ...); tomt = projektets disciplin
   upload: (projectId: string, file: File, discipline?: string) => { const fd = new FormData(); fd.append("file", file); return req(`/api/projects/${projectId}/drawings${discipline ? `?discipline=${encodeURIComponent(discipline)}` : ""}`, { method: "POST", body: fd }); },
   drawing: (id: string) => req(`/api/drawings/${id}`),
+  // en ritning som kom som DXF/DWG: hela förteckningen, samma fil i en annan plotskala, och förteckningen som Excel
+  drawingCad: (id: string) => req(`/api/drawings/${id}/cad`),
+  drawingCadRelayout: (id: string, scale: number) => req(`/api/drawings/${id}/cad/relayout?scale=${scale}`, { method: "POST" }),
+  drawingCadXlsxUrl: (id: string) => `/api/drawings/${id}/cad.xlsx`,
   radiatorsGolden: (id: string) => req(`/api/drawings/${id}/radiators/golden`),
   radiatorsGoldenList: (file: File, project: string) => {
     const fd = new FormData(); fd.append("file", file); fd.append("project", project);

@@ -401,7 +401,16 @@ def _drawing_out(d: Drawing):
     latest = sorted(d.jobs, key=lambda j: j.created_at)[-1] if d.jobs else None
     return {"id": d.id, "project_id": d.project_id, "filename": d.filename, "size_bytes": d.size_bytes, "n_pages": d.n_pages,
             "sha256": d.sha256, "created_at": d.created_at, "latest_job": _job_out(latest) if latest else None,
-            "discipline": d.discipline or "", "flow": d.flow or ""}
+            "discipline": d.discipline or "", "flow": d.flow or "", "cad": _cad_summary(d)}
+
+
+def _cad_summary(d: Drawing) -> dict | None:
+    """Det korta beskedet om en ritning som kom som CAD-fil; hela förteckningen finns under /cad."""
+    info = _cad_info(d)
+    if not info:
+        return None
+    return {k: info.get(k) for k in ("format", "filename", "units", "unit_assumed", "ratio", "ratio_reason", "ratio_estimated", "notes")} | {
+        "n_layers": len(info.get("layers") or []), "n_blocks": sum(b.get("count", 0) for b in info.get("blocks") or [])}
 
 
 def _job_out(j: AnalysisJob):
@@ -497,19 +506,47 @@ def delete_project(project_id: str, user: User = Depends(current_user), db: Sess
 
 
 # ---------------------------------------------------------------- drawings
-MAX_UPLOAD_BYTES = 200 * 1024 * 1024      # samma tak som docker/nginx.conf: client_max_body_size 200m
+MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+from urllib.parse import quote as _quote  # noqa: E402
+CAD_EXTS = ("dxf", "dwg")
+MAX_CAD_BYTES = 120 * 1024 * 1024         # en DXF tar ungefär 20 gånger sin storlek i minne medan den läses
+from vvs_engine.cad.dxf import CadReadError  # noqa: E402
+
+
+def _cad_to_pdf(data: bytes, ext: str, filename: str, ratio: int | None):
+    """DWG görs först om till DXF; DXF blir en PDF-sida och en förteckning (vvs_engine/cad)."""
+    from vvs_engine.cad.dwg import dwg_to_dxf
+    from vvs_engine.cad.dxf import dxf_to_pdf
+    source = "dxf"
+    if ext == "dwg":
+        data, how = dwg_to_dxf(data)
+        source = "dwg"
+    pdf, info = dxf_to_pdf(data, filename, ratio=ratio, source=source)
+    return pdf, info
+
+
+def _cad_info(d: Drawing) -> dict | None:
+    key = f"drawings/{d.id}/cad.json"
+    if not d.id or not storage.exists(key):
+        return None
+    try:
+        with storage.open(key) as fh:
+            return json.loads(fh.read().decode("utf-8"))
+    except Exception:                                            # noqa: BLE001
+        return None      # samma tak som docker/nginx.conf: client_max_body_size 200m
 
 
 @app.post("/api/projects/{project_id}/drawings")
 async def upload_drawing(project_id: str, file: UploadFile = File(...), discipline: str | None = Query(default=None),
+                         cad_scale: int | None = Query(default=None, ge=1, le=5000),
                          user: User = Depends(current_user), db: Session = Depends(get_db)):
     p = _project(db, user, project_id)
     _, own_discipline = _checked_modes(None, discipline) if discipline else (None, None)
     from vvs_engine.raster import IMAGE_MAGIC, ImageTooLarge, image_to_pdf, is_image
     filename = os.path.basename(file.filename or "")
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    if ext != "pdf" and ext not in IMAGE_MAGIC:
-        raise HTTPException(400, "Endast PDF-filer och bilder (PNG, JPG, TIFF) stöds")
+    if ext != "pdf" and ext not in IMAGE_MAGIC and ext not in CAD_EXTS:
+        raise HTTPException(400, "Endast PDF-filer, bilder (PNG, JPG, TIFF) och CAD-filer (DXF, DWG) stöds")
     # Läs in filen bit för bit och sluta vid taket. `file.read()` rakt av drar hela filen in i minnet innan
     # någon tittat på storleken, och en tillräckligt stor fil tar då hela arbetaren med sig - ett tak som
     # prövas först när allt redan är läst är inget tak. Samma gräns som nginx sätter framför tjänsten.
@@ -523,6 +560,22 @@ async def upload_drawing(project_id: str, file: UploadFile = File(...), discipli
             raise HTTPException(413, f"Filen är större än {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
         chunks.append(chunk)
     data = b"".join(chunks)
+    cad_info, cad_source = None, None
+    if ext in CAD_EXTS:
+        # En CAD-fil blir en PDF-sida byggd ur filens egna lager, texter och enhet (vvs_engine/cad), med exakt
+        # skala, och läses sedan som vilken ritning som helst. Originalet och förteckningen över lager och
+        # block sparas bredvid.
+        from starlette.concurrency import run_in_threadpool
+        if len(data) > MAX_CAD_BYTES:
+            raise HTTPException(413, f"CAD-filen är större än {MAX_CAD_BYTES // (1024 * 1024)} MB. Spara bara planen "
+                                     "som ska mängdas (utan externa referenser och andra våningar) och ladda upp igen.")
+        try:
+            cad_source = data
+            pdf_bytes, cad_info = await run_in_threadpool(_cad_to_pdf, data, ext, filename, cad_scale)
+        except CadReadError as e:
+            raise HTTPException(400, str(e))
+        data = pdf_bytes
+        filename = filename.rsplit(".", 1)[0] + ".pdf"
     if ext in IMAGE_MAGIC:
         # En bild av en ritning - ett foto, en skanning sparad som bild - blir en PDF med bilden som sida. Den läses
         # sedan ur bildpunkterna, och allt den ger står som att granska (vvs_engine/raster).
@@ -554,7 +607,9 @@ async def upload_drawing(project_id: str, file: UploadFile = File(...), discipli
                                  "lösenord och ladda upp igen.")
     if not n_pages:
         raise HTTPException(400, "PDF-filen innehåller inga sidor")
-    digest = hashlib.sha256(data).hexdigest()
+    # en CAD-fil känns igen på originalet (sidan byggs om varje gång) - och på skalan den lades ut i
+    digest = (hashlib.sha256(cad_source + f"|1:{cad_info['ratio']}".encode()).hexdigest() if cad_source is not None
+              else hashlib.sha256(data).hexdigest())
     existing = db.query(Drawing).filter(Drawing.project_id == p.id, Drawing.sha256 == digest).first()
     if existing is not None:
         # samma fil igen, men vald att läsas som en annan disciplin: nästa läsning görs som den nya
@@ -568,6 +623,9 @@ async def upload_drawing(project_id: str, file: UploadFile = File(...), discipli
     key = f"drawings/{d.id}/{d.filename}"
     import io
     storage.put(key, io.BytesIO(data))
+    if cad_info is not None:
+        storage.put(f"drawings/{d.id}/source.{ext}", io.BytesIO(cad_source))
+        storage.put(f"drawings/{d.id}/cad.json", io.BytesIO(json.dumps(cad_info, ensure_ascii=False).encode("utf-8")))
     d.storage_key = key
     db.commit()
     return _drawing_out(d)
@@ -577,6 +635,97 @@ async def upload_drawing(project_id: str, file: UploadFile = File(...), discipli
 def get_drawing(drawing_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     d = _drawing(db, user, drawing_id)
     return {**_drawing_out(d), "jobs": [_job_out(j) for j in sorted(d.jobs, key=lambda j: j.created_at, reverse=True)]}
+
+
+@app.get("/api/drawings/{drawing_id}/cad")
+def drawing_cad(drawing_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Vad CAD-filen själv säger: enhet och skala, lagren med ritad längd, blocken med antal och attribut."""
+    info = _cad_info(_drawing(db, user, drawing_id))
+    if info is None:
+        raise HTTPException(404, "Ritningen kom inte som CAD-fil")
+    return info
+
+
+@app.post("/api/drawings/{drawing_id}/cad/relayout")
+async def drawing_cad_relayout(drawing_id: str, scale: int = Query(..., ge=1, le=5000),
+                               user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Samma CAD-fil utlagd i en annan plotskala, som en ny ritning i projektet. Den gamla och dess analyser står
+    kvar - deras markeringar hör till den sida de lästes på."""
+    d = _drawing(db, user, drawing_id)
+    info = _cad_info(d)
+    if info is None:
+        raise HTTPException(404, "Ritningen kom inte som CAD-fil")
+    ext = info.get("format") or "dxf"
+    key = f"drawings/{d.id}/source.{ext}"
+    if not storage.exists(key):
+        raise HTTPException(404, "Originalfilen finns inte kvar")
+    with storage.open(key) as fh:
+        source = fh.read()
+    from starlette.concurrency import run_in_threadpool
+    try:
+        pdf, new_info = await run_in_threadpool(_cad_to_pdf, source, ext, info.get("filename") or d.filename, scale)
+    except CadReadError as e:
+        raise HTTPException(400, str(e))
+    digest = hashlib.sha256(source + f"|1:{new_info['ratio']}".encode()).hexdigest()
+    existing = db.query(Drawing).filter(Drawing.project_id == d.project_id, Drawing.sha256 == digest).first()
+    if existing is not None:
+        return {**_drawing_out(existing), "duplicate": True}
+    base = os.path.splitext(info.get("filename") or d.filename)[0]
+    n = Drawing(project_id=d.project_id, filename=f"{base} (1-{scale}).pdf", storage_key="", sha256=digest,
+                size_bytes=len(pdf), n_pages=1, discipline=d.discipline or "")
+    db.add(n)
+    db.flush()
+    import io as _io
+    nkey = f"drawings/{n.id}/{n.filename}"
+    storage.put(nkey, _io.BytesIO(pdf))
+    storage.put(f"drawings/{n.id}/source.{ext}", _io.BytesIO(source))
+    storage.put(f"drawings/{n.id}/cad.json", _io.BytesIO(json.dumps(new_info, ensure_ascii=False).encode("utf-8")))
+    n.storage_key = nkey
+    db.commit()
+    return _drawing_out(n)
+
+
+@app.get("/api/drawings/{drawing_id}/cad.xlsx")
+def drawing_cad_xlsx(drawing_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    d = _drawing(db, user, drawing_id)
+    info = _cad_info(d)
+    if info is None:
+        raise HTTPException(404, "Ritningen kom inte som CAD-fil")
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Lager"
+    ws.append([f"{info.get('filename')} – {str(info.get('format', '')).upper()}, ritad i {info.get('units')}, "
+               f"utlagd i 1:{info.get('ratio')} ({info.get('ratio_reason')})"])
+    ws.append([])
+    ws.append(["Lager", "Ritad linjelängd (m)", "Objekt", "Texter", "Block", "Avstängt/fryst"])
+    for c in ws[3]:
+        c.font = Font(bold=True)
+    for r in info.get("layers") or []:
+        ws.append([r["layer"], r["length_m"], r["objects"], r["texts"], r["blocks"], "ja" if r.get("hidden") else ""])
+    ws.column_dimensions["A"].width = 42
+    ws.column_dimensions["B"].width = 20
+    wb2 = wb.create_sheet("Block")
+    wb2.append(["Block", "Antal", "Inuti andra block", "Lager", "Attribut (värde × antal)"])
+    for c in wb2[1]:
+        c.font = Font(bold=True)
+    for b in info.get("blocks") or []:
+        attrs = "; ".join(f"{t}: " + ", ".join(f"{v} × {n}" for v, n in vals.items()) for t, vals in (b.get("attribs") or {}).items())
+        wb2.append([b["name"], b["count"], b["nested"], ", ".join(b.get("layers") or {}), attrs])
+    wb2.column_dimensions["A"].width = 36
+    wb2.column_dimensions["E"].width = 80
+    ws3 = wb.create_sheet("Att veta")
+    for n in info.get("notes") or ["Inget att anmärka."]:
+        ws3.append([n])
+    ws3.append(["Linjelängden per lager är summan av allt som är ritat på lagret - båda sidor av ett dubbelritat rör, "
+                "symboler och hjälplinjer räknas. Den är en kontroll, inte mängden; mängden står i analysen."])
+    import io as _io
+    buf = _io.BytesIO()
+    wb.save(buf)
+    base = os.path.splitext(d.filename)[0]
+    return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{_quote(base + '-CAD-lager-och-block.xlsx')}"})
 
 
 @app.get("/api/drawings/{drawing_id}/file")

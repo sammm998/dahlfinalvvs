@@ -1838,6 +1838,18 @@ def analyze_page(page: RawPage, progress: Callable[[str], None] | None = None, o
             run_labels=pipe_labels if other_runs else None))
 
     scale = discover_scale(page, lines)
+    from .cad.dxf import cad_scale_of_pdf
+    cad = None if from_image else cad_scale_of_pdf(page.source_path)
+    if cad:
+        # Sidan är byggd ur en CAD-fil (cad/dxf.py) i en skala vi själva valde: hur många meter en punkt är följer
+        # av hur sidan lades ut, inte av en stämpel att tyda. Bladets egen läsning står kvar i skälet.
+        from .measure.scale import ScaleEvidence, ScaleResult
+        ratio = cad["ratio"]
+        scale = ScaleResult(cad["meters_per_pt"], "page", "VERIFIED",
+                            [ScaleEvidence(kind="cad_units", text=f"1:{ratio:g}", bbox=[], value=cad["meters_per_pt"],
+                                           detail={"source": cad["source"], "units": cad["units"]})],
+                            f"exakt ur CAD-filen ({cad['source'].upper()}, ritad i {cad['units']}, utlagd i 1:{ratio:g}); "
+                            f"bladets egen läsning: {scale.reason}")
     if scale.meters_per_pt is None:
         # nothing on the sheet states its size: measure it on the pipes, whose labels say how wide they are
         from .measure.scale import ScaleResult, is_schematic, pipe_scale, scale_from_pipes

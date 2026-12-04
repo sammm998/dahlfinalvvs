@@ -79,4 +79,23 @@ export const cad: Record<string, string> = {
     "What can be understood becomes building objects, the rest strokes. DWG is not supported - save as DXF or IFC.",
   "Ur modellens egna mått. Servern räknar samma tal för exporten och kalkylen.":
     "From the model's own dimensions. The server computes the same numbers for the export and the costing.",
+  "Från CAD-filen ({0})": "From the CAD file ({0})",
+  "Skala 1:{0}": "Scale 1:{0}",
+  "antagen": "assumed",
+  "{0} lager, {1} block": "{0} layers, {1} blocks",
+  "Plotskalan stod inte i filen och är uppskattad. Metern stämmer bara i rätt skala – kontrollera mot ritningsbladet och lägg ut i rätt skala nedan om den inte stämmer.":
+    "The plot scale was not in the file and is estimated. Metres are only right at the right scale – check against the title block and lay the drawing out at the right scale below if it is wrong.",
+  "Lägg ut i skala 1:": "Lay out at scale 1:",
+  "Lägger ut…": "Laying out…",
+  "Ny ritning i den skalan": "New drawing at that scale",
+  "Lager och block som Excel": "Layers and blocks as Excel",
+  "Lager och block": "Layers and blocks",
+  "Objekt": "Objects",
+  "Linjer (m)": "Lines (m)",
+  "Texter": "Texts",
+  "Block": "Blocks",
+  "Antal": "Count",
+  "Attribut": "Attributes",
+  "… och {0} lager till i Excel-filen.": "… and {0} more layers in the Excel file.",
+  "… och {0} block till i Excel-filen.": "… and {0} more blocks in the Excel file.",
 };
