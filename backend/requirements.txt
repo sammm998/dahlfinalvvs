@@ -23,3 +23,6 @@ google-genai>=1.30,<3
 
 # Binary Excel (.xlsb) for KAM price files.
 pyxlsb>=1.0.10,<2
+
+# DXF drawings (vvs_engine/cad): read the CAD file's own layers, texts, blocks and units.
+ezdxf>=1.4,<2

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { t as tr, locale } from "../i18n";
 import { Link, useParams } from "react-router-dom";
 import RadiatorPanel from "../components/RadiatorPanel";
+import CadPanel from "../components/CadPanel";
 import { api, fileSize } from "../api";
 import { StatusBadge, stageText } from "../components/Status";
 import Tilted from "../components/Tilted";
@@ -51,6 +52,7 @@ export default function DrawingPage() {
       </div>
 
       {err && <p className="error" style={{ marginTop: 18 }}>{err}</p>}
+      {d.cad && <CadPanel key={d.id} drawingId={d.id} summary={d.cad} />}
       <div className="rule" />
       <div className="list">
         {d.jobs.map((j: any, i: number) => (

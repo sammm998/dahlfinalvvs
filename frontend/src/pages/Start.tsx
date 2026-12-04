@@ -83,8 +83,8 @@ export default function StartPage() {
             </select></label>
           {projectId === "new" && <label className="small">{tr("Projektets namn")}<br />
             <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={tr("t.ex. Kv Najaden 1")} /></label>}
-          <label className="small"><b>3.</b> {tr("Ritning (PDF eller bild)")}<br />
-            <input type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/tiff,.png,.jpg,.jpeg,.tif,.tiff" onChange={(e) => setFile(e.target.files?.[0] || null)} /></label>
+          <label className="small"><b>3.</b> {tr("Ritning (PDF, bild eller DXF/DWG)")}<br />
+            <input type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/tiff,.png,.jpg,.jpeg,.tif,.tiff,.dxf,.dwg" onChange={(e) => setFile(e.target.files?.[0] || null)} /></label>
           <button disabled={!file || !!busy} onClick={run}>{busy || (current.action.kind === "quick" && current.action.then === "radiators" ? tr("Ladda upp och visa radiatorerna") : tr("Ladda upp och läs"))}</button>
         </div>
         <p className="muted small" style={{ marginBottom: 0, marginTop: 10 }}>{tr(current.what)}</p>

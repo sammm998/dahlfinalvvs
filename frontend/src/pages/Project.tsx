@@ -116,10 +116,10 @@ export default function ProjectPage() {
           </div>
         </div>
         {!specOnly && <div className="row">
-          <input type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/tiff,.png,.jpg,.jpeg,.tif,.tiff,.ifc,.ifczip,.zip,.eml,.txt,.docx,.xlsx,.xlsm,.csv" multiple disabled={busy} ref={fileRef} id="pdf" className="file"
-            title={tr("Vektor-PDF läses ur ritningens egna linjer. En skanning eller bild läses ur bildpunkterna och ska granskas. En IFC-modell (.ifc eller .zip) läses till VVS-material.")}
+          <input type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/tiff,.png,.jpg,.jpeg,.tif,.tiff,.dxf,.dwg,.ifc,.ifczip,.zip,.eml,.txt,.docx,.xlsx,.xlsm,.csv" multiple disabled={busy} ref={fileRef} id="pdf" className="file"
+            title={tr("Vektor-PDF läses ur ritningens egna linjer. En skanning eller bild läses ur bildpunkterna och ska granskas. En CAD-fil (DXF eller DWG) läses med sina lager och exakt skala. En IFC-modell (.ifc eller .zip) läses till VVS-material.")}
             onChange={(e) => { const files = e.target.files; setPicked(files?.length === 1 ? files[0].name : files?.length ? trf("{0} filer valda", files.length) : ""); }} />
-          <label className="pick" htmlFor="pdf">{picked || tr("Välj PDF, bild eller IFC…")}</label>
+          <label className="pick" htmlFor="pdf">{picked || tr("Välj PDF, bild, DXF/DWG eller IFC…")}</label>
           <label className="small" title={tr("Vad ritningen ska läsas som. Ett projekt kan ha ritningar från flera discipliner.")}>{tr("Läs som")}{" "}
             <select value={readAs} onChange={(e) => setReadAs(e.target.value)}>
               <option value="">{trf("Projektets ({0})", tr(disciplines.find((x) => x.id === project.discipline)?.name || project.discipline || "VVS"))}</option>
