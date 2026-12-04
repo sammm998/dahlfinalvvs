@@ -160,8 +160,10 @@ async def _unexpected(request: Request, exc: Exception):
     else:
         why = f"Serverfel: {type(exc).__name__}: {str(exc)[:200]}"
     return JSONResponse(status_code=500, content={"detail": why})
+# Lovable-frontenden (förhandsvisning och publicerad app) anropar API:t från sina egna domäner
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",")], allow_credentials=True,
-                   allow_methods=["*"], allow_headers=["*"])
+                   allow_origin_regex=settings.cors_origin_regex or None,
+                   allow_methods=["*"], allow_headers=["*"], expose_headers=["content-disposition", "x-filename"])
 
 
 app.include_router(admin_api.router)
@@ -197,6 +199,9 @@ from . import kam  # noqa: E402
 app.include_router(kam.router)
 from . import kam_negotiation  # noqa: E402
 app.include_router(kam_negotiation.router)
+# Motorn: Dahl Kalkylportalen (artefakten) som API, för Lovable-frontenden – se motor/README.md
+from . import motor_proxy  # noqa: E402
+app.include_router(motor_proxy.router)
 
 
 # ---------------------------------------------------------------- health / auth

@@ -1,0 +1,4 @@
+node_modules/
+# Dahls data (artikelregister, rabatter, prisgrund, KAM, förfrågningsunderlag) hör inte hemma i ett publikt repo:
+# den laddas upp till Railway-volymen (POST /api/motor/admin/data) och ligger lokalt i artifact/data.
+artifact/data/

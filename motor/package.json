@@ -1,0 +1,10 @@
+{
+  "name": "dahl-motor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Dahl Kalkylportalens motor som API: samma filer som artefakten, körda headless",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "sync": "node tools/sync-artifact.js", "test": "node test/smoke.js" },
+  "engines": { "node": ">=20" },
+  "dependencies": { "busboy": "1.6.0", "jsdom": "24.1.3", "pdf-lib": "1.17.1", "pdfjs-dist": "3.11.174" }
+}

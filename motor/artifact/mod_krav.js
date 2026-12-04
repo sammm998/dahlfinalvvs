@@ -1,0 +1,79 @@
+/* mod_krav.js – kravspårning ur mailen från Sebastian & Mikael + data/antaganden */
+{
+const { esc, nf0, $ } = APP;
+const KR = [
+  ['2026-11-01', 'Kalkyl', 'Läsa teknisk beskrivning, plocka ut sakvaror, RSK-lagervaror till offert (ersätta manuell inknappning i Prixel)', 'mangd', 'Klart', 'TB läses som PDF, positioner + Härtill-tillbehör, RSK slås upp i 104 089 artiklar'],
+  ['2026-11-01', 'Kalkyl', 'Produkter som inte finns i lager → prisförfrågan till leverantör med tekniska data (t.ex. Furhoffs)', 'mangd', 'Klart', 'Flik Leverantörsförfrågan, grupperad per fabrikat, hela positionstexten + förutsättningar'],
+  ['2026-11-01', 'Kalkyl', 'Regel: allt under 100 % säkert ska granskas innan det läggs in (justerbart t.ex. 80 %)', 'mangd', 'Klart', 'Granskningsgräns per rad med Godkänn-knapp'],
+  ['2026-11-10', 'Teknisk beskrivning läs', 'RSK med mellanslag/punkt/bindestreck ("573 24 87", "573 2487") normaliseras och valideras till 7 siffror', 'mangd', 'Klart', 'Testat på alla varianter'],
+  ['2026-11-10', 'Teknisk beskrivning läs', 'Läs hela positionstexten (fabrikat/RSK i brödtexten), även underlag via mejl', 'mangd', 'Klart', 'Hela blocket under positionen kopplas till raden'],
+  ['2026-11-10', 'Teknisk beskrivning läs', 'Förskrivet går före egna förslag; förslag i separat kolumn för teknisk granskning', 'mangd', 'Klart', 'Exakt RSK → 100 %, förslag visas separat och prissätts aldrig automatiskt'],
+  ['2026-11-10', 'Teknisk beskrivning läs', 'Rörlängder och antal komponenter från ritning när den finns', 'mangd', 'Delvis', 'Antal: etiketter (text, SHX, OCR). Rörlängd: varje rör följs från sin beteckning via hänvisningslinjen och mäts längs röret (PDF→DWG). Rör ingen beteckning når flaggas. Stammar (vertikalt) ingår inte än'],
+  ['2026-11-10', 'Teknisk beskrivning läs', 'Valregel rör: a) exakt fabrikat+dim, b) korsreferens material+dim, c) flagga – aldrig gissa tyst', 'mangd', 'Klart', 'Korsreferenslistan är ett utkast tills Dahls lista finns'],
+  ['2026-11-10', 'Teknisk beskrivning läs', 'Storlek inom modellserie enligt ritning, annars flagga', 'radiator', 'Klart', 'Radiatorer: storlek ur ritningsbeteckning'],
+  ['2026-11-10', 'Teknisk beskrivning läs', 'Matchning → offert, kundens rabattavtal automatiskt, bonus med en knapp, inköp och marginal internt per rad och totalt', 'mangd', 'Klart', 'Rabattmatris ur prisfil 261120. Inköpspris saknas i underlaget – antagande tills M3'],
+  ['2026-11-10', 'Teknisk beskrivning läs', 'Skilja materialoffert och kalkyloffert (montörstimmar)', 'mangd', 'Klart', 'Normtid per rad redigerbar, timpris under Data'],
+  ['2026-11-10', 'Error analysera ritningar', 'Analys får inte stängas av efter 1 800 s', 'ritning', 'Klart', 'Allt körs lokalt i webbläsaren utan servergräns'],
+  ['2026-11-12', 'Byggbeskrivningar badrum', 'Matcha kravspec (mått, miljökrav, material) mot Alterna utan namn/artikelnummer i handlingen', 'badrum', 'Klart', 'Kategori + bredd + funktion (belysning/eluttag) + finish; AI-granskning per rad; avvikelser mot facit visas'],
+  ['2026-11-13', 'Materialoffert', 'Ersätta Prixel/Dahlmenyn: kund via kundnummer → rabattmatris, priser, bonusar', 'mangd', 'Delvis', 'Flödesfilerna för Prixel/Dahlmenyn finns på SharePoint och kunde inte läsas'],
+  ['2026-11-17', 'Test mängdning AB04', 'Teknisk beskrivning måste kunna laddas upp som PDF; separata dokumenttyper', 'mangd', 'Klart', 'TB, Ritningar, BOM, IFC, Övrigt'],
+  ['2026-11-17', 'Test mängdning AB04', 'Läs TB före och tillsammans med ritning, korsreferera, undvik dubbelräkning, flagga motstridigheter', 'mangd', 'Klart', 'Samma objekt på flera blad för samma plan räknas en gång; TB ≠ ritning flaggas, systemet väljer inte'],
+  ['2026-11-17', 'Test mängdning AB04', 'Spårbarhet: varje mängd visar källa (TB, ritning, vilket blad, härledd)', 'mangd', 'Klart', ''],
+  ['2026-11-17', 'Test mängdning AB04', 'Projektförutsättningar separat (tryck, temperatur, min 21 °C …)', 'mangd', 'Klart', 'Flik Projektförutsättningar'],
+  ['2026-11-17', 'Test mängdning AB04', '"Antal enligt ritning" → räkna objekten på ritningen', 'mangd', 'Klart', ''],
+  ['2026-11-17', 'Test mängdning AB04', 'Optioner särredovisas, reglerbara mängder (R20) tolkas och markeras', 'mangd', 'Klart', ''],
+  ['2026-11-17', 'Test mängdning AB04', 'Gränsdragningslista: levereras / monteras / ansluts av, med källa', 'mangd', 'Klart', 'Genereras ur ansvarsmeningar i TB'],
+  ['2026-11-17', 'Test mängdning AB04', 'Funktion utan exakt artikel (toppavluftare + minikulventil) → markeras, förslag tydligt som förslag', 'mangd', 'Klart', 'AI-förslag ur Dahls kandidater, märkt "Förslag – inte förskrivet"'],
+  ['2026-11-17', 'Test mängdning AB04', 'Avgöra AB 04 / ABT 06 automatiskt', 'mangd', 'Delvis', 'Läses om det står i handlingen, annars antagande + uppmaning att kontrollera AF'],
+  ['2026-11-24', 'Mängdning radiatorer', 'Mängda radiatorer från ritning', 'radiator', 'Klart', '62/62 på VS-500-1-014, exakt samma fördelning per hus som er Excel'],
+  ['2026-11-24', 'Mängdning radiatorer', 'Korsa mot Altech, regler för närmsta modell vid lucka, redovisa skillnad i effekt/längd', 'radiator', 'Klart', 'Ersatt av radiatoragenten: verifierat Altech Typ D-register (55/45, 60/45), konvektorer H200 och konsoler; närmast KORTARE enligt Golden Standard'],
+  ['2026-11-05', 'Prefab upphängning', 'IFC → stråk → hängare, BOM, etiketter, packlista, montageguide, kalkyl (SmartHangers-spec)', 'hangers', 'Delvis', 'IFC-läsning, stråk, hängare, BOM, CSV, planvy och kalkyl klart; etiketter/QR och montageguide nästa steg'],
+  ['2026-11-26', 'Prefab Hangers', 'V2-fel i A ska inte blockera; felaktig modell exkluderas och flaggas; K/KP primär stödgeometri; manuellt UK när stöd saknas', 'hangers', 'Klart', 'V2 sänkt till VARNING'],
+  ['2026-11-26', 'Prefab Hangers', 'Overifierade V1-regler: tillåt test men spärra produktion; märk EJ PRODUKTIONSGODKÄND; "0 hangers" ska förklaras', 'hangers', 'Klart', ''],
+  ['2026-11-26', 'KAM (Mikael)', 'Modul KAM: bättre gränssnitt för prisjustering, inläsning av filer, på sikt M3', 'kam', 'Klart', 'Räknar som Dahls arbetsbok för årlig prisförhandling (30 528 artiklar, exakt samma summor); läser korg, rabattbrev, Dahlpris och prisgrund'],
+  ['2026-11-26', 'KAM (Mikael)', 'Intelligens: identifiera kalkylgrupper/produkter där vi tappar försäljning', 'kam', 'Klart', 'Signaler + AI-sammanfattning'],
+  ['2026-11-26', 'KAM (Mikael)', 'Visualisera avvikelser, dela upp data; presentera effekterna för kunden', 'kam', 'Klart', 'Flik Kundpresentation: varukorg idag → nya villkor per produktområde, rabattgrupp och artikel, export till Excel utan prisgrund/inpris/BRV'],
+  ['2026-11-30', 'vvs (Mikael)', 'Kunna öppna en förhandling med laddad data', 'kam', 'Klart', 'Förhandlingen öppnas förifylld'],
+  ['–', 'Samins uppdrag', 'Konvertera PDF till DWG korrekt för mängdning', 'ritning', 'Klart', '98 blad levererade som DWG, verifierade; skala kontrollerad mot skalstock/objekt; konverterare i portalen'],
+  ['–', 'Samins uppdrag', 'Uppladdad PDF: först DWG, sedan mängda, markera och kategorisera alla rör', 'ritning', 'Klart', 'Rören på egna lager MÄNGD_<kategori>_<beteckning> i samma DXF/DWG, längd vid röret, mängdtabell bredvid bladet; samma i plattformen (dahlfinalvvs) med LibreDWG'],
+  ['2026-11-24', 'Utvecklarunderlag radiatoragent v1.0 (Sebastian)', 'Deterministisk korsning, H/V, effekt per temperaturprogram, H200-konvektor + konsol, Prixel, QA A–I, avvikelsekoder E001–E010', 'radiator', 'Klart', 'T01–T15 passerar 15/15 i appen; Explora-exemplet ger samma 44 Prixel-rader + 13 konsolrader enligt den nyare regeln'],
+  ['2026-11-24', 'Utvecklarunderlag radiatoragent v1.0 (Sebastian)', 'Excel med 9 obligatoriska blad, filnamnsstandard, fasta värden, versionsmanifest, auditlogg för override', 'radiator', 'Klart', 'Filen läses tillbaka efter export: 0 formler, 0 felvärden, RSK som text'],
+  ['2026-12-03', 'KAM-filer (Mikael)', 'Justeringsvy per kalkylgrupp: kund mot riksare, BRV nu/NY, prisdiff mot inprisdiff, stöttning, bonus, kundunika priser, månadspris', 'kam', 'Klart', 'Håll BRV / Följ inpris räknar fram rabatten; export Justeringsvy (Excel) och Rabattbrev NY i Dahlmenyns format'],
+  ['2026-12-03', 'Flöde idag förfrågan → offert (Björka)', 'Materialoffert i Dahls offertformat: Försättsblad, Offert (Artnr…Cp, HBRV%, LK, Alternativ), Analys per produktområde lager/direkt', 'mangd', 'Klart', 'Cp = prisgrund ur prisgrundsfilen, LK ur Dahlpris; kundrabatt ur rabattbrev (Kund X)'],
+  ['2026-12-04', 'Samin (test i portalen)', 'Markerad PDF av ritningen: rören färgade per kategori med beteckning och meter, mängdförteckning efter varje blad', 'ritning', 'Klart', 'PDF → DWG → mängd och Mängdning (Ritningar): knappen Markerad PDF'],
+  ['2026-12-04', 'Samin (test i portalen)', 'Nedladdning av DXF avbröts i portalen', 'ritning', 'Klart', 'CAD-filer levereras som zip (plattformen sparar inte .dxf direkt); flera blad = en zip med CSV'],
+  ['2026-12-04', 'Samin (test i portalen)', 'Beteckningar och rör missades (Vätterviken, sektioner 1:20)', 'ritning', 'Pågår', 'Hänvisningslinjer följs via rutornas kanter och sneda linjer, parallella rör på samma linje fördelas; rör utan läsbar beteckning visas svart streckat att granska. SHX-text som bara är streck kräver OCR-knappen'],
+  ['2026-12-04', 'OneDrive_11 (1 GB, Drive)', 'Resterande KAM-underlag', 'kam', 'Väntar', 'Filen är för stor för att hämtas – behöver laddas upp uppdelad (≤ 250 MB per zip)'],
+];
+APP.mods.krav = { rows: KR, render(el) {
+  const st = s => s === 'Klart' ? 't-ok' : s === 'Delvis' ? 't-warn' : 't-bad';
+  const n = KR.filter(k => k[4] === 'Klart').length;
+  el.innerHTML = `<div class="head"><div><h1>Kravspårning</h1><p>Varje önskemål i mailen från Sebastian Wilhelmsson och Mikael Cederholm, var det finns i portalen och vad som återstår.</p></div></div>
+  <div class="grid g3"><div class="card kpi"><div class="v">${n} / ${KR.length}</div><div class="l">krav klara i prototypen</div></div><div class="card kpi"><div class="v">${KR.filter(k => k[4] === 'Delvis').length}</div><div class="l">delvis – väntar på data eller nästa steg</div></div><div class="card kpi"><div class="v">6</div><div class="l">underlag att få från Dahl (se nedan)</div></div></div>
+  <div class="card scroll" style="padding:0;margin-top:12px"><table class="stack"><thead><tr><th>Datum</th><th>Mail</th><th>Krav</th><th>Modul</th><th>Status</th><th>Kommentar</th></tr></thead><tbody>${KR.map(k => `<tr><td class="small">${esc(k[0])}</td><td class="small">${esc(k[1])}</td><td>${esc(k[2])}</td><td><a href="#${k[3]}">${esc(k[3])}</a></td><td><span class="tag ${st(k[4])}">${esc(k[4])}</span></td><td class="small mute">${esc(k[5])}</td></tr>`).join('')}</tbody></table></div>
+  <div class="card" style="margin-top:12px"><h3>Underlag som behövs från Dahl</h3><ol class="small"><li>Verifierade masterregister för Altech Konvektor 55/45-effekt (bara 75/65 finns) samt fullständigt WR4-register (H200 och 60/45).</li><li>Korsreferenslista rör (fabrikat/material/dimension → Dahl-artikel), inkl. MA-press och Cupori.</li><li>Inköpspriser/M3-åtkomst, kundregister, rabattmatriser och bonusstrukturer per kund.</li><li>Prixel- och Dahlmenyn-flödena (SharePoint-länkarna kräver Saint-Gobain-inloggning).</li><li>Resten av KAM-underlaget (OneDrive_11, 1 GB) uppdelat i zip-filer på högst 250 MB, eller M3-utdrag.</li><li>Riktiga IFC (A, K, KP, VS) för 4075 samt verifierade hängarregler från tekniskt ansvarig (Bevego/Novipro).</li></ol></div>`;
+  const b = document.getElementById('kravBadge'); if (b) b.textContent = n + '/' + KR.length;
+} };
+document.addEventListener('DOMContentLoaded', () => { const b = document.getElementById('kravBadge'); if (b) b.textContent = KR.filter(k => k[4] === 'Klart').length + '/' + KR.length; });
+setTimeout(() => { const b = document.getElementById('kravBadge'); if (b) b.textContent = KR.filter(k => k[4] === 'Klart').length + '/' + KR.length; }, 0);
+
+APP.mods.data = { render(el) {
+  const s = APP.settings; const d = APP.data;
+  el.innerHTML = `<div class="head"><div><h1>Data &amp; antaganden</h1><p>Vad portalen bygger på, och vilka värden som är antaganden tills riktiga kopplingar finns.</p></div></div>
+  <div class="grid g2"><div class="card"><h3>Inlästa källor</h3><table><tbody>
+   <tr><td>Artikelregister + bruttopris</td><td class="n">${d.arts ? nf0.format(d.arts.length) : '…'} artiklar</td><td class="small mute">Prisfil för test Sebastian W 261120</td></tr>
+   <tr><td>Rabattmatris per kalkylgrupp</td><td class="n">${d.rabatter ? nf0.format(d.rabatter.length) : '…'}</td><td class="small mute">Samma fil, flik Grupper_rabatter</td></tr>
+   <tr><td>Altech panelradiatorer</td><td class="n">${d.altech ? d.altech.length : '…'}</td><td class="small mute">ur artikelregistret</td></tr>
+   <tr><td>Alterna badrum</td><td class="n">${d.alterna ? nf0.format(d.alterna.length) : '…'}</td><td class="small mute">ur artikelregistret (CA-grupper)</td></tr>
+   <tr><td>Demoprojekt</td><td colspan="2" class="small">Årjäng tvätthall (TB 11.5 + ritningar 12.4), Najaden VS-500-1-014, Ryttargården 2A</td></tr></tbody></table></div>
+  <div class="card"><h3>Antaganden (redigerbara)</h3>
+   <div class="row" style="justify-content:space-between"><span>Inköpsfaktor (inköp = brutto × faktor)</span><input type="number" step="0.01" id="ink" value="${s.inkopsfaktor}"></div>
+   <div class="row" style="justify-content:space-between;margin-top:6px"><span>Timpris montör, kalkyloffert (kr/h)</span><input type="number" id="tim" value="${s.timpris}"></div>
+   <div class="row" style="justify-content:space-between;margin-top:6px"><span>Granskningsgräns (%)</span><input type="number" id="thr" value="${s.reviewThreshold}"></div>
+   <p class="small mute">Sparas i den här webbläsaren.</p></div></div>
+  <div class="card" style="margin-top:12px"><h3>Korsreferens rör (utkast)</h3><p class="small mute">Används i valregel b). Sökmönster mot artikelbenämningen, {d} = dimension. Ersätts av Dahls korsreferenslista.</p><table><thead><tr><th>Kod</th><th>Material</th><th>Sökmönster</th></tr></thead><tbody>${APP.korsref.map((k, i) => `<tr><td class="mono">${esc(k.kod)}</td><td>${esc(k.mat)}</td><td><input data-k="${i}" value="${esc(k.sok)}" style="width:100%"></td></tr>`).join('')}</tbody></table></div>`;
+  const sv = () => { APP.settings.inkopsfaktor = +$('#ink', el).value; APP.settings.timpris = +$('#tim', el).value; APP.settings.reviewThreshold = +$('#thr', el).value; APP.save('settings', APP.settings); APP.toast('Sparat'); };
+  ['#ink', '#tim', '#thr'].forEach(id => $(id, el).onchange = sv);
+  el.querySelectorAll('[data-k]').forEach(i => i.onchange = () => { APP.korsref[+i.dataset.k].sok = i.value; APP.save('korsref', APP.korsref); APP.toast('Sparat'); });
+}, onData() { this.render($('#main')); } };
+}

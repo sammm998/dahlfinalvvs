@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     second_reader: bool | None = None
     label_audit: bool = False  # local PipeStudio label proposals; cannot change quantities
     cors_origins: str = "http://localhost:5173,http://localhost:8080"
+    # Lovable: förhandsvisningen (*.lovableproject.com, *.lovable.app) och sandlådan; utöka med egen domän vid behov
+    cors_origin_regex: str = r"https://([a-z0-9-]+\.)*(lovable\.app|lovableproject\.com|lovable\.dev)"
     allow_registration: bool = True
     static_dir: str = ""          # built frontend (frontend/dist); served by the API when present
 
