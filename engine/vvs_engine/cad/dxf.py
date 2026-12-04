@@ -351,7 +351,7 @@ def _bbox_of(e):
     return None
 
 
-def drawing_area(msp, visible_layer) -> tuple[tuple[float, float, float, float] | None, list, int]:
+def plan_extent(msp, visible_layer) -> tuple[tuple[float, float, float, float] | None, list, int]:
     """Ritningens yta, de objekt som ligger på den, och hur många som inte gör det.
 
     Ett streck en kilometer bort - kvar från en gammal insättningspunkt - gör annars sidan hundra gånger större
@@ -588,7 +588,7 @@ def dxf_to_pdf(data: bytes, filename: str = "ritning.dxf", ratio: int | None = N
         st = layer_state.get(name)
         return not st or not (st["off"] or st["frozen"])
 
-    area, kept, n_outside = drawing_area(msp, visible)
+    area, kept, n_outside = plan_extent(msp, visible)
     kept_ids = {id(e) for e in kept}
     if area is None:
         raise CadReadError("Modellen i DXF-filen är tom: det finns inget synligt att mängda.")

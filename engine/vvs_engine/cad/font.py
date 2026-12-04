@@ -3,7 +3,7 @@ romans.shx), smalnat som ISO 3098 och med de svenska tecknen satta ihop.
 
 Varför inte Helvetica: mängningen är inställd på hur en CAD-plott skriver text, och där är typsnittet smalt
 (ISOCPEUR, romans) och raden låg - en textrad tar en kägel, och nästa rad börjar strax under. Helvetica är en
-femtedel bredare och dess rad en tredjedel högre, så "110" under "S1-P20" hamnade i samma rad som beteckningen
+femtedel bredare och dess rad en tredjedel högre, så en dimension under en beteckning hamnade i samma rad som beteckningen
 och dimensionen lästes inte. Ett Type3-typsnitt sätter höjden själv: raden är exakt en kägel (0,8 över
 baslinjen, 0,2 under), versalerna 0,718 kägel som i resten av cad/dxf.py.
 
