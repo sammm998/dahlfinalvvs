@@ -134,6 +134,7 @@ function compute(models, uk) {
   return res;
 }
 H.compute = compute;
+H.demoModels = () => demoModels();
 
 // ---------------- vy ----------------
 H.render = (el) => {

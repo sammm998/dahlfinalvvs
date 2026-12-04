@@ -32,10 +32,11 @@ Skriptet kopierar allt utom `lib/tess`, eftersom motorn har tesseract i systemet
 | GET | `/mangd/demo` | – | demoprojektet Arjäng |
 | POST | `/radiator?format=json\|xlsx` | multipart `fil` (Excel/CSV/txt) eller JSON `{rader:[...], projekt}` eller `{exempel:"explora"}` | korsning mot Altech, QA, Prixel (eller arbetsboken med 9 blad) |
 | POST | `/badrum` | JSON `{rader:[{krav, antal}]}` | Alterna-förslag per rad |
-| POST | `/hangare` | multipart `fil` (IFC: VS + konstruktion), fält `uk` | hängare per rör |
+| POST | `/hangare` | multipart `fil` (IFC: VS + konstruktion), fält `uk` (JSON per plan) eller JSON `{demo:true}` | hängare per rör |
 | GET/POST | `/kam` · `/kam/berakna` | JSON `{rabattNy:{kalkylgrupp: %}}` | totaler kund/riksare |
 | GET/POST | `/kam/grupper?q=&limit=` | samma | justeringsvy per kalkylgrupp |
-| GET/POST | `/kam/kundpresentation` | samma | effekten för kunden (utan prisgrund/BRV) |
+| GET/POST | `/kam/omraden` | samma | per produktområde: netnet, prisgrund, BRV, prisdiff, inprisdiff |
+| GET/POST | `/kam/kundpresentation` | samma | effekten för kunden per område, rabattgrupp och artikel (utan prisgrund/BRV) |
 | POST | `/kam/losa` | `{kalkylgrupp, nyckel:"kund", mal:"brv"\|"inpris"}` | rabatt som håller BRV / följer inpris |
 | GET/POST | `/kam/justeringsvy` · `/kam/rabattbrev` · `/kam/varukorg` · `/kam/kundpresentation-xlsx` | samma | fil |
 | GET | `/krav` | – | kravspårningen ur mailen |

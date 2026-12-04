@@ -58,6 +58,14 @@ export type MangdSvar = { projekt: string; entreprenadform: { form: string; how:
   offert: { rader: Offertrad[]; optioner: Offertrad[]; ej_med: { pos: string; text: string; status: string }[]; summa_netto: number; optioner_netto: number; arbete: number; totalt: number; inkop?: number; tackningsbidrag?: number; marginal_pct?: number | null; bonus_pct: number } };
 export type KamTot = { pgNu: number; pgNy: number; nnNu: number; nnNy: number; antal: number; brvNu: number; brvNy: number; brvDiff: number; prisDiff: number; inprisDiff: number };
 export type KamGrupp = { kalkylgrupp: string; namn: string; rabatt_nu: number; rabatt_ny: number; manadspris: string; flyttad: boolean; nyskapad: boolean; kund: KamTot; riks: KamTot };
+// Andelar (brv*, prisDiff, inprisDiff, forandring_andel) är bråk: 0,035 = 3,5 %. Rabatter, säkerhet och marginal_pct är redan i procent.
+export type KamOmrade = { omrade: string; namn: string; pgNu: number; pgNy: number; nnNu: number; nnNy: number; brvNu: number; brvNy: number; prisDiff: number; inprisDiff: number };
+export type Kundpresentation = { idag: number; nytt: number; forandring_kr: number; forandring_andel: number;
+  omraden: { omrade: string; namn: string; idag: number; nytt: number; forandring_kr: number; forandring_andel: number }[];
+  rabattgrupper: { kalkylgrupp: string; namn: string; rabatt_idag: number; rabatt_ny: number; idag: number; nytt: number; effekt_kr: number; forandring_andel: number }[];
+  artiklar: { artikel: string; benamning: string; antal_ar: number; nettopris_idag: number; nettopris_nytt: number; forandring_andel: number; effekt_kr: number }[] };
+export type Hangare = { id: string; plan: string; x: number; y: number; z: number; uk: number; ukSrc: string; pipes: string[]; dims: number[]; tj: number; pend: number; pendL: number; sp: number; [k: string]: unknown };
+export type HangarSvar = { modeller: { namn: string; typ: string }[]; hangers: Hangare[]; runs: number; skipped: unknown[]; reasons: string[] };
 export type Krav = { datum: string; kalla: string; krav: string; modul: string; status: string; kommentar: string };
 
 // ---------- API ----------
@@ -86,11 +94,13 @@ export const motor = {
     in_.filer?.length ? file("/radiator?format=xlsx", { method: "POST", body: form({ json: JSON.stringify({ projekt: in_.projekt }) }, { fil: in_.filer }) }) : file("/radiator?format=xlsx", postJson(in_)),
 
   badrum: (rader: { krav: string; antal?: number }[]) => json<any[]>("/badrum", postJson({ rader })),
-  hangare: (ifc: File[], uk?: number) => json<any>("/hangare", { method: "POST", body: form({ uk: uk != null ? String(uk) : undefined }, { fil: ifc }) }),
+  hangare: (ifc: File[], uk?: Record<string, number>) => json<HangarSvar>("/hangare", { method: "POST", body: form({ uk: uk ? JSON.stringify(uk) : undefined }, { fil: ifc }) }),
+  hangareDemo: () => json<HangarSvar>("/hangare", postJson({ demo: true })),
 
   kam: (rabattNy: Record<string, number> = {}) => json<{ kund: string; kalla: string; totalt: { kund: KamTot; riks: KamTot }; andrade_grupper: number }>("/kam/berakna", postJson({ rabattNy })),
   kamGrupper: (rabattNy: Record<string, number> = {}, q = "", limit = 300) => json<KamGrupp[]>(`/kam/grupper?${new URLSearchParams({ q, limit: String(limit) })}`, postJson({ rabattNy })),
-  kamKundpresentation: (rabattNy: Record<string, number> = {}) => json<{ A: any[]; G: any[]; T: any[]; nu: number; ny: number; d: number; p: number }>("/kam/kundpresentation", postJson({ rabattNy })),
+  kamOmraden: (rabattNy: Record<string, number> = {}) => json<KamOmrade[]>("/kam/omraden", postJson({ rabattNy })),
+  kamKundpresentation: (rabattNy: Record<string, number> = {}) => json<Kundpresentation>("/kam/kundpresentation", postJson({ rabattNy })),
   kamLosa: (kalkylgrupp: string, mal: "brv" | "inpris", rabattNy: Record<string, number> = {}) => json<any>("/kam/losa", postJson({ kalkylgrupp, mal, rabattNy })),
   kamFil: (vad: "justeringsvy" | "rabattbrev" | "varukorg" | "kundpresentation-xlsx", rabattNy: Record<string, number> = {}) => file(`/kam/${vad}`, postJson({ rabattNy })),
 

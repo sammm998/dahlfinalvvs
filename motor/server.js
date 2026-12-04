@@ -202,9 +202,11 @@ async function badrum(body) {
 async function hangers(body) {
   const w = await RT.boot(); const H = w.APP.mods.hangers; const models = [];
   for (const f of body.files) models.push(H.parseIfc(f.buffer.toString('utf8'), f.filename));
-  const uk = body.json && body.json.uk || (body.fields && body.fields.uk) || null;
-  if (!models.length) throw new HttpError(400, 'skicka IFC-modeller (VS + konstruktion) i "fil"');
-  return { json: toPlain(H.compute(models, uk)) };
+  let uk = body.json && body.json.uk || (body.fields && body.fields.uk) || null;
+  if (!models.length && ((body.json && body.json.demo) || (body.fields && body.fields.demo))) { const d = H.demoModels(); models.push(...d.models); uk = uk || d.uk; }
+  if (!models.length) throw new HttpError(400, 'skicka IFC-modeller (VS + konstruktion) i "fil", eller {"demo": true}');
+  if (typeof uk === 'string') { try { uk = JSON.parse(uk); } catch (e) { const v = +uk; uk = isFinite(v) ? v : null; } }
+  return { json: toPlain({ modeller: models.map(m => ({ namn: m.name, typ: m.kind })), ...H.compute(models, uk || {}) }) };
 }
 async function kam(sub, body, q) {
   const w = await RT.boot(); const K = w.APP.mods.kam; await K.api.load();
@@ -215,7 +217,14 @@ async function kam(sub, body, q) {
   if (sub === 'grupper') { const qq = (q.get('q') || '').toUpperCase(); const lim = +q.get('limit') || 200;
     const G = K.api.groups().filter(g => !qq || g.kg.startsWith(qq) || (g.namn || '').toUpperCase().includes(qq)).sort((a, b) => b.kund.nnNu - a.kund.nnNu).slice(0, lim);
     return { json: G.map(g => toPlain({ kalkylgrupp: g.kg, namn: g.namn, rabatt_nu: g.rabNu, rabatt_ny: g.rabNy, manadspris: g.mk, flyttad: g.flytt, nyskapad: g.nyskapad, kund: g.kund, riks: g.riks })) }; }
-  if (sub === 'kundpresentation') return { json: toPlain(K.presData()) };
+  if (sub === 'kundpresentation') { const P = K.presData();
+    return { json: toPlain({ omraden: P.A.map(a => ({ omrade: a.a, namn: a.namn, idag: a.nu, nytt: a.ny, forandring_kr: a.d, forandring_andel: a.p })),
+      rabattgrupper: P.G.map(g => ({ kalkylgrupp: g.kg, namn: g.namn, rabatt_idag: g.rabNu, rabatt_ny: g.rabNy, idag: g.nu, nytt: g.ny, effekt_kr: g.d, forandring_andel: g.p })),
+      artiklar: P.T.map(t => ({ artikel: t.A, benamning: t.ben, antal_ar: t.q, nettopris_idag: t.nu, nettopris_nytt: t.ny, forandring_andel: t.p, effekt_kr: t.d })),
+      idag: P.nu, nytt: P.ny, forandring_kr: P.d, forandring_andel: P.p }) }; }
+  if (sub === 'omraden') { const by = {};
+    for (const g of K.api.groups()) { const a = g.kg.slice(0, 2); const b = by[a] || (by[a] = { omrade: a, namn: K.api.AREA[a] || '', pgNu: 0, pgNy: 0, nnNu: 0, nnNy: 0 }); b.pgNu += g.kund.pgNu; b.pgNy += g.kund.pgNy; b.nnNu += g.kund.nnNu; b.nnNy += g.kund.nnNy; }
+    return { json: Object.values(by).filter(b => b.nnNu > 0).map(b => ({ ...b, brvNu: (b.nnNu - b.pgNu) / b.nnNu, brvNy: b.nnNy ? (b.nnNy - b.pgNy) / b.nnNy : 0, prisDiff: b.nnNy / b.nnNu - 1, inprisDiff: b.pgNu ? b.pgNy / b.pgNu - 1 : 0 })).sort((x, y) => y.nnNu - x.nnNu) }; }
   if (sub === 'losa') { const g = R.grp.get(j.kalkylgrupp); if (!g) throw new HttpError(404, 'okänd kalkylgrupp'); return { json: toPlain(w.KAMENG.solve(g, j.nyckel || 'kund', j.mal || 'brv')) }; }
   const ex = { justeringsvy: K.exportJusteringsvy, rabattbrev: K.exportRabattbrev, varukorg: K.exportVarukorg, 'kundpresentation-xlsx': K.exportPresentation }[sub];
   if (ex) return { file: await RT.capture(() => ex()) };
