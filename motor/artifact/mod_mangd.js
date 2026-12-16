@@ -127,6 +127,10 @@ function analyze(proj) {
     if (len != null) r.conf = Math.min(r.conf, meas ? 75 : 50);
     rows.push(r);
   }
+  // fördelare, anslutningar och rummens apparater ur ritningens textrutor (pipe_marker.components)
+  const csum = {}; sheets.forEach(sh => (sh.comps || []).forEach(c => { if (c.typ !== 'rum') { const k = 'Fördelare ' + c.head + (c.size ? ' ' + c.size : ''); csum[k] = csum[k] || { n: 0, sheets: new Set() }; csum[k].n++; csum[k].sheets.add(sh.name); }
+    c.items.forEach(i => { const k = (c.typ === 'rum' ? 'Anslutning ' : i.kind === 'anslutning' ? 'Fördelaranslutning ' : 'Ventil/komponent ') + (i.display || i.code); csum[k] = csum[k] || { n: 0, sheets: new Set() }; csum[k].n += i.n || 1; csum[k].sheets.add(sh.name); }); }));
+  for (const [k, v] of Object.entries(csum)) rows.push({ key: 'komp|' + k, kind: 'tillbehör', id: k.split(' ')[0], code: 'PN', text: k, full: '', unit: 'st', qty: v.n, src: 'Räknat ur ritningens textrutor (fördelare/rum) på ' + [...v.sheets].join(', '), category: 'Fördelare och anslutningar', art: null, status: 'Manuell hantering', conf: 60, why: 'Antal läst ur ritningen – artikel väljs vid granskning' });
   // rör som ingen etikett når: mätta, men inte namngivna – granskas, gissas inte
   const unnamed = {}; sheets.forEach(sh => (sh.pipes || []).forEach(r => { if (r.state === 'granska') unnamed[r.category] = (unnamed[r.category] || 0) + r.m; }));
   for (const [cat, m] of Object.entries(unnamed)) if (m > 0.5) flags.push({ typ: 'Rör utan beteckning', key: 'rör|ej|' + cat, text: cat + ': ' + nf1.format(m) + ' m ritat rör når ingen beteckning. Visas svart streckat i PDF→DWG – ange system och dimension eller lägg till i kalkylen manuellt.' });
@@ -228,7 +232,8 @@ async function ingest(files, typ, status) {
           // först CAD (extractPage), sedan varje rör följt, namngivet och kategoriserat (lib/pipe_marker.js)
           const mk = PIPEMARK.mark(pg, sc);
           const pipes = mk.rows.map(r => ({ key: r.key, display: r.display, sys: r.sys, base: r.base || '', dn: r.dn, category: r.category, m: Math.round(r.m * 100) / 100, labels: r.labels, state: r.state }));
-          P.sheets.push({ sheet: f.name + ' s' + i, name: f.name.replace(/\.pdf$/i, '') + (doc.numPages > 1 ? ' s' + i : ''), scale: sc, scaleSource: rs.scale ? rs.source : 'Ingen skala hittades – 1:100 antagen, kalibrera i PDF→DWG', layers: q.layers.filter(l => l.raw_m > 0.05 || l.texts).slice(0, 120), texts: q.texts, pipes }); n++;
+          const comps = (mk.components || []);
+          P.sheets.push({ comps, sheet: f.name + ' s' + i, name: f.name.replace(/\.pdf$/i, '') + (doc.numPages > 1 ? ' s' + i : ''), scale: sc, scaleSource: rs.scale ? rs.source : 'Ingen skala hittades – 1:100 antagen, kalibrera i PDF→DWG', layers: q.layers.filter(l => l.raw_m > 0.05 || l.texts).slice(0, 120), texts: q.texts, pipes }); n++;
           msheets.push({ page: i, name: f.name.replace(/\.pdf$/i, '') + (doc.numPages > 1 ? ' s' + i : ''), scale: sc, scaleSource: rs.scale ? rs.source : '1:100 antagen', mk });
         }
         if (msheets.length) M.marked.set(f.name, { src: f, sheets: msheets });

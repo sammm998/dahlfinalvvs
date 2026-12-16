@@ -160,10 +160,21 @@ function pipeCard(mk) {
   return `<div class="card" style="margin-top:14px"><h3>Rör – uppmätta, markerade och kategoriserade</h3>
    <p class="small mute">${mk.labels} beteckningar lästa, ${mk.placed} kopplade till ett rör${mk.unplaced.length ? ` (${mk.unplaced.length} hittade inget rör: ${esc([...new Set(mk.unplaced)].slice(0, 6).join(', '))})` : ''}. Skala 1:${nf1.format(mk.scale)}${mk.byBsab ? ' · rörlager ur BSAB-koder' : ` · bladet saknar BSAB-rörlager: rören hittas via pennan där beteckningarna landar (${esc((mk.pipeLayers || []).join(', ') || 'ingen')}), och bara sträckor som en beteckning når visas${mk.unnamed_hidden_m > 0.5 ? ` (${nf1.format(mk.unnamed_hidden_m)} m annat streck i samma penna räknas inte)` : ''}`}${mk.grey_m > 0.5 ? ` · ${nf1.format(mk.grey_m)} m grått rör (befintligt/annan våning) räknas inte` : ''}. Håll musen över en rad för att se röret.</p>
    <div class="row" style="flex-wrap:wrap;gap:8px;margin:6px 0">${mk.categories.map(c => `<div class="kpi" style="border-left:4px solid ${rgb(PIPEMARK.COLORS[c.category])}"><div class="v">${nf1.format(c.m)} m</div><div class="l">${esc(c.category)}${c.granska_m ? ` · + ${nf1.format(c.granska_m)} m granska` : ''}</div></div>`).join('')}</div>
-   <div class="scroll" style="max-height:460px"><table><thead><tr><th>Kategori</th><th>Beteckning</th><th class="n">DN</th><th class="n">Meter</th><th class="n">Etiketter</th><th>Status</th><th>CAD-lager</th></tr></thead><tbody>
-   ${mk.rows.map(r => `<tr data-hl="${esc(r.key)}"><td><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${r.key.startsWith('EJ_') ? '#000' : rgb(r.color)}"></span> ${esc(r.category)}</td><td><b>${esc(r.display)}</b></td><td class="n">${r.dn ?? '–'}</td><td class="n"><b>${nf1.format(r.m)}</b></td><td class="n">${r.labels || ''}</td>
+   <div class="scroll" style="max-height:460px"><table><thead><tr><th>Kategori</th><th>Beteckning</th><th class="n">DN</th><th class="n">Meter</th><th class="n" title="riktningsändringar i röret">Böjar</th><th class="n" title="avgreningar">T-rör</th><th class="n" title="fria ändar: anslutning till apparat, stam eller ventil">Anslutn.</th><th class="n">Etiketter</th><th>Status</th><th>CAD-lager</th></tr></thead><tbody>
+   ${mk.rows.map(r => `<tr data-hl="${esc(r.key)}"><td><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${r.key.startsWith('EJ_') ? '#000' : rgb(r.color)}"></span> ${esc(r.category)}</td><td><b>${esc(r.display)}</b></td><td class="n">${r.dn ?? '–'}</td><td class="n"><b>${nf1.format(r.m)}</b></td><td class="n">${r.fit ? r.fit.bojar : ''}</td><td class="n">${r.fit ? r.fit.t : ''}</td><td class="n">${r.fit ? r.fit.andar : ''}</td><td class="n">${r.labels || ''}</td>
    <td>${r.state === 'ok' ? '<span class="tag t-ok">Uppmätt</span>' : r.key.startsWith('EJ_') ? '<span class="tag t-warn">Ingen beteckning – granska</span>' : '<span class="tag t-warn">Dimension saknas</span>'}</td><td class="mono small">${esc(r.layer)}</td></tr>`).join('')}</tbody></table></div>
-   <p class="small mute">Vertikala sträckor (stammar) syns inte i plan och ingår inte – lägg till våningshöjd × antal stammar i mängdningen.</p></div>`;
+   <p class="small mute">Böjar, T-rör och anslutningar räknas ur rörets egen geometri (streckade linjer fogas först) – granska. Vertikala sträckor (stammar) syns inte i plan och ingår inte – lägg till våningshöjd × antal stammar i mängdningen.</p>
+   ${compTable(mk)}</div>`;
+}
+// fördelare (antal anslutningar per system och dimension, ventiler) och rummens apparatlistor ur ritningens textrutor
+function compTable(mk) {
+  const C = mk.components || []; if (!C.length) return '';
+  const sum = {}; C.forEach(c => c.items.forEach(i => { const k = (c.typ === 'rum' ? 'Apparat/anslutning' : i.kind === 'anslutning' ? 'Anslutning i fördelare' : 'Fördelarkomponent') + '|' + (i.display || i.code); sum[k] = (sum[k] || 0) + (i.n || 1); }));
+  const frd = C.filter(c => c.typ !== 'rum'); const fsum = {}; frd.forEach(c => { const k = c.head + (c.size ? ' ' + c.size : ''); fsum[k] = (fsum[k] || 0) + 1; });
+  return `<h3 style="margin-top:16px">Fördelare och anslutningar</h3><p class="small mute">${frd.length} fördelare och ${C.length - frd.length} rumsrutor lästa ur ritningens textrutor. Raderna i rutorna är inte rörbeteckningar och kopplas inte till rör.</p>
+   <div class="scroll" style="max-height:340px"><table><thead><tr><th>Typ</th><th>Benämning</th><th class="n">Antal</th></tr></thead><tbody>
+   ${Object.entries(fsum).map(([k, n]) => `<tr><td>Fördelare</td><td><b>${esc(k)}</b></td><td class="n">${n}</td></tr>`).join('')}
+   ${Object.entries(sum).sort().map(([k, n]) => { const [t, b] = k.split('|'); return `<tr><td>${esc(t)}</td><td class="mono">${esc(b)}</td><td class="n">${n}</td></tr>`; }).join('')}</tbody></table></div>`;
 }
 
 // ---- OCR med Tesseract.js (körs lokalt, modellen ligger i portalen) ----
