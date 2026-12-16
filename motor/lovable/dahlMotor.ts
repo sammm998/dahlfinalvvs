@@ -65,7 +65,12 @@ export type Kundpresentation = { idag: number; nytt: number; forandring_kr: numb
   rabattgrupper: { kalkylgrupp: string; namn: string; rabatt_idag: number; rabatt_ny: number; idag: number; nytt: number; effekt_kr: number; forandring_andel: number }[];
   artiklar: { artikel: string; benamning: string; antal_ar: number; nettopris_idag: number; nettopris_nytt: number; forandring_andel: number; effekt_kr: number }[] };
 export type Hangare = { id: string; plan: string; x: number; y: number; z: number; uk: number; ukSrc: string; pipes: string[]; dims: number[]; tj: number; pend: number; pendL: number; sp: number; [k: string]: unknown };
-export type HangarSvar = { modeller: { namn: string; typ: string }[]; hangers: Hangare[]; runs: number; skipped: unknown[]; reasons: string[] };
+export type HangerRor = { sys: string; fam: string; od: number; mat: string; pend: number | null; hole: number; holeDev: number; svep: "trad" | "kyl" | "isol"; art: string; bygg: number; bort: boolean; annan?: boolean; guid?: string };
+export type Flagga = { k: string; lvl: "STOPP" | "VARNING" | "INFO"; title: string; text: string; action: string; ids: string[]; extra: string[] };
+export type Forslag = { key: string; plan: string; strak: string; a: string; b: string; gap: number; width: number; kvot: number; Lc: number; Nc: number; mat: number; min: number; kr: number; farg: "grön" | "gul"; beslut: "godkänd" | "avvisad" | null };
+// Smart Hangers v0.2: Plan-Stråk-Löpnummer (t.ex. 17-S02-014), takjärn i taket och en pendel per rör (rr), hålnummer från indexhålet
+export type HangarSvar = { modeller: { namn: string; typ: string }[]; hangers: (Hangare & { strakKey: string; gata: number; L: number; nInf: number; infHal: number[]; rr: HangerRor[]; flags: string[]; delad: boolean; pall?: string; pallPos?: number; ukSrc: string })[];
+  runs: number; skipped: unknown[]; reasons: string[]; flags: Record<string, Flagga>; forslag: Forslag[]; lev: { k: string; ok: boolean; txt: string }[]; plans: { plan: string; namn: string; elev: number; strak: number }[] };
 export type Krav = { datum: string; kalla: string; krav: string; modul: string; status: string; kommentar: string };
 
 // ---------- API ----------
