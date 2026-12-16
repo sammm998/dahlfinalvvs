@@ -6,12 +6,17 @@ Lovable-frontenden anropar alltså plattformens adress med sin Bearer-token, ald
 """
 from __future__ import annotations
 
+import mimetypes
 import os
+from pathlib import Path
 
 import httpx
+import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import FileResponse, HTMLResponse
 
 from .auth import current_admin, current_user
+from .config import settings
 from .db import User
 
 MOTOR_URL = os.environ.get("MOTOR_URL", "http://127.0.0.1:8790")
@@ -40,6 +45,54 @@ async def _forward(path: str, request: Request) -> Response:
 @router.get("/health")
 async def motor_health(request: Request):
     return await _forward("health", request)
+
+
+# ---------- portalen själv (artefakten) som webbapp, för inbäddning i Lovable ----------
+# Koden ligger i repot (motor/artifact). Dahls data och de privata delarna (Projektering, Prefab-kalkylen) ligger
+# i motorns datakatalog och laddas upp av en admin – de serveras bara till inloggade användare. Token kommer som
+# ?t=<token> första gången och sparas sedan i en kaka för sökvägen, så att sidans egna anrop (data, iframes) följer med.
+APP_CODE = Path(os.environ.get("MOTOR_APP_DIR", str(Path(__file__).resolve().parents[2] / "motor" / "artifact")))
+DATA_DIR = Path(os.environ.get("MOTOR_DATA_DIR", "/data/motor-data"))
+PRIVATE = ("data/", "projektering/", "prefab/")
+COOKIE = "dahl_motor_app"
+mimetypes.add_type("application/wasm", ".wasm")
+mimetypes.add_type("text/javascript", ".js")
+
+
+def _app_user(request: Request) -> str | None:
+    tok = request.query_params.get("t") or request.cookies.get(COOKIE)
+    if not tok:
+        return None
+    try:
+        jwt.decode(tok, settings.secret_key, algorithms=["HS256"])
+        return tok
+    except jwt.PyJWTError:
+        return None
+
+
+@router.get("/app/{path:path}")
+async def motor_app(path: str, request: Request):
+    tok = _app_user(request)
+    if not tok:
+        return HTMLResponse("<!doctype html><meta charset=utf-8><body style='font:16px system-ui;padding:32px;color:#0b1b28'>"
+                            "<h2>Logga in</h2><p>Dahl Kalkylportalen visas bara för inloggade användare.</p>", status_code=401)
+    path = path or "index.html"
+    if ".." in path.split("/"):
+        raise HTTPException(400, "ogiltig sökväg")
+    if path.startswith(PRIVATE):
+        base = DATA_DIR / "app"
+        f = (DATA_DIR / Path(path).name) if path.startswith("data/") else (base / path)
+    else:
+        f = APP_CODE / path
+    if not f.is_file():
+        raise HTTPException(404, "saknas: " + path + ("" if not path.startswith(PRIVATE) else " – ladda upp motor-data.zip"))
+    resp = FileResponse(f, media_type=mimetypes.guess_type(str(f))[0] or "application/octet-stream")
+    resp.headers["Cache-Control"] = "no-cache" if path.endswith(".html") or path.startswith("mod_") or path == "app_core.js" else "public, max-age=3600"
+    if request.query_params.get("t"):
+        resp.set_cookie(COOKIE, tok, max_age=12 * 3600, path="/api/motor/app", secure=True, httponly=True, samesite="none")
+        # CHIPS: kakan fungerar även i en iframe på Lovables domän
+        resp.headers["set-cookie"] = resp.headers["set-cookie"] + "; Partitioned"
+    return resp
 
 
 @router.post("/admin/{path:path}")

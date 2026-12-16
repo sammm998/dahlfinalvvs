@@ -96,7 +96,10 @@ APP.zip = files => {
 };
 const toBytes = async (data, mime) => new Uint8Array(await (data instanceof Blob ? data : new Blob([data], { type: mime })).arrayBuffer());
 const DL_MSG = { declined: 'Nedladdningen avbröts.', rate_limited: 'En nedladdning väntar redan på bekräftelse – försök igen strax.', too_large: 'Filen är för stor för den här vyn.', host_unavailable: 'Den här appen kan inte spara filer – öppna portalen i webbläsaren på en dator.' };
+// utanför Claude (portalen inbäddad i Dahls plattform/Lovable): vanlig nedladdning, alla filtyper
+const plainDownload = (name, blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); APP.toast('Sparad: ' + name); };
 APP.download = async (filename, data, mime = 'text/plain') => {
+  if (!(window.claude && claude.use)) { plainDownload(filename, data instanceof Blob ? data : new Blob([data], { type: mime })); return; }
   let name = filename, blob = data instanceof Blob ? data : new Blob([data], { type: mime });
   if (!DL_OK.test(name)) { blob = APP.zip([{ name, data: await toBytes(blob) }]); name = name.replace(/\.[^.]+$/, '') + '.zip'; }
   try {
@@ -161,6 +164,8 @@ APP.route = () => {
   try { mod.render($('#main')); } catch (e) { console.error(e); $('#main').innerHTML = '<div class="flag">Fel i modulen: ' + esc(e.message) + '</div>'; }
   window.scrollTo(0, 0);
 };
+// inbäddad i Dahls plattform (Lovable): ?embed=1 döljer portalens egen meny – plattformen har sin egen
+APP.embed = /[?&]embed=1\b/.test(location.search); if (APP.embed) document.documentElement.classList.add('embed');
 APP.start = () => { window.addEventListener('hashchange', APP.route); APP.route(); document.addEventListener('dahl-data', () => { const r = (location.hash || '#mangd').slice(1); const m = APP.mods[r] || APP.mods.mangd; if (m.onData) m.onData(); }); };
 APP.waitData = (el) => { if (APP.data.arts) return true; el.innerHTML = '<div class="card"><h3>Läser in Dahls artikelregister …</h3><p class="mute">104 089 artiklar och 3 090 rabattgrupper ur prisfilen 261120.</p></div>'; return false; };
 }
