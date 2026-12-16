@@ -54,62 +54,75 @@
       n = Math.min(0.92, n + 0.012); const b = ov && ov.querySelector('.bar i'); if (b) b.style.width = (n * 100) + '%'; }, 300);
   }
 
-  // fas 2: den riktiga byggnaden byggs upp
+  // fas 2: den riktiga byggnaden byggs upp – element för element, nerifrån och upp
   async function play(host, src, opt = {}) {
     let THREE; try { THREE = await loadThree(); } catch (e) { close(); return; }
     close(); overlay(host); clearInterval(logIv); set('.log', ''); set('.tt', opt.title || 'Byggnaden byggs upp');
     const toThree = opt.toThree || (p => { const e = new Float32Array(p.length); for (let i = 0; i < p.length; i += 3) { e[i] = p[i]; e[i + 1] = p[i + 2]; e[i + 2] = -p[i + 1]; } return e; });
-    // varje element byggs från sin egen underkant: höjdband (≈ våningar) × kategori, så att huset alltid växer nerifrån och upp
-    const items = []; let y0 = 1e18, y1 = -1e18; const stoNames = new Set();
-    for (const f of src) for (const m of f.meshes || []) { const r = RANK(m.cat); if (r < 0 || !m.pos || !m.idx) continue;
-      const P = toThree(m.pos); let mn = 1e18; for (let i = 1; i < P.length; i += 3) if (P[i] < mn) mn = P[i]; items.push({ P, I: m.idx, c: m.col || [0.7, 0.7, 0.7, 1], r, mn }); if (r !== 6) { y0 = Math.min(y0, mn); y1 = Math.max(y1, mn); } if (m.sto) stoNames.add((f.house || '') + m.sto); }
+    // 1. elementen med egen underkant, mitt och utbredning
+    const items = [];
+    for (const f of src) for (const m of f.meshes || []) { const r = RANK(m.cat); if (r < 0 || !m.pos || !m.idx || !m.idx.length) continue;
+      const P = toThree(m.pos); let x0 = 1e18, y0 = 1e18, z0 = 1e18, x1 = -1e18, y1 = -1e18, z1 = -1e18;
+      for (let i = 0; i < P.length; i += 3) { const x = P[i], y = P[i + 1], z = P[i + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+      items.push({ P, I: m.idx, c: m.col || [0.7, 0.7, 0.7, 1], r, mn: y0, mx: y1, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, ext: Math.max(x1 - x0, z1 - z0), bb: [x0, y0, z0, x1, y1, z1] }); }
     if (!items.length) { close(); return; }
-    const nb = Math.max(3, Math.min(14, stoNames.size || 6)); const bh = Math.max(1e-6, (y1 - y0) / nb + 1e-6);
-    const G = new Map(); for (const it of items) { const band = it.r === 6 ? nb : Math.min(nb - 1, Math.floor((it.mn - y0) / bh)); const k = band + '|' + it.r; let g = G.get(k); if (!g) G.set(k, g = { band, r: it.r, parts: [], minY: 1e18, sto: '+' + (Math.max(0, it.mn - y0)).toFixed(1).replace('.', ',') + ' m' }); g.parts.push(it); if (it.mn < g.minY) { g.minY = it.mn; g.sto = '+' + (Math.max(0, it.mn - y0)).toFixed(1).replace('.', ',') + ' m'; } }
-    const scene = new THREE.Scene(); scene.background = new THREE.Color(0x00182a); scene.fog = new THREE.Fog(0x00182a, 1, 10);
-    scene.add(new THREE.HemisphereLight(0xdff3ff, 0x0b2233, 0.9)); const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(1, 2, 1.3); scene.add(sun);
-    const box = new THREE.Box3(); const groups = [];
-    for (const g of G.values()) {
-      let nv = 0, ni = 0; for (const p of g.parts) { nv += p.P.length; ni += p.I.length; }
-      const pos = new Float32Array(nv), col = new Float32Array(nv), idx = new Uint32Array(ni); let ov_ = 0, oi = 0;
-      for (const p of g.parts) { pos.set(p.P, ov_); for (let i = 0; i < p.P.length; i += 3) { pos[ov_ + i + 1] -= g.minY; col[ov_ + i] = p.c[0]; col[ov_ + i + 1] = p.c[1]; col[ov_ + i + 2] = p.c[2]; }
-        const base = ov_ / 3; for (let i = 0; i < p.I.length; i++) idx[oi + i] = p.I[i] + base; ov_ += p.P.length; oi += p.I.length; }
-      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setIndex(new THREE.BufferAttribute(idx, 1)); geo.computeVertexNormals(); geo.computeBoundingBox();
-      const glass = g.r === 3; const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: g.r === 6 ? 0.4 : 0.05, transparent: true, opacity: 0, side: THREE.DoubleSide, emissive: new THREE.Color(0x00aeef), emissiveIntensity: 0.9 });
-      const mesh = new THREE.Mesh(geo, mat); mesh.position.y = g.minY; mesh.scale.y = 0.001; mesh.userData = { g, glass }; scene.add(mesh);
-      const b = geo.boundingBox.clone(); b.min.y += g.minY; b.max.y += g.minY; box.union(b); groups.push(mesh); g.parts = null;
-    }
-    // ordning: våningar nerifrån och upp, inom våningen bjälklag → stomme → väggar → fönster → tak; installationer sist
-    const stos = [...new Set(groups.filter(m => m.userData.g.r !== 6).map(m => m.userData.g.band))].sort((a, b) => a - b);
-    const T = reduce() ? 0.01 : Math.min(16, Math.max(8, 5 + stos.length * 1.2)); const inst = groups.some(m => m.userData.g.r === 6);
-    const slot = (inst ? T * 0.78 : T * 0.95) / Math.max(1, stos.length);
-    groups.forEach(m => { const g = m.userData.g; if (g.r === 6) { m.userData.t0 = T * 0.8; m.userData.d = T * 0.18; return; }
-      const si = stos.indexOf(g.band); m.userData.t0 = si * slot + slot * [0, 0.12, 0.25, 0.55, 0.65, 0.7][g.r] ; m.userData.d = Math.max(0.35, slot * (g.r === 2 ? 0.55 : 0.45)); m.userData.si = si; });
-    const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3()); const diag = size.length() || 10;
-    scene.fog.near = diag * 0.8; scene.fog.far = diag * 3.2;
-    const grid = new THREE.GridHelper(diag * 1.6, 32, 0x00aeef, 0x0e3550); grid.position.set(c.x, box.min.y - 0.02, c.z); grid.material.transparent = true; grid.material.opacity = 0.5; scene.add(grid);
-    const cam = new THREE.PerspectiveCamera(38, 1, diag / 200, diag * 10);
+    // 2. husets kropp: väggarnas utbredning (tomt, mark och terräng räknas inte), robust mot enstaka avvikare
+    const q = (arr, p) => { const a = arr.slice().sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.max(0, Math.floor(p * (a.length - 1))))]; };
+    const core = items.filter(i => i.r === 2).length > 20 ? items.filter(i => i.r === 2) : items.filter(i => i.r !== 6);
+    const bx0 = q(core.map(i => i.bb[0]), 0.01), bx1 = q(core.map(i => i.bb[3]), 0.99), bz0 = q(core.map(i => i.bb[2]), 0.01), bz1 = q(core.map(i => i.bb[5]), 0.99);
+    const span = Math.max(bx1 - bx0, bz1 - bz0) || 10;
+    const keep = items.filter(i => i.ext < span * 1.6 && i.cx > bx0 - span * 0.4 && i.cx < bx1 + span * 0.4 && i.cz > bz0 - span * 0.4 && i.cz < bz1 + span * 0.4);
+    const ys = keep.filter(i => i.r !== 6).map(i => i.mn), tops = keep.map(i => i.mx);
+    const Y0 = q(ys, 0.005), Y1 = q(tops, 0.995); const H = Math.max(1, Y1 - Y0);
+    // 3. tidslinje: höjdband (≈ våningar) × ordning (bjälklag → stomme → väggar → fönster/dörrar → trappor → tak), inom
+    //    varje steg svepande längs huset; installationer sist
+    const nb = Math.max(3, Math.min(16, Math.round(H / 3.2) || 6)); const bh = H / nb + 1e-6;
+    keep.forEach(i => { i.band = i.r === 6 ? nb : Math.min(nb - 1, Math.max(0, Math.floor((i.mn - Y0) / bh))); });
+    const T = reduce() ? 0.01 : Math.min(60, Math.max(22, 10 + nb * 3.2)); const inst = keep.some(i => i.r === 6);
+    const slot = (inst ? T * 0.84 : T * 0.97) / nb; const SH = [[0, 0.22], [0.12, 0.3], [0.25, 0.42], [0.58, 0.2], [0.68, 0.22], [0.78, 0.2]];
+    const G = new Map(); for (const i of keep) { const k = i.band + '|' + i.r; (G.get(k) || G.set(k, []).get(k)).push(i); }
+    for (const [k, arr] of G) { const [band, r] = k.split('|').map(Number); arr.sort((a, b) => (a.cx + a.cz) - (b.cx + b.cz));
+      const start = r === 6 ? T * 0.85 : band * slot + slot * SH[r][0], win = r === 6 ? T * 0.13 : slot * SH[r][1];
+      arr.forEach((i, n) => { i.t0 = start + win * (arr.length > 1 ? n / (arr.length - 1) : 0); i.d = Math.min(1.4, Math.max(0.45, win / Math.max(1, arr.length) * 10)); }); }
+    // 4. geometri per grupp med starttid och underkant per hörn – shadern reser varje element från sin egen underkant
+    const scene = new THREE.Scene(); scene.background = new THREE.Color(0x00182a);
+    scene.add(new THREE.HemisphereLight(0xdff3ff, 0x0b2233, 0.95)); const sun = new THREE.DirectionalLight(0xffffff, 0.75); sun.position.set(1, 2, 1.3); scene.add(sun);
+    const uTime = { value: 0 }; const meshes = [];
+    for (const [k, arr] of G) { const r = +k.split('|')[1]; let nv = 0, ni = 0; for (const i of arr) { nv += i.P.length; ni += i.I.length; }
+      const pos = new Float32Array(nv), col = new Float32Array(nv), aT = new Float32Array(nv / 3), aD = new Float32Array(nv / 3), aB = new Float32Array(nv / 3), idx = new Uint32Array(ni); let ov_ = 0, oi = 0;
+      for (const i of arr) { pos.set(i.P, ov_); const base = ov_ / 3; for (let v = 0; v < i.P.length; v += 3) { col[ov_ + v] = i.c[0]; col[ov_ + v + 1] = i.c[1]; col[ov_ + v + 2] = i.c[2]; const w = (ov_ + v) / 3; aT[w] = i.t0; aD[w] = i.d; aB[w] = i.mn; }
+        for (let j = 0; j < i.I.length; j++) idx[oi + j] = i.I[j] + base; ov_ += i.P.length; oi += i.I.length; i.P = null; }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      geo.setAttribute('aT', new THREE.BufferAttribute(aT, 1)); geo.setAttribute('aD', new THREE.BufferAttribute(aD, 1)); geo.setAttribute('aB', new THREE.BufferAttribute(aB, 1)); geo.setIndex(new THREE.BufferAttribute(idx, 1)); geo.computeVertexNormals();
+      const glass = r === 3; const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: r === 6 ? 0.4 : 0.05, side: THREE.DoubleSide, transparent: glass, opacity: glass ? 0.6 : 1 });
+      mat.onBeforeCompile = sh => { sh.uniforms.uTime = uTime;
+        sh.vertexShader = 'uniform float uTime;\nattribute float aT;\nattribute float aD;\nattribute float aB;\nvarying float vK;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat k0 = clamp((uTime - aT) / aD, 0.0, 1.0);\nvK = k0;\nfloat ke = 1.0 - pow(1.0 - k0, 3.0);\ntransformed.y = aB + (transformed.y - aB) * max(ke, 0.002);');
+        sh.fragmentShader = 'varying float vK;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\nif (vK < 0.005) discard;\ngl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.0, 0.68, 0.94), (1.0 - smoothstep(0.55, 1.0, vK)) * 0.75);'); };
+      const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.userData = { band: +k.split('|')[0], r }; scene.add(mesh); meshes.push(mesh); }
+    // 5. kamera inramad på huskroppen, bilden lyft över texten i nederkant
+    const cx = (bx0 + bx1) / 2, cz = (bz0 + bz1) / 2; const rad = 0.5 * Math.hypot(bx1 - bx0, bz1 - bz0, H);
+    const grid = new THREE.GridHelper(span * 2.2, 36, 0x00aeef, 0x0e3550); grid.position.set(cx, Y0 - 0.02, cz); grid.material.transparent = true; grid.material.opacity = 0.45; scene.add(grid);
+    const cam = new THREE.PerspectiveCamera(36, 1, rad / 200, rad * 30); scene.fog = new THREE.Fog(0x00182a, rad * 2.5, rad * 7);
     renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-    ov.insertBefore(renderer.domElement, ov.querySelector('.btns'));
-    const bp = ov.querySelector('.bp'); if (bp) bp.style.opacity = 0.25;
-    const resize = () => { if (!ov || !renderer) return; const w = ov.clientWidth, h = ov.clientHeight; renderer.setSize(w, h, false); cam.aspect = w / Math.max(1, h); cam.updateProjectionMatrix(); };
+    ov.insertBefore(renderer.domElement, ov.querySelector('.btns')); const bp = ov.querySelector('.bp'); if (bp) bp.style.opacity = 0.25;
+    let W = 1, Hh = 1; const resize = () => { if (!ov || !renderer) return; W = ov.clientWidth; Hh = ov.clientHeight; renderer.setSize(W, Hh, false); cam.aspect = W / Math.max(1, Hh); cam.setViewOffset(W, Hh, 0, Hh * 0.14, W, Hh); cam.updateProjectionMatrix(); };
     resize(); const ro = new ResizeObserver(resize); ro.observe(ov);
-    let t = 0, last = 0, lastSt = '';   // tiden stegas per bildruta (max 1/20 s) så att hela bygget syns även på en långsam dator
+    const fitDist = () => { const vf = cam.fov * Math.PI / 360, hf = Math.atan(Math.tan(vf) * cam.aspect); return rad / Math.sin(Math.min(vf, hf)) * 1.08; };
+    let t = 0, last = 0, lastSt = '', done = false;   // tiden stegas per bildruta (max 1/20 s) så att hela bygget syns även på en långsam dator
     const frame = now => {
       if (!ov) { ro.disconnect(); return; }
-      t += last ? Math.min(0.05, (now - last) / 1000) : 0; last = now; const p = Math.min(1, t / T);
-      let topY = box.min.y;
-      for (const m of groups) { const u = m.userData; const k = ease((t - u.t0) / u.d); m.scale.y = Math.max(0.001, k); m.material.opacity = u.glass ? 0.55 * k : Math.min(1, k * 1.4);
-        m.material.emissiveIntensity = 0.9 * (1 - ease((t - u.t0 - u.d * 0.6) / 0.9)); if (k > 0.02 && u.g.r !== 6) topY = Math.max(topY, u.g.minY + (m.geometry.boundingBox.max.y) * k); }
-      const cur = groups.filter(m => t >= m.userData.t0 && t < m.userData.t0 + m.userData.d).sort((a, b) => b.userData.t0 - a.userData.t0)[0];
-      if (cur) { const g = cur.userData.g; const s = g.r === 6 ? 'Installationer' : `Nivå ${stos.indexOf(g.band) + 1} av ${stos.length} · ${g.sto} · ${STEP[g.r]}`; if (s !== lastSt) { set('.st', s); lastSt = s; } }
+      t += last ? Math.min(0.05, (now - last) / 1000) : 0; last = now; uTime.value = t; const p = Math.min(1, t / T);
+      const bandNow = Math.min(nb - 1, Math.floor(t / slot)); const within = (t - bandNow * slot) / slot;
+      const stepIdx = SH.findIndex((s, i) => within >= s[0] && (i === SH.length - 1 || within < SH[i + 1][0])); const r = t > T * 0.85 && inst ? 6 : Math.max(0, stepIdx);
+      const s = r === 6 ? 'Installationer' : `Nivå ${bandNow + 1} av ${nb} · +${(bandNow * bh).toFixed(1).replace('.', ',')} m · ${STEP[r]}`; if (!done && s !== lastSt) { set('.st', s); lastSt = s; }
       const b = ov.querySelector('.bar i'); if (b) b.style.width = (p * 100) + '%';
-      const ang = -0.75 + p * 1.1 + (p >= 1 ? (t - T) * 0.08 : 0); const R = diag * 1.05; const ty = (box.min.y + Math.max(topY, box.min.y + size.y * 0.25)) / 2;
-      cam.position.set(c.x + Math.cos(ang) * R, ty + diag * (0.32 + 0.12 * p), c.z + Math.sin(ang) * R); cam.lookAt(c.x, ty, c.z);
+      const ang = -0.9 + p * 1.15 + (done ? (t - T) * 0.06 : 0); const D = fitDist(); const topNow = Y0 + Math.min(H, (bandNow + within) * bh);
+      const ty = Y0 + H * 0.45 + (topNow - (Y0 + H * 0.45)) * 0.25; const elev = 0.42 + 0.1 * p;
+      cam.position.set(cx + Math.cos(ang) * D * Math.cos(elev), ty + D * Math.sin(elev), cz + Math.sin(ang) * D * Math.cos(elev)); cam.lookAt(cx, ty, cz);
       renderer.render(scene, cam);
-      if (p >= 1 && !frame.done) { frame.done = true; set('.tt', opt.doneTitle || 'Byggnaden är inläst'); set('.st', opt.doneText || ''); if (opt.figures) set('.bfig', opt.figures.map(([v, l]) => `<div>${v}<small>${l}</small></div>`).join(''), true);
+      if (p >= 1 && !done) { done = true; set('.tt', opt.doneTitle || 'Byggnaden är inläst'); set('.st', opt.doneText || ''); if (opt.figures) set('.bfig', opt.figures.map(([v, l]) => `<div>${v}<small>${l}</small></div>`).join(''), true);
         const bs = ov.querySelector('.btns'); bs.innerHTML = '<button class="again">Spela igen</button><button class="go">Visa projektet</button>'; bs.querySelector('.go').onclick = () => close(); bs.querySelector('.again').onclick = () => play(host, src, opt);
-        if (opt.autoClose) setTimeout(() => { if (ov && frame.done && !ov.matches(':hover')) close(); }, opt.autoClose); }
+        if (opt.autoClose) setTimeout(() => { if (ov && done && !ov.matches(':hover')) close(); }, opt.autoClose); }
       raf = requestAnimationFrame(frame);
     };
     cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);

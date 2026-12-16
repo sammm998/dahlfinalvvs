@@ -38,9 +38,41 @@
   // Intek/MKB-notation: system + materialsiffra + isoleringssiffra – dimension, t.ex. VS112-35, S131-110, KV112-25/16, VV/VVC112-25/16
   const DES2 = /^((?:VV\/VVC|VVC|VV|KV|TVV|TV|VS|VP|SPR|SP|SL|S|DR|DV|D|KB|KS|KP|KM|FK|TL|FJV)\d)(\d)(\d)-(\d{2,3})((?:\/\d{2,3})?)L?$/;
 
-  function labels(pg) {
+  // Fördelare (t.ex. "VS-FRD 550x550mm / 10xVS01-X33-16 / 1xAV61 / 1xRV61"): rutans rader är inte rörbeteckningar
+  // utan fördelarskåpet, dess anslutningar (antal × system–material–dimension) och ventiler.
+  const FRD = /(^|[\s-])(FRD|FÖRDELARE?|FÖRDELNINGSSKÅP|SHUNTGRUPP|SHUNT)\b/i;
+  function components(pg) {
+    const out = []; const used = new Set();
+    // rubriker: fördelare, och rummens apparatlistor ("BADRUM / BL101 / B101 / VK101", "KÖK / 2xBL201 / ANSL. DM")
+    const ROOM = /^(BADRUM|BAD\/TVÄTT|BAD|KÖK|KOK|PENTRY|WC|RWC|HWC|DUSCH|TVÄTT|TVÄTTSTUGA|STÄD|GROVKÖK|DISKRUM|DUSCH\/WC)\b/i;
+    const heads = pg.texts.filter(t => (FRD.test(t.str.trim()) || ROOM.test(t.str.trim())) && t.str.trim().length < 40);
+    for (const h of heads) { if (used.has(h)) continue; const size = h.size || 3; const hc = h.x + (h.w || size * h.str.length * 0.6) / 2;
+      const cand = pg.texts.filter(u => u !== h && !used.has(u) && u.y < h.y + 0.3 * size && u.y > h.y - 9 * size && Math.abs((u.x + (u.w || size * u.str.length * 0.6) / 2) - hc) < Math.max(h.w || 0, u.w || 0) / 2 + 2.5 * size).sort((a, b) => b.y - a.y);
+      // bara rader som följer fördelarens grammatik (antal × artikel, mått i mm) och som hänger ihop under rubriken –
+      // andra texter i närheten (rumsnamn, rörbeteckningar) lämnas orörda
+      const room = !FRD.test(h.str.trim());
+      const GR = room ? /^((\d{1,2}\s*[X×]\s*)?[A-ZÅÄÖ]{1,4}\d{2,3}[A-Z]?|ANSL\.?\s+[A-ZÅÄÖ0-9 .-]{1,20})$/i : /^(\d{1,3}\s*[X×]\s*\S+|\d{2,4}\s*[X×]\s*\d{2,4}\s*MM)$/i;
+      const lines = []; let lastY = h.y; for (const u of cand) { const st = u.str.trim(); if (!GR.test(st)) continue; if (lastY - u.y > 1.9 * size) break; lines.push(u); lastY = u.y; }
+      if (!lines.length) continue;
+      if (room && lines.length < 1) continue;
+      const c = { head: h.str.trim(), typ: room ? 'rum' : 'fördelare', size: null, items: [], c: [hc, h.y], texts: [h, ...lines] };
+      for (const u of lines) { const st = u.str.trim().toUpperCase(); let m;
+        if (room) { if ((m = /^ANSL\.?\s+(.+)$/.exec(st))) c.items.push({ kind: 'anslutning', n: 1, code: 'ANSL ' + m[1].trim() });
+          else { m = /^(?:(\d{1,2})\s*[X×]\s*)?(.+)$/.exec(st); c.items.push({ kind: 'apparat', n: m[1] ? +m[1] : 1, code: m[2].trim() }); } continue; }
+        if ((m = /^(\d{2,4})\s*[X×]\s*(\d{2,4})\s*MM$/.exec(st))) { c.size = m[1] + '×' + m[2] + ' mm'; continue; }
+        if ((m = /^(\d{1,3})\s*[X×]\s*(.+)$/.exec(st))) { const n = +m[1], it = m[2].trim(); const p = DES.exec(it) || null, p2 = DES2.exec(it) || null;
+          if (p2) c.items.push({ kind: 'anslutning', n, sys: p2[1], base: p2[1] + '-' + p2[2] + p2[3], dn: +p2[4], display: it });
+          else if (p) c.items.push({ kind: 'anslutning', n, sys: p[1], base: p[1] + '-' + p[2], dn: p[3] ? +p[3] : null, display: it });
+          else c.items.push({ kind: 'komponent', n, code: it });
+          continue; }
+      }
+      c.texts.forEach(t => used.add(t)); out.push(c); }
+    return out;
+  }
+
+  function labels(pg, skip) {
     const out = [];
-    for (const t of pg.texts) {
+    for (const t of pg.texts) { if (skip && skip.has(t)) continue;
       const s = t.str.trim().toUpperCase().replace(/^[\dIL]{1,2}X(?=[A-Z])/, '').replace(/^INK\.?/, ''); const m2 = DES2.exec(s);
       if (m2) { const w = t.w || s.length * t.size * 0.7, h = t.size; const box = [t.x, t.y - 0.3 * h, t.x + w, t.y + 1.2 * h];
         const base = m2[1] + '-' + m2[2] + m2[3]; const dn = +m2[4]; const display = m2[1] + m2[2] + m2[3] + '-' + m2[4] + m2[5];
@@ -78,7 +110,8 @@
 
   function mark(pg, scale, opts = {}) {
     const k = PT2MM * (scale || 1) / 1000; // m per pt
-    const labs = labels(pg);
+    const comps = components(pg); const compTexts = new Set(comps.flatMap(c => c.texts));
+    const labs = labels(pg, compTexts);
     // 1. rörlager
     const info = new Map(); const li = n => { let v = info.get(n); if (!v) info.set(n, v = layerInfo(n)); return v; };
     const byBsab = pg.ents.some(e => { const L = li(e.layer); return L.disc === 'V' && /^F/.test(L.pres); });
@@ -249,12 +282,13 @@
     });
     // Längden mäts som en mängdare mäter: sträckor som ligger på varandra räknas en gång, och streckade linjers
     // glapp (≤ 3 pt på papperet) fogas - per beteckning, så två rör bredvid varandra inte fogas ihop.
-    for (const r of rows.values()) { const rs = runs.get(r.key) || []; r.pt = measure(rs, Math.max(3.0, ...[...new Set(r.layers || [])].map(gapOf))); }
+    for (const r of rows.values()) { const rs = runs.get(r.key) || []; const gp = Math.max(3.0, ...[...new Set(r.layers || [])].map(gapOf)); r.pt = measure(rs, gp); r.fit = fittings(rs, gp); }
     const out = [...rows.values()].map(r => ({ ...r, m: r.pt * k, color: COLORS[r.category] || COLORS['Övrigt'], layer: dxfLayer(r) }))
       .sort((a, b) => (a.state === 'granska') - (b.state === 'granska') || a.category.localeCompare(b.category, 'sv') || a.display.localeCompare(b.display, 'sv'));
     const cats = {}; for (const r of out) { const c = cats[r.category] || (cats[r.category] = { category: r.category, m: 0, granska_m: 0, rows: 0 }); if (r.state === 'granska') c.granska_m += r.m; else c.m += r.m; c.rows++; }
     const greyM = greyS.reduce((t, s) => t + s.len, 0) * k;
-    return { rows: out, runs, categories: Object.values(cats).sort((a, b) => b.m - a.m), labels: labs.length, placed: seeds.length, unplaced: unplaced.map(l => l.display),
+    const comp = comps.map(c => ({ head: c.head, typ: c.typ, size: c.size, items: c.items, c: c.c }));
+    return { rows: out, runs, components: comp, categories: Object.values(cats).sort((a, b) => b.m - a.m), labels: labs.length, placed: seeds.length, unplaced: unplaced.map(l => l.display),
       grey_m: greyM, unnamed_hidden_m: unnamedHidden, noLabels, hatch_m: hatchM, hatch_areas: hatch.n, hatchPolys: hatch.polys, byBsab, pipeLayers, scale, segments: S.length, symbols: symbols.length, trace };
     function rowInit(L) { const cat = category(L.sys) || 'Övrigt'; return { key: L.key, display: L.display, base: L.base, sys: L.sys, dn: L.dn, category: cat, state: L.dn == null ? 'granska' : 'ok' }; }
   }
@@ -289,6 +323,25 @@
     return { n: polys.length + hat.length, polys: polys.length, hatchLines: hat.length,
       lines: { has: x => lineKey.has(x.a[0].toFixed(2) + ',' + x.a[1].toFixed(2) + ',' + x.b[0].toFixed(2) + ',' + x.b[1].toFixed(2)) },
       has: p => cells.has(key(p[0], p[1])) || polys.some(q => p[0] >= q.bb[0] && p[0] <= q.bb[2] && p[1] >= q.bb[1] && p[1] <= q.bb[3] && inPoly(p, q.P)) };
+  }
+  // Rördelar ur rörets egen geometri: streckade linjer fogas först (som i mätningen), sedan räknas varje ände
+  // som böj (möter en annan ände i vinkel), T-rör (möter mitten av ett annat rör) eller fri ände (anslutning).
+  function fittings(segs, gapPt) {
+    const groups = new Map();
+    for (const [a, b] of segs) { let ang = Math.atan2(b[1] - a[1], b[0] - a[0]); if (ang < 0) ang += Math.PI; if (ang >= Math.PI - 1e-9) ang -= Math.PI;
+      const ux = Math.cos(ang), uy = Math.sin(ang); const off = -uy * a[0] + ux * a[1]; const key = Math.round(ang * 360 / Math.PI) + ':' + Math.round(off / 0.3);
+      const t0 = ux * a[0] + uy * a[1], t1 = ux * b[0] + uy * b[1]; let g = groups.get(key); if (!g) groups.set(key, g = { ux, uy, off, iv: [] }); g.iv.push([Math.min(t0, t1), Math.max(t0, t1)]); }
+    const P = []; // sammanhängande raka bitar
+    for (const g of groups.values()) { g.iv.sort((x, y) => x[0] - y[0]); let [s0, e0] = g.iv[0]; const push = () => { if (e0 - s0 >= 1.5) { const pt = t => [g.ux * t - g.uy * g.off, g.uy * t + g.ux * g.off]; P.push({ a: pt(s0), b: pt(e0), u: [g.ux, g.uy] }); } };
+      for (let i = 1; i < g.iv.length; i++) { const [s1, e1] = g.iv[i]; if (s1 - e0 <= gapPt) e0 = Math.max(e0, e1); else { push(); s0 = s1; e0 = e1; } } push(); }
+    const tol = Math.max(1.5, Math.min(6, gapPt * 1.1)); const Gd = new Grid(8); P.forEach((p, i) => Gd.addSeg(i, p.a, p.b));
+    const bends = new Set(), tees = new Set(); let end = 0; const pts = []; const kk = e => Math.round(e[0] / 3) + ',' + Math.round(e[1] / 3);
+    P.forEach((p, i) => { for (const e of [p.a, p.b]) { let touchEnd = null, touchMid = null;
+      for (const j of Gd.near(e, tol)) { if (j === i) continue; const q = P[j]; const cos = Math.abs(p.u[0] * q.u[0] + p.u[1] * q.u[1]); const de = Math.min(Math.hypot(q.a[0] - e[0], q.a[1] - e[1]), Math.hypot(q.b[0] - e[0], q.b[1] - e[1]));
+        if (de <= tol) { if (cos < 0.94) touchEnd = q; else touchEnd = touchEnd || 'rak'; continue; }
+        const [d] = distPtSeg(e, q.a, q.b); if (d <= tol && cos < 0.7) touchMid = q; }   // avgrening: vinkelrätt mot huvudröret
+      if (touchMid) { if (!tees.has(kk(e))) pts.push(['t', e]); tees.add(kk(e)); } else if (touchEnd && touchEnd !== 'rak') { if (!bends.has(kk(e))) pts.push(['b', e]); bends.add(kk(e)); } else if (!touchEnd) { end++; pts.push(['e', e]); } } });
+    return { bojar: bends.size, t: tees.size, andar: end, pts };
   }
   function measure(segs, gapPt) {
     const groups = new Map();
