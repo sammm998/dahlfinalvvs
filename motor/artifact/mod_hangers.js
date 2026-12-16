@@ -461,8 +461,8 @@ H.render = (el) => {
    <label class="small">Stråk <select id="fStrak"><option value="">Alla</option>${straks.map(s => `<option value="${s.key}" ${S.filt.strak === s.key ? 'selected' : ''}>${s.key} (${s.pipes.length} rör)</option>`).join('')}</select></label>
    <label class="small" style="flex:1;min-width:180px">Sök hanger-ID <input id="fQ" placeholder="t.ex. 17-S02-014" value="${esc(S.filt.q)}" style="width:100%"></label>
    <span class="small mute" title="ID-format">ID = Plan-Stråk-Löpnummer, löpnummer i monteringsordning längs stråket</span></div></div>
-  <div class="row" style="justify-content:space-between;margin:6px 0 10px">${prodGodkand() ? tag('t-ok', 'FRISLÄPPT TILL PRODUKTION') : '<span class="stamp">EJ PRODUKTIONSGODKÄND</span>'}<span class="small mute">Checklista ${ckOk}/${ck.length} · regelversion ${esc(P.version)}${P.verifierad ? ' verifierad' : ' ej verifierad'}</span></div>
-  ${S.lage !== 'produktion' ? '<div class="small mute" style="margin:-4px 0 8px">Kalkylläge: siffrorna är ungefärliga (±) tills leveranskontrollen är godkänd.</div>' : ''}<div class="grid g4"><div class="card kpi"><div class="v">${S.lage !== 'produktion' ? '≈ ' : ''}${nf0.format(hs.length)}</div><div class="l">hangers i urvalet (${nf0.format(hsAll.length)} totalt, ${hsAll.filter(h => h.delad).length} delade)</div></div>
+  <div class="row" style="justify-content:space-between;margin:6px 0 10px">${prodGodkand() ? tag('t-ok', 'Frisläppt till produktion') : `<span class="small mute">${S.lage === 'produktion' ? 'Produktionsläge' : 'Kalkylläge'}</span>`}<span class="small mute">Checklista ${ckOk}/${ck.length} · regelversion ${esc(P.version)}${P.verifierad ? ' verifierad' : ' ej verifierad'}</span></div>
+<div class="grid g4"><div class="card kpi"><div class="v">${nf0.format(hs.length)}</div><div class="l">hangers i urvalet (${nf0.format(hsAll.length)} totalt, ${hsAll.filter(h => h.delad).length} delade)</div></div>
    <div class="card kpi"><div class="v">${nf1.format(tjm)} m</div><div class="l">takjärn 30×30×3</div></div>
    <div class="card kpi"><div class="v">${nf0.format(pendN)} st</div><div class="l">pendlar M8 · ${nf1.format(pendM)} m</div></div>
    <div class="card kpi"><div class="v">${kr(fsum)}</div><div class="l">möjlig besparing i ${res.forslag.length} förslag mellan familjer</div></div></div>
@@ -640,7 +640,7 @@ VIEWS.forslag = (T, res, { rr }) => {
 };
 
 // ---------------- produktion (Knappens) ----------------
-const stamp = () => prodGodkand() ? [] : [['EJ PRODUKTIONSGODKÄND – regelversion ' + S.par.version]];
+const stamp = () => [];
 function exportRows(res) { return filtered(res, { allVis: true }).filter(h => !h.bort); }   // exporter följer omfattning + filter, inte synlighet
 function kaplistaTakjarn(hs) { return stamp().concat([['ID', 'Pall', 'Position', 'Takjärn art', 'Kaplängd mm', 'Moduler', 'Nitmutter hål (från indexhål)', 'Takinfästning hål', 'Antal pendlar']], hs.map(h => [h.id, h.pall, h.pallPos, 'Novipro U 30x30x3 FFZV (3820185/9807976)', h.L, h.L / S.par.modul, h.rr.filter(r => !r.bort).map(r => r.hole).join(' '), h.infHal.join(' '), h.rr.filter(r => !r.bort).length])); }
 function kaplistaPendel(hs) { const out = stamp().concat([['ID', 'Pall', 'Position', 'Hål', 'System', 'Rör GUID', 'Ytterdiameter', 'Pendellängd mm', 'Klammer/svep', 'Svep', 'Flagga']]); hs.forEach(h => h.rr.filter(r => !r.bort).forEach(r => out.push([h.id, h.pall, h.pallPos, r.hole, r.sys, r.guid, r.od, r.pend ?? '', r.art, SVEPNAMN[r.svep], r.annan ? 'ANNAN LÖSNING' : '']))); return out; }
@@ -653,7 +653,7 @@ async function labelsPdf(hs, res) {
       pg.drawText(W('Takjarn ' + h.L + ' mm  -  nitmutter hal ' + h.rr.filter(r => !r.bort).map(r => r.hole).join(', ')), { x: x + 10, y: y - 70, size: 10, font: fb });
       h.rr.filter(r => !r.bort).slice(0, 6).forEach((r, k) => pg.drawText(W('Hal ' + r.hole + ': ' + r.sys + ' D' + r.od + '  pendel ' + (r.pend ?? '-') + ' mm  ' + SVEPNAMN[r.svep]), { x: x + 10, y: y - 88 - k * 13, size: 9, font: f }));
       pg.drawText(W('Smart Hangers / Dahl Prefab'), { x: x + 10, y: y - 172, size: 7, font: f, color: PL.rgb(.4, .4, .4) });
-      if (!godk) pg.drawText('EJ GODKAND', { x: x + 30, y: y - 140, size: 34, font: fb, color: PL.rgb(.9, .15, .1), opacity: .35, rotate: PL.degrees(22) }); }); }
+      }); }
   return doc.save();
 }
 function daluxIfc(hs) {
@@ -674,7 +674,7 @@ function daluxIfc(hs) {
 async function perSysPdf(res) {
   const PL = window.PDFLib; const doc = await PL.PDFDocument.create(); const f = await doc.embedFont(PL.StandardFonts.Helvetica), fb = await doc.embedFont(PL.StandardFonts.HelveticaBold); const W = s => String(s).replace(/[–—]/g, '-').replace(/[^\x20-\x7e\xa0-\xff]/g, '?');
   let pg = doc.addPage([595, 842]), y = 800; const line = (s, b, sz = 10) => { if (y < 50) { pg = doc.addPage([595, 842]); y = 800; } pg.drawText(W(s), { x: 40, y, size: sz, font: b ? fb : f }); y -= sz + 5; };
-  line('Smart Hangers - redovisning per system', true, 15); line(prodGodkand() ? 'Frisläppt till produktion' : 'EJ PRODUKTIONSGODKAND - regelversion ' + S.par.version); y -= 6;
+  line('Smart Hangers - redovisning per system', true, 15); line('Regelversion ' + S.par.version + (prodGodkand() ? ' - frisläppt till produktion' : '')); y -= 6;
   Object.values(res.perSys).forEach(p => { line(p.sys + '  (' + (famOf(p.sys) || 'okänd familj') + ')', true, 12); line('Hangers totalt ' + p.ids.size + ', varav egna ' + p.egna.size + ', varav delade ' + p.delade.size);
     Object.entries(p.med).forEach(([o, ids]) => line('  Delas med ' + o + ': ' + ids.size + ' st  ' + [...ids].sort()[0] + ' ... ' + [...ids].sort().slice(-1)[0]));
     line('Takjärn ' + nf1.format(p.takjarnM) + ' m, infästningar ' + nf1.format(p.inf) + ', pendlar ' + p.nit + ' st / ' + nf1.format(p.pendM) + ' m, kostnad ' + kr(p.kr + p.min / 60 * S.par.timkostnad)); y -= 6; });
@@ -682,13 +682,13 @@ async function perSysPdf(res) {
 }
 VIEWS.prod = (T, res) => {
   const hs = exportRows(res); const pall = {}; hs.forEach(h => (pall[h.pall] = pall[h.pall] || []).push(h));
-  T.innerHTML = `${prodGodkand() ? '<div class="ok small">Frisläppt – exporterna saknar vattenstämpel.</div>' : '<div class="note small">Exporterna är märkta <b>EJ PRODUKTIONSGODKÄND</b> tills konstruktion och produktion godkänts (Översikt).</div>'}
+  T.innerHTML = `}
   <div class="grid g2"><div class="card"><h3>Kaplistor (maskinläsbara, pallordning)</h3><p class="small mute">Per material: takjärn med nitmutterpositioner som hålnummer från indexhålet, och gängstång med pendellängder och klammer. Kaplängd = multipel av ${S.par.modul} mm, första kapet ${S.par.hal0} mm från första runda hålets centrum, kapning med sax.</p>
    <div class="row" style="gap:8px;flex-wrap:wrap"><button id="kT">Takjärn (CSV)</button><button id="kP">Gängstång/pendlar (CSV)</button><button id="lab">Etiketter (PDF)</button><button id="xl">Per system (Excel)</button><button id="sp">Per system (PDF)</button><button id="dx">Dalux / samordning (IFC)</button></div>
    <p class="small mute" style="margin-top:8px">${hs.length} hangers i urval och omfattning · ${Object.keys(pall).length} pallar à max ${S.par.perPall}</p></div>
    <div class="card"><h3>Arbetsordning per hanger</h3><ol class="small"><li>Kapa takjärn (sax) – etikett skrivs ut</li><li>Sätt nitmuttrar M8 i angivna hål (fixtur med indexpinne)</li><li>Kapa pendlar (gängstång M8) i unika längder</li><li>Montera pendlar och klammer – mutterdragare 2 Nm</li><li>Sätt etikett och lägg på pall i plockordning</li></ol><p class="small mute">Kap loggas mot målet med ±1 mm tolerans; utanför toleransen skrivs ingen etikett.</p></div></div>
   <div class="card scroll" style="padding:0;margin-top:12px;max-height:460px"><table><thead><tr><th>Pall</th><th class="n">Hangers</th><th>Första – sista</th><th class="n">Takjärn</th><th class="n">Pendlar</th></tr></thead><tbody>${Object.entries(pall).map(([p, a]) => `<tr><td class="mono">${p}</td><td class="n">${a.length}</td><td class="mono small">${a[0].id} – ${a[a.length - 1].id}</td><td class="n">${nf1.format(a.reduce((s, h) => s + h.L, 0) / 1000)} m</td><td class="n">${a.reduce((s, h) => s + h.rr.filter(r => !r.bort).length, 0)}</td></tr>`).join('')}</tbody></table></div>`;
-  const sfx = prodGodkand() ? '' : '_EJ_GODKAND';
+  const sfx = '';
   $('#kT', T).onclick = () => APP.download('kaplista_takjarn' + sfx + '.csv', APP.csv(kaplistaTakjarn(hs)));
   $('#kP', T).onclick = () => APP.download('kaplista_gangstang' + sfx + '.csv', APP.csv(kaplistaPendel(hs)));
   $('#lab', T).onclick = async () => { const b = await labelsPdf(hs, res); if (b) APP.download('etiketter' + sfx + '.pdf', new Blob([b], { type: 'application/pdf' })); };

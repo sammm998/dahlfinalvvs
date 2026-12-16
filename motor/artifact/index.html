@@ -31,6 +31,7 @@ nav.side{background:var(--navy);color:#dce9f2;padding:18px 12px;position:sticky;
 .brand .sub{display:block;font:600 14px var(--display);color:var(--dahl);margin-top:6px;letter-spacing:0}
 nav.side a{display:flex;justify-content:space-between;gap:8px;padding:9px 10px;border-radius:8px;color:#dce9f2;text-decoration:none;font-weight:500;min-height:44px;align-items:center}
 nav.side a:hover{background:#0b2a40;color:#fff}nav.side a.on{background:#0e3550;color:#fff;box-shadow:inset 3px 0 0 var(--dahl)}
+nav.side .psub{display:none;margin:2px 0 4px 10px;border-left:1px solid #12344d;padding-left:6px}body.pj nav.side .psub{display:block}nav.side .psub a{min-height:36px;padding:6px 10px;font-size:14px;color:#b9d2e2}
 nav.side .grp{font-size:12px;color:#6f93ab;padding:16px 10px 4px;font-weight:600}
 nav.side .badge{background:#0b2a40;color:#9cc4db}nav.side a.on .badge{background:var(--dahl);color:var(--navy)}
 .badge{font-size:11px;padding:1px 7px;border-radius:99px;background:var(--panel);color:var(--mute);white-space:nowrap}
@@ -50,7 +51,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,te
 input,select,textarea{font:16px var(--text);min-height:40px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 input[type=number]{width:96px}textarea{width:100%;min-height:120px}input[type=checkbox]{min-height:0;width:18px;height:18px;accent-color:var(--dahl)}
 .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:16px 0;overflow-x:auto}
-.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;white-space:nowrap;color:var(--mute)}.tabs button:hover:not(:disabled){color:var(--ink)}.tabs button.on{border-bottom-color:var(--dahl);font-weight:600;color:var(--ink)}
+.tabs button{flex:none;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;white-space:nowrap;color:var(--mute)}.tabs button:hover:not(:disabled){color:var(--ink)}.tabs button.on{border-bottom-color:var(--dahl);font-weight:600;color:var(--ink)}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:13.5px}
 th{text-align:left;font-weight:600;color:var(--mute);font-size:12px;border-bottom:1px solid var(--line);padding:8px 8px;position:sticky;top:0;background:var(--card)}
@@ -72,7 +73,7 @@ tr.sub td{color:var(--mute);font-size:12.5px}tr.sub td:first-child{padding-left:
 .toast{position:fixed;right:16px;bottom:16px;background:var(--navy);color:#fff;padding:12px 16px;border-radius:10px;max-width:420px;z-index:9;box-shadow:0 6px 24px rgb(0 24 42 / .25);border-left:4px solid var(--dahl)}
 details>summary{cursor:pointer;font-weight:600;min-height:32px}
 canvas.pdf{max-width:100%;border:1px solid var(--line);cursor:crosshair;background:#fff}
-@media(max-width:900px){.app{grid-template-columns:1fr}nav.side{position:static;height:auto;display:flex;overflow-x:auto;gap:4px;padding:8px;align-items:center}nav.side .grp,.brand small,.brand .sub{display:none}.brand{padding:6px 12px;border:0;margin:0;font-size:24px;flex:none}nav.side a{flex:none}.g3,.g4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:900px){.app{grid-template-columns:1fr}nav.side{position:static;height:auto;display:flex;overflow-x:auto;gap:4px;padding:8px;align-items:center}nav.side .grp,.brand small,.brand .sub,nav.side .psub{display:none}body.pj nav.side .psub{display:contents}.brand{padding:6px 12px;border:0;margin:0;font-size:24px;flex:none}nav.side a{flex:none}.g3,.g4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.g2,.g3,.g4{grid-template-columns:1fr}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 #projHost{position:relative;grid-column:2;display:flex;flex-direction:column;height:100vh;min-width:0}#projHost[hidden]{display:none}
@@ -92,8 +93,12 @@ canvas.pdf{max-width:100%;border:1px solid var(--line);cursor:crosshair;backgrou
   <a href="#ritning" data-r="ritning">PDF → DWG → mängd <span class="badge">rör</span></a>
   <a href="#radiator" data-r="radiator">Radiatorkors → Altech <span class="badge">T01–T15</span></a>
   <a href="#badrum" data-r="badrum">Badrum → Alterna</a>
+  <div class="grp">Prefab</div>
+  <a href="#hangers" data-r="hangers">Smart Hangers <span class="badge">v0.2</span></a>
+  <a href="#besparing" data-r="besparing">Besparingskalkyl</a>
   <div class="grp">Projektering (IFC)</div>
   <a href="#proj-ritning" data-r="proj-ritning">Ritning &amp; beräkning <span class="badge">2D · 3D</span></a>
+  <div class="psub">
   <a href="#proj-rum" data-r="proj-rum">Rumsförteckning</a>
   <a href="#proj-effekt" data-r="proj-effekt">Effektbehov</a>
   <a href="#proj-rad" data-r="proj-rad">Radiatorer</a>
@@ -105,9 +110,7 @@ canvas.pdf{max-width:100%;border:1px solid var(--line);cursor:crosshair;backgrou
   <a href="#proj-san" data-r="proj-san">Sanitet &amp; spillvatten</a>
   <a href="#proj-export" data-r="proj-export">Export</a>
   <a href="#proj-inst" data-r="proj-inst">Inställningar</a>
-  <div class="grp">Prefab</div>
-  <a href="#hangers" data-r="hangers">Smart Hangers <span class="badge">v0.2</span></a>
-  <a href="#besparing" data-r="besparing">Besparingskalkyl</a>
+  </div>
   <div class="grp">Avtal</div>
   <a href="#kam" data-r="kam">KAM – prisförhandling</a>
   <div class="grp">Projekt</div>
