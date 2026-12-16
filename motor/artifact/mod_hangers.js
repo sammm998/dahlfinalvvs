@@ -413,6 +413,24 @@ function compute(models, ukLegacy) {
   return res;
 }
 H.compute = compute;
+// ---------------- Dahl Prefab – besparing (samma formler som Sebastians kalkyl prefab/besparing.html) ----------------
+// Rörstråk VS + KB, fyra rör dim 54, en upphängning per 2,5 m. Fiktiva startvärden – kalibreras senare.
+const BES_P = { cc: 2.5, ror: 4 };
+const BES_D = { mp: 112, hm: 451, hl: 375, nt: 0.35, an: 0.35, am: 0.35, tp: 0.25, rp: 89.58, df: 2, lr: false };
+function besparing(n, opt = {}) {
+  const s = Object.assign({}, BES_D, opt); n = Math.max(1, Math.round(+n || 40));
+  const sv = k => 0.07 + 0.08 * Math.min(1, Math.max(0, (k - 30) / 220));
+  const price = k => { const ph = BES_P.cc * BES_P.ror * BES_D.nt * BES_D.an; return (BES_D.mp + ph * BES_D.hm) * (1 - sv(k)) - BES_D.mp - BES_D.tp * BES_D.hm; };
+  const calc = k => { const m = k * BES_P.cc, tH = m * BES_P.ror * s.nt * s.an, tArb = tH * s.hm; const dp = m * BES_P.ror * s.rp * (s.df - 1), matMk = k * s.mp, matDp = dp * s.am, trad = matMk + tArb;
+    const levMat = k * s.mp, levF = k * price(k), pH = k * s.tp, pArb = pH * (s.lr ? s.hl : s.hm), pre = levMat + levF + pArb;
+    return { n: k, meter: m, trad, pre, besparing: trad - pre, andel: trad ? (trad - pre) / trad : 0, timmarTrad: tH, timmarPrefab: pH, material: matMk, forädling: levF, arbeteTrad: tArb, arbetePrefab: pArb,
+      erKalkylIdag: matDp + tArb, overskottIdag: matDp - matMk, besparingMotKalkyl: matDp + tArb - pre, forädlingPerSt: price(k) }; };
+  let brytpunkt = null; for (let k = 1; k <= 2000; k++) if (calc(k).besparing >= 0) { brytpunkt = k; break; }
+  const kurva = []; for (let k = 30; k <= 500; k += 10) kurva.push({ n: k, andel: calc(k).andel });
+  return Object.assign(calc(n), { brytpunkt, kurva, antaganden: s, fiktiva: true });
+}
+H.besparing = besparing;
+
 H.demoModels = () => demoModels();
 H.famOf = famOf;
 

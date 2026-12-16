@@ -14,6 +14,8 @@ const ok = (c, m) => { if (!c) { console.error('FEL:', m); process.exitCode = 1;
   [s, , r] = await j('/kam/kundpresentation'); ok(s === 200 && (await r.json()).omraden.length > 0, 'KAM kundpresentation');
   [s, , r] = await j('/kam/rabattbrev'); ok(s === 200, 'KAM rabattbrev');
   [s, , r] = await j('/hangare', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ demo: true }) }); const hg = await r.json(); ok(s === 200 && hg.hangers.length > 50 && hg.forslag && hg.hangers[0].rr, 'Smart Hangers demo: ' + (hg.hangers || []).length + ' hangers, ' + (hg.forslag || []).length + ' förslag');
+  [s, , r] = await j('/besparing?n=172'); const bs = await r.json(); ok(s === 200 && Math.round(bs.besparing) === 13902, 'besparing 172 st = ' + Math.round(bs.besparing) + ' kr');
+  [s, , r] = await j('/badrum/demo'); const bd = await r.json(); ok(s === 200 && bd.filter(x => x.facit && x.facit.fel).length === 2, 'badrum facit: ' + bd.filter(x => x.facit && x.facit.fel).map(x => x.nr).join(','));
   [s, , r] = await j('/krav'); ok(s === 200 && (await r.json()).length > 20, 'krav');
   const pdf = process.env.RITNING; if (pdf && fs.existsSync(pdf)) {
     const fd = new FormData(); fd.append('fil', new Blob([fs.readFileSync(pdf)], { type: 'application/pdf' }), path.basename(pdf));

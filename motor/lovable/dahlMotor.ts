@@ -70,7 +70,11 @@ export type Flagga = { k: string; lvl: "STOPP" | "VARNING" | "INFO"; title: stri
 export type Forslag = { key: string; plan: string; strak: string; a: string; b: string; gap: number; width: number; kvot: number; Lc: number; Nc: number; mat: number; min: number; kr: number; farg: "grön" | "gul"; beslut: "godkänd" | "avvisad" | null };
 // Smart Hangers v0.2: Plan-Stråk-Löpnummer (t.ex. 17-S02-014), takjärn i taket och en pendel per rör (rr), hålnummer från indexhålet
 export type HangarSvar = { modeller: { namn: string; typ: string }[]; hangers: (Hangare & { strakKey: string; gata: number; L: number; nInf: number; infHal: number[]; rr: HangerRor[]; flags: string[]; delad: boolean; pall?: string; pallPos?: number; ukSrc: string })[];
-  runs: number; skipped: unknown[]; reasons: string[]; flags: Record<string, Flagga>; forslag: Forslag[]; lev: { k: string; ok: boolean; txt: string }[]; plans: { plan: string; namn: string; elev: number; strak: number }[] };
+  runs: number; skipped: unknown[]; reasons: string[]; besparing: Besparing; flags: Record<string, Flagga>; forslag: Forslag[]; lev: { k: string; ok: boolean; txt: string }[]; plans: { plan: string; namn: string; elev: number; strak: number }[] };
+export type Besparing = { n: number; meter: number; trad: number; pre: number; besparing: number; andel: number; timmarTrad: number; timmarPrefab: number; material: number; "forädling": number; arbeteTrad: number; arbetePrefab: number;
+  erKalkylIdag: number; overskottIdag: number; besparingMotKalkyl: number; "forädlingPerSt": number; brytpunkt: number | null; kurva: { n: number; andel: number }[]; antaganden: Record<string, number | boolean>; fiktiva: boolean };
+export type BadrumRad = { nr: string | null; krav: string; antal: number; kategori: string | null; tolkat: Record<string, unknown>; forslag: { rsk: string; benamning: string; varfor: string[] } | null;
+  kandidater: { rsk: string; benamning: string; varfor: string[] }[]; facit?: { rsk: string; benamning: string | null; stammer: boolean; fel: boolean; orsak: string | null } };
 export type Krav = { datum: string; kalla: string; krav: string; modul: string; status: string; kommentar: string };
 
 // ---------- API ----------
@@ -101,6 +105,11 @@ export const motor = {
   badrum: (rader: { krav: string; antal?: number }[]) => json<any[]>("/badrum", postJson({ rader })),
   hangare: (ifc: File[], uk?: Record<string, number>) => json<HangarSvar>("/hangare", { method: "POST", body: form({ uk: uk ? JSON.stringify(uk) : undefined }, { fil: ifc }) }),
   hangareDemo: () => json<HangarSvar>("/hangare", postJson({ demo: true })),
+  // Dahl Prefab – besparing (Sebastians formler, räknas i motorn): n = antal upphängningar, övriga fält valfria (mp, hm, hl, nt, an, am, tp i timmar, rp, df, lr)
+  besparing: (n: number, opt: Partial<{ mp: number; hm: number; hl: number; nt: number; an: number; am: number; tp: number; rp: number; df: number; lr: boolean }> = {}) => json<Besparing>("/besparing", postJson({ n, ...opt })),
+  // Badrum → Alterna: förslag per kravrad, med jämförelse mot manuellt facit när "facit" (RSK) skickas med
+  badrum: (rader: { nr?: string; krav: string; antal?: number; facit?: string }[]) => json<BadrumRad[]>("/badrum", postJson({ rader })),
+  badrumDemo: () => json<BadrumRad[]>("/badrum/demo"),
 
   kam: (rabattNy: Record<string, number> = {}) => json<{ kund: string; kalla: string; totalt: { kund: KamTot; riks: KamTot }; andrade_grupper: number }>("/kam/berakna", postJson({ rabattNy })),
   kamGrupper: (rabattNy: Record<string, number> = {}, q = "", limit = 300) => json<KamGrupp[]>(`/kam/grupper?${new URLSearchParams({ q, limit: String(limit) })}`, postJson({ rabattNy })),

@@ -197,7 +197,8 @@ async function radiator(body, q) {
 async function badrum(body) {
   const w = await RT.boot(); const B = w.APP.mods.badrum; const rows = (body.json && body.json.rader) || [];
   if (!rows.length) throw new HttpError(400, '{"rader": [{"krav": "WC-stol vägghängd …", "antal": 1}]}');
-  return { json: rows.map(r => ({ krav: r.krav || r, antal: r.antal || 1, ...toPlain(B.match({ krav: r.krav || String(r), antal: r.antal || 1 })) })) };
+  // varje rad: förslag, kandidater och (om "facit" skickas med) jämförelsen mot det manuella facit
+  return { json: rows.map(r => toPlain(B.row(typeof r === 'string' ? { krav: r, antal: 1 } : r))) };
 }
 async function hangers(body) {
   const w = await RT.boot(); const H = w.APP.mods.hangers; const models = [];
@@ -206,7 +207,12 @@ async function hangers(body) {
   if (!models.length && ((body.json && body.json.demo) || (body.fields && body.fields.demo))) { const d = H.demoModels(); models.push(...d.models); uk = uk || d.uk; }
   if (!models.length) throw new HttpError(400, 'skicka IFC-modeller (VS + konstruktion) i "fil", eller {"demo": true}');
   if (typeof uk === 'string') { try { uk = JSON.parse(uk); } catch (e) { const v = +uk; uk = isFinite(v) ? v : null; } }
-  return { json: toPlain({ modeller: models.map(m => ({ namn: m.name, typ: m.kind })), ...H.compute(models, uk || {}) }) };
+  const res = H.compute(models, uk || {}); const n = res.hangers.filter(h => !h.bort).length;
+  return { json: toPlain({ modeller: models.map(m => ({ namn: m.name, typ: m.kind })), ...res, besparing: H.besparing(n || 40) }) };
+}
+async function besparing(body, q) {
+  const w = await RT.boot(); const o = Object.assign({}, body && body.json || {}); if (q) for (const [k, v] of q) o[k] = v === 'true' ? true : v === 'false' ? false : +v;
+  return { json: toPlain(w.APP.mods.hangers.besparing(o.n, o)) };
 }
 async function kam(sub, body, q) {
   const w = await RT.boot(); const K = w.APP.mods.kam; await K.api.load();
@@ -252,6 +258,9 @@ const ROUTES = [
   ['GET', /^\/mangd\/demo$/, (b, q) => mangd({ files: [], fields: { demo: 'arjang' }, json: null }, q)],
   ['POST', /^\/radiator$/, radiator],
   ['POST', /^\/badrum$/, badrum],
+  ['GET', /^\/badrum\/demo$/, async () => { const w = await RT.boot(); return { json: toPlain(w.APP.mods.badrum.demo()) }; }],
+  ['GET', /^\/besparing$/, (b, q) => besparing(null, q)],
+  ['POST', /^\/besparing$/, (b) => besparing(b, null)],
   ['POST', /^\/hangare$/, hangers],
   ['GET', /^\/kam(?:\/([\w-]+))?$/, (b, q, m) => kam(m[1] || '', b, q)],
   ['POST', /^\/kam(?:\/([\w-]+))?$/, (b, q, m) => kam(m[1] || 'berakna', b, q)],

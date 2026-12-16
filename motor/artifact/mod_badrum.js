@@ -53,6 +53,17 @@ function match(req) {
   return { cat: cat.k, attrs: A, cands: scored.slice(0, 4), pool: pool.length };
 }
 B.match = match;
+// stämmer facit-artikeln själv med kravet? (kategori och bredd) – annars är det troligen fel RSK i facit
+B.facitCheck = (r, m) => { const f = APP.art(r.facit); if (!f) return 'RSK finns inte i Alterna-registret'; const cat = CATS.find(c => c.k === m.cat);
+  if (cat && !cat.need.every(n => f[1].includes(n))) return 'artikeln är inte en ' + m.cat.toLowerCase() + ' (' + f[1] + ')';
+  if (m.attrs && m.attrs.b && !new RegExp('\\b' + m.attrs.b + '(?!\\d)').test(f[1])) return 'fel bredd – artikeln är ' + ((/\b(\d{2})(?!\d)/.exec(f[1]) || [])[1] || '?') + ' cm, kravet ' + m.attrs.b + ' cm';
+  return null; };
+// en rad som motorn (API) svarar med: förslag, kandidater och jämförelse mot facit
+B.row = r => { const m = match(r); const pick = m.cands[0] && m.cands[0].a; const out = { nr: r.nr || null, krav: r.krav, antal: r.antal || 1, kategori: m.cat, tolkat: m.attrs || {}, forslag: pick ? { rsk: pick[0], benamning: pick[1], varfor: m.cands[0].why } : null,
+    kandidater: m.cands.slice(1).map(c => ({ rsk: c.a[0], benamning: c.a[1], varfor: c.why })) };
+  if (r.facit) { const f = APP.art(r.facit); const fel = B.facitCheck(r, m); out.facit = { rsk: r.facit, benamning: f ? f[1] : null, stammer: !!pick && pick[0] === r.facit, fel: !!fel, orsak: fel || (pick && pick[0] !== r.facit ? 'annat val – facit uppfyller också kravet' : null) }; }
+  return out; };
+B.demo = () => DEMO.map(B.row);
 
 B.render = (el) => {
   if (!APP.waitData(el)) return;
@@ -60,11 +71,7 @@ B.render = (el) => {
   const res = reqs.map(r => { const m = match(r); const pick = S.ai[r.nr] ? APP.art(S.ai[r.nr]) : (m.cands[0] && m.cands[0].a); const p = pick ? APP.price(pick, cust, r.antal || 0) : null; return { r, m, pick, p }; });
   const tot = res.reduce((s, x) => s + (x.p ? x.p.summa : 0), 0);
   const diff = res.filter(x => x.r.facit && x.pick && x.pick[0] !== x.r.facit && !(S.facitOk || {})[x.r.nr]);
-  // stämmer facit-artikeln själv med kravet? (kategori och bredd) – annars är det troligen fel RSK i facit
-  const facitCheck = x => { const f = APP.art(x.r.facit); if (!f) return 'RSK finns inte i Alterna-registret'; const cat = CATS.find(c => c.k === x.m.cat);
-    if (cat && !cat.need.every(n => f[1].includes(n))) return 'artikeln är inte en ' + x.m.cat.toLowerCase() + ' (' + f[1] + ')';
-    if (x.m.attrs.b && !new RegExp('\\b' + x.m.attrs.b + '(?!\\d)').test(f[1])) return 'fel bredd – artikeln är ' + ((/\b(\d{2})(?!\d)/.exec(f[1]) || [])[1] || '?') + ' cm, kravet ' + x.m.attrs.b + ' cm';
-    return null; };
+  const facitCheck = x => B.facitCheck(x.r, x.m);
   el.innerHTML = `<div class="head"><div><h1>Badrum → Alterna</h1><p>Byggbeskrivningen anger andra fabrikat och inga Dahl-artikelnummer. Kraven (bredd, funktion, belysning/eluttag, finish) tolkas och matchas mot Alternas sortiment. Likvärdighet fastställs aldrig automatiskt – varje rad granskas.</p></div>
    <span class="drop" id="dz" style="padding:8px 12px">Egen beskrivning (PDF)</span></div>
   <div class="grid g3"><div class="card kpi"><div class="v">${res.length}</div><div class="l">kravrader · ${esc(S.src)}</div></div><div class="card kpi"><div class="v">${res.filter(x => x.pick).length}</div><div class="l">med Alterna-förslag (${APP.data.alterna.length} Alterna-artiklar i registret)</div></div><div class="card kpi"><div class="v">${kr(tot)}</div><div class="l">netto, ${esc(cust.namn.split(' (')[0])}</div></div></div>
