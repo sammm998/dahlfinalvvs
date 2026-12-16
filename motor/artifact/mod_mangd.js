@@ -137,6 +137,14 @@ function analyze(proj) {
   return { rows, flags, ef, legend: leg, labels: labels.length };
 }
 M.analyze = analyze;
+// Projektering (IFC): rören per system/material/dimension blir ett projekt med ett "blad" ur modellen
+M.importProjektering = ({ name, pipes, info }) => {
+  const cat = s => /^(KV|VV|VVC)/.test(s) ? 'Tappvatten' : /^S/.test(s) ? 'Spillvatten' : 'Värme';
+  const sheet = { sheet: 'IFC', name: 'Projektering (IFC)', scale: null, scaleSource: 'IFC-modell (mått i meter)', layers: [], texts: [],
+    pipes: pipes.map(p => ({ key: p.sys + '-' + p.mat + '-' + p.dn, display: p.sys + '-' + p.mat + '-' + p.dn, sys: p.sys, base: p.sys + '-' + p.mat, dn: p.dn, category: cat(p.sys), m: p.m, labels: 1, state: 'ok' })) };
+  S.proj = { name, custom: true, tb: { positions: [], prereq: [], boundaries: [], options: [], sections: [] }, sheets: [sheet],
+    docs: [{ typ: 'IFC-projektering', namn: name, info: info || '' }] };
+  S.ovr = {}; S.tab = 'lista'; persist(); };
 // Motorns API: samma prissättning som offertfliken och samma Dahl-offert (Försättsblad, Offert, Analys)
 M.offerLines = (A, cust, kalk) => { const rows = A.rows.filter(r => r.art && r.qty != null && !r.review);
   const ntid = r => (S.ovr[r.key] && S.ovr[r.key].h != null) ? S.ovr[r.key].h : (r.kind === 'rör' ? 0.3 : r.sub ? 0.2 : 1.0);

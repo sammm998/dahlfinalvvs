@@ -2,7 +2,7 @@
 // Användning: node tools/sync-artifact.js <sökväg till artefaktens filer>
 const fs = require('fs'), path = require('path');
 const src = path.resolve(process.argv[2] || '../../app'), dst = path.join(__dirname, '..', 'artifact');
-const skip = new Set(['lib/tess']);
+const skip = new Set(['lib/tess', 'projektering', 'mod_projektering.js']);
 fs.rmSync(dst, { recursive: true, force: true });
 (function cp(rel) {
   const s = path.join(src, rel), d = path.join(dst, rel);

@@ -207,6 +207,13 @@
           if (cos > 0.995 && off < 0.4) link(i, j, dEnd);
         } }
     });
+    // 4b. anslutningar: rör som möts i en böj, ett T eller en symbol (ventil, stamsymbol) ritas ofta med ett litet glapp
+    //     eller slutar mitt i symbolen. Ändar som ligger nära ett annat rör i samma lager kopplas ihop, med straff,
+    //     så att hela nätet bakom en beteckning följs – men en ren dragning går alltid före en koppling över glapp.
+    S.forEach((s, i) => { if (s.len < 2) return; const R = Math.max(5, 1.2 * gapOf(s.layer));
+      for (const p of [s.a, s.b]) { if (adj[i].some(([j, w]) => w === 0 && (Math.hypot(S[j].a[0] - p[0], S[j].a[1] - p[1]) < 0.6 || Math.hypot(S[j].b[0] - p[0], S[j].b[1] - p[1]) < 0.6))) continue; // änden sitter redan ihop
+        let bj = -1, bd = R; for (const j of G.near(p, R)) { if (j === i || S[j].layer !== s.layer || S[j].len < 2) continue; const [d] = distPtSeg(p, S[j].a, S[j].b); if (d < bd) { bd = d; bj = j; } }
+        if (bj >= 0 && !adj[i].some(([j]) => j === bj)) link(i, bj, 8 + 2 * bd); } });
     // 5. närmast etikett längs röret (Dijkstra från alla etiketter samtidigt)
     const dist = new Float64Array(S.length).fill(Infinity); const owner = new Int32Array(S.length).fill(-1);
     const heap = []; const push = (d, i, o) => { heap.push([d, i, o]); let c = heap.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (heap[p][0] <= heap[c][0]) break; [heap[p], heap[c]] = [heap[c], heap[p]]; c = p; } };
@@ -214,6 +221,19 @@
     seeds.forEach((sd, o) => push(0, sd.i, o));
     while (heap.length) { const [d, i, o] = pop(); if (d >= dist[i]) continue; dist[i] = d; owner[i] = o;
       for (const [j, w] of adj[i]) { const nd = d + S[i].len / 2 + S[j].len / 2 + w; if (nd < dist[j]) push(nd, j, o); } }
+    // 5b. det som ingen beteckning når: bara rörlika delar visas som "Ej namngiven". Små komponenter (text som ritats
+    //     som streck, symboler) och rutor/tabeller/ramar (slutna, raka kanter) är inte rör och visas inte.
+    const notPipe = new Uint8Array(S.length);
+    { const seen = new Uint8Array(S.length); const key = p => Math.round(p[0] * 2) + ',' + Math.round(p[1] * 2);
+      for (let i0 = 0; i0 < S.length; i0++) { if (owner[i0] >= 0 || seen[i0]) continue; const comp = []; const q = [i0]; seen[i0] = 1;
+        while (q.length) { const i = q.pop(); comp.push(i); for (const [j, w] of adj[i]) if (!seen[j] && owner[j] < 0 && w === 0) { seen[j] = 1; q.push(j); } }
+        let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, L = 0, ax = 0; const V = new Set();
+        for (const i of comp) { const t = S[i]; for (const p of [t.a, t.b]) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); V.add(key(p)); }
+          L += t.len; const dx = Math.abs(t.b[0] - t.a[0]), dy = Math.abs(t.b[1] - t.a[1]); if (dx < 0.02 * t.len || dy < 0.02 * t.len) ax += t.len; }
+        const diagM = Math.hypot(x1 - x0, y1 - y0) * k, cycles = comp.length - V.size + 1, axFrac = L ? ax / L : 0;
+        const small = diagM < 0.6 || L * k < 0.8;
+        const boxy = !byBsab && cycles >= 1 && axFrac > 0.9;          // ruta, tabell, ram, titelblock
+        if (small || boxy) for (const i of comp) notPipe[i] = 1; } }
     // 6. resultat
     const rows = new Map(); const runs = new Map(); let unnamedHidden = 0;
     const row = (key, init) => { let r = rows.get(key); if (!r) rows.set(key, r = { ...init, pt: 0, segs: 0, labels: 0, leaders: 0 }); return r; };
@@ -221,7 +241,7 @@
     S.forEach((s, i) => {
       let r;
       if (owner[i] >= 0) r = row(seeds[owner[i]].lab.key, rowInit(seeds[owner[i]].lab));
-      else if (!byBsab && s.len < 4 && adj[i].length < 2) { unnamedHidden += s.len * k; return; }   // korta streck utan namn: symboler/text, inte rör
+      else if (notPipe[i] || (!byBsab && s.len < 4 && adj[i].length < 2)) { unnamedHidden += s.len * k; return; }   // symboler, text, rutor – inte rör
       else if (!byBsab) { r = row('EJ_NAMNGIVEN|' + s.layer, { key: 'EJ_NAMNGIVEN|' + s.layer, display: noLabels ? 'Ej namngiven – inga beteckningar lästa på bladet' : 'Ej namngiven (ritat i rörens penna)', sys: null, dn: null, category: 'Övrigt', state: 'granska' }); }
       else { const cat = bsabCat(s.bsab) || category(s.sys) || 'Övrigt'; r = row('EJ_NAMNGIVEN|' + s.layer, { key: 'EJ_NAMNGIVEN|' + s.layer, display: 'Ej namngiven (' + (s.sys || s.layer) + ')', sys: s.sys, dn: null, category: cat, state: 'granska' }); }
       r.segs++; (r.layers || (r.layers = [])).length < 8 && !r.layers.includes(s.layer) && r.layers.push(s.layer);

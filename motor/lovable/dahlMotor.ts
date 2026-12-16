@@ -70,7 +70,7 @@ export type Krav = { datum: string; kalla: string; krav: string; modul: string; 
 
 // ---------- API ----------
 export const motor = {
-  health: () => fetch(`${M}/health`).then(r => r.json()) as Promise<{ ok: boolean; artefakt: string }>,
+  health: () => fetch(`${M}/health`).then(r => r.json()) as Promise<{ ok: boolean; artefakt: string; data: boolean }>,
   meta: () => json<{ artefakt: string; moduler: string[]; artiklar: number; kunder: Kund[]; installningar: { reviewThreshold: number; inkopsfaktor: number; timpris: number } }>("/meta"),
   kunder: () => json<Kund[]>("/kunder"),
   artiklar: (q: string, opt: { kund?: string; limit?: number } = {}) => json<Artikel[]>(`/artiklar?${new URLSearchParams({ q, ...(opt.kund ? { kund: opt.kund } : {}), limit: String(opt.limit ?? 30) })}`),

@@ -84,6 +84,9 @@ function current() {
   if (!S.rows) return null;
   return RADENG.run(M, S.rows, { register: S.register, overrides: S.overrides, project: S.project, user: 'projektkontoret' });
 }
+// Projektering (IFC): radiatorerna förs över som rader och korsas med samma regler som en inläst lista
+RD.importLines = (lines, src, project) => { S.rows = lines.map((l, i) => lineRow(l, i, src, null, i + 1)).filter(Boolean).map((r, i) => ({ ...r, id: 'R' + (i + 1) }));
+  S.srcName = src; S.project = project || S.project; S.overrides = {}; S.tab = 'kors'; S.draw = null; };
 // motorns API använder samma funktioner som vyn
 RD.api = { load: loadMaster, get M() { return M; }, rowsFromTable, lineRow, rowsFromDrawing: (...a) => rowsFromDrawing(...a),
   run: (rows, o = {}) => RADENG.run(M, rows, { register: o.register || 'master', overrides: o.overrides || {}, project: o.project || '', user: o.user || 'api' }),
