@@ -25,6 +25,7 @@ const PARAM0 = {
   timkostnad: 650,          // kr/h montör
   pris: { takjarn: 120, inf: 18, nit: 3, pendel: 25, trad: 22, kyl: 68, isol: 54 },   // kr (fiktiva startvärden)
   perPall: 60,
+  isoMarg: 20,             // marginal utöver radier inklusive isolering (plats för isolering)
   stod: [
     { mat: 'Koppar', dmin: 0, dmax: 15, h: 1.2 }, { mat: 'Koppar', dmin: 16, dmax: 22, h: 1.8 }, { mat: 'Koppar', dmin: 23, dmax: 35, h: 2.4 }, { mat: 'Koppar', dmin: 36, dmax: 54, h: 2.7 },
     { mat: 'Stål', dmin: 0, dmax: 22, h: 2.0 }, { mat: 'Stål', dmin: 23, dmax: 42, h: 2.5 }, { mat: 'Stål', dmin: 43, dmax: 76, h: 3.0 }, { mat: 'Stål', dmin: 77, dmax: 200, h: 3.5 },
@@ -52,7 +53,7 @@ const S = H.st = {
   par: Object.assign(clone(PARAM0), APP.load('shPar', {})),
   sys: APP.load('shSys', {}),            // per system: { fam, ent, etapp, vis, scope, svep, undantag }
   ukMan: APP.load('shUK', {}),           // per plan (nyckel '17') eller per stråk ('17-S03'): { uk, hang, av, godkand }
-  dec: APP.load('shDec', {}),            // beslut om förslag mellan familjer: key → { s: 'godkänd'|'avvisad', who, at }
+  dec: APP.load('shDec', {}), lage: APP.load('shLage', 'kalkyl'),            // beslut om förslag mellan familjer: key → { s: 'godkänd'|'avvisad', who, at }
   log: APP.load('shLog', []),
   appr: APP.load('shAppr', {}),          // checklista: konstruktion, revisionskontroll, produktion
   versions: APP.load('shVer', []),       // sparade versioner (för revisionsklassning)
@@ -68,8 +69,13 @@ H.PARAM0 = PARAM0;
 // ---------------- IFC (STEP) ----------------
 function kindOf(n, np, ns) {
   if (/(^|[-_ ])A\d?-\d{2}/i.test(n)) return 'A'; if (/(^|[-_ ])KP-\d{2}/i.test(n)) return 'KP'; if (/(^|[-_ ])K-\d{2}/i.test(n)) return 'K';
+  if (/(^|[-_ ])(V-?57|VENT|LUFT)/i.test(n)) return 'VENT'; if (/(^|[-_ ])(E-?6\d|EL)([-_ .]|$)/i.test(n)) return 'EL'; if (/sprink|(^|[-_ ])SPR/i.test(n)) return 'SPR';
   if (/(^|[-_ ])(V|VS|W)-\d{2}/i.test(n) || np > 50) return 'VS'; return np ? 'VS' : ns ? 'K' : 'A';
 }
+// ytterdiameter per rörserie och DN (stålrör EN 10255/10216, rostfritt); koppar, pressrör och plast anges redan i ytterdiameter
+const OD_STAL = { 10: 17.2, 15: 21.3, 20: 26.9, 25: 33.7, 32: 42.4, 40: 48.3, 50: 60.3, 65: 76.1, 80: 88.9, 100: 114.3, 125: 139.7, 150: 168.3, 200: 219.1, 250: 273, 300: 323.9 };
+const odFromDn = (dn, series) => { if (!dn) return null; if (/stål|steel|rostfri|EN\s?10255|EN\s?10216|EN\s?1\.4|svets|gänga/i.test(series || '') && OD_STAL[dn]) return OD_STAL[dn]; return dn; };
+const PRE = s => (/^[A-ZÅÄÖ]+/.exec(s || '') || [''])[0];
 const matOf = (name, tn) => {
   const t = (name + ' ' + tn).toUpperCase(); const code = (/^[A-ZÅÄÖ]{1,4}\d{0,3}-([A-Z])\d{1,3}-/.exec(t) || [])[1];
   if (code) return code === 'K' ? 'Koppar' : code === 'S' || code === 'R' ? 'Stål' : /[PXE]/.test(code) ? 'Plast' : 'Okänt';
@@ -99,12 +105,14 @@ function parseIfc(text, name) {
   const contain = new Map(); for (const [id, e] of E) if (e.t === 'IFCRELCONTAINEDINSPATIALSTRUCTURE') { const a = A(id); const st = ref(a[5]); list(a[4]).forEach(r => contain.set(ref(r), st)); }
   // property sets (bara för rör): systemnamn, BSABe, ytterdiameter, isolering
   const psetOf = new Map();
-  const PIPE_T = /^IFC(PIPESEGMENT|FLOWSEGMENT)$/; const STRUCT_T = /^IFC(SLAB|BEAM|MEMBER|BUILDINGELEMENTPROXY|PLATE|ROOF)$/;
+  const PIPE_T = /^IFC(PIPESEGMENT|FLOWSEGMENT)$/; const STRUCT_T = /^IFC(SLAB|BEAM|MEMBER|BUILDINGELEMENTPROXY|PLATE|ROOF|DUCTSEGMENT|CABLECARRIERSEGMENT)$/;
   for (const [id, e] of E) if (e.t === 'IFCRELDEFINESBYPROPERTIES') { const a = A(id); const ps = E.get(ref(a[5])); if (!ps || ps.t !== 'IFCPROPERTYSET') continue;
     const objs = list(a[4]).map(ref).filter(o => { const t = E.get(o); return t && PIPE_T.test(t.t); }); if (!objs.length) continue;
-    const props = {}; for (const pr of list(A(ref(a[5]))[4])) { const pe = E.get(ref(pr)); if (!pe || pe.t !== 'IFCPROPERTYSINGLEVALUE') continue; const pa = A(ref(pr)); const v = /\(\s*'?(.*?)'?\s*\)$/.exec(pa[2] || ''); props[str(pa[0]).toLowerCase()] = v ? v[1] : ''; }
-    objs.forEach(o => psetOf.set(o, Object.assign(psetOf.get(o) || {}, props))); }
-  const pget = (P, ...keys) => { if (!P) return ''; for (const k of keys) for (const pk in P) if (pk.replace(/[\s_]/g, '') === k) return P[pk]; return ''; };
+    const props = {}; for (const pr of list(A(ref(a[5]))[4])) { const pe = E.get(ref(pr)); if (!pe || pe.t !== 'IFCPROPERTYSINGLEVALUE') continue; const pa = A(ref(pr)); const v = /\(\s*'?(.*?)'?\s*\)$/.exec(pa[2] || ''); const k = str(pa[0]).toLowerCase().replace(/[\s_]/g, ''); (props[k] = props[k] || []).push(v ? v[1].replace(/\\X\\([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))) : ''); }
+    objs.forEach(o => { const P0 = psetOf.get(o) || {}; for (const [k, vs] of Object.entries(props)) P0[k] = (P0[k] || []).concat(vs); psetOf.set(o, P0); }); }
+  // samma fältnamn kan förekomma två gånger med olika värden (SystemCode = KP10 och KP) – båda läses
+  const pall = (P, ...keys) => { if (!P) return []; const out = []; for (const k of keys) for (const v of P[k] || []) if (v !== '' && !out.includes(v)) out.push(v); return out; };
+  const pget = (P, ...keys) => pall(P, ...keys)[0] || '';
   // geometri: rörens axel (polyline eller extrudering) och bärande elements utbredning (fotavtryck + z-intervall)
   function geom(repId, T, wantPts) {
     const out = []; const rep = A(repId); for (const r of list(rep[2])) { const sr = A(ref(r)); const kind = str(sr[1]); for (const it of list(sr[3])) item(ref(it), T, kind, out, wantPts); }
@@ -137,11 +145,21 @@ function parseIfc(text, name) {
     let g = []; try { if (ref(a[6])) g = geom(ref(a[6]), T); } catch (er) { g = []; }
     const ax = g.find(x => x.axis && x.axis.length >= 2); if (!ax) { noGeom++; continue; }
     const r = (g.find(x => x.r) || {}).r; const p0 = ax.axis[0].map(v => v * unit), p1 = ax.axis[ax.axis.length - 1].map(v => v * unit);
-    const odP = parseFloat(pget(P, 'outerdiameter', 'outsidediameter', 'ytterdiameter', 'diameter')) || 0;
-    const od = r ? Math.round(r * 2 * unit) : odP ? Math.round(odP * (odP < 1 ? 1000 : 1)) : +((/(?:DN|Ø|-)\s?(\d{2,3})\b/.exec(nm + ' ' + tn) || [])[1] || 0) || null;
-    const sysP = pget(P, 'systemname', 'systemabbreviation', 'system', 'systemtype', 'systemnamn');
-    const sys = (sysP && /^[A-ZÅÄÖ]{1,4}\d{0,3}/i.test(sysP) ? (/^[A-ZÅÄÖ]{1,4}\d{0,3}/i.exec(sysP)[0]) : (/^([A-ZÅÄÖ]{1,4}\d{0,3})/.exec(nm) || [])[1] || '').toUpperCase();
-    pipes.push({ id, guid: str(a[0]), name: nm, p0, p1, od, dn: od, mat: matOf(nm, tn), storey: contain.get(id) || null, sys, bsab: pget(P, 'bsabe', 'bsab', 'bsab96'), isol: pget(P, 'insulation', 'insulationtype', 'isolering', 'isolertyp') });
+    // fältkarta enligt kravspec v0.2 (MagiCAD_Pset_* och BIP); Name och typkoppling används inte
+    const series = pget(P, 'pipeseries', 'typename', 'serie', 'rörserie'); const dnTxt = pget(P, 'connectionsize', 'nominaldiameter', 'diameter', 'dn');
+    const dnN = parseFloat(String(dnTxt).replace(/^DN/i, '').replace(',', '.')) || null;
+    const odP = parseFloat(pget(P, 'outerdiameter', 'outsidediameter', 'ytterdiameter')) || 0;
+    const od = r ? Math.round(r * 2 * unit) : odP ? Math.round(odP * (odP < 1 ? 1000 : 1)) : odFromDn(dnN, series + ' ' + tn) || +((/(?:DN|Ø|-)\s?(\d{2,3})\b/.exec(nm + ' ' + tn) || [])[1] || 0) || null;
+    const sysId = pget(P, 'systemid', 'systemusercode'); const codes = pall(P, 'systemcode'); const sysName = pget(P, 'systemname', 'systemabbreviation', 'systemnamn');
+    const prod = pget(P, 'producttype') || str(a[3]); const sysType = pget(P, 'systemtype');
+    const code0 = codes.find(c => /\d/.test(c)) || ''; const prefix = codes.find(c => /^[A-ZÅÄÖ]+$/i.test(c)) || '';
+    const pick = s => (/^[A-ZÅÄÖ]{1,4}\d{0,3}/i.exec(s || '') || [''])[0].toUpperCase();
+    // motstridiga systemdata avgörs i ordningen SystemID, SystemCode, ProductType; avvikelser flaggas
+    const sys = pick(sysId) || pick(code0) || pick(sysName) || pick(nm);
+    const conflict = [code0, sysName].map(pick).filter(Boolean).some(x => PRE(x) !== PRE(sys)) ? [sysId, code0, sysName, prod].filter(Boolean).join(' / ') : null;
+    const insT = parseFloat(pget(P, 'insulationthickness', 'isolertjocklek')) || 0; const ce = parseFloat(pget(P, 'centerelevation')); 
+    pipes.push({ id, guid: pget(P, 'ifcguid', 'globalid') || str(a[0]), name: nm, p0, p1, od, dn: dnN || od, mat: matOf(series + ' ' + nm, tn), series, storey: contain.get(id) || null, sys, prefix, sysType, prod, conflict,
+      bsab: pget(P, 'bsabe', 'bsab', 'bsab96'), isol: [pget(P, 'insulationtype', 'insulation', 'isolering', 'isolertyp'), pget(P, 'insulationmaterial')].filter(Boolean).join(' '), ins: insT > 0 && insT < 1 ? insT * 1000 : insT, ce: isFinite(ce) ? (Math.abs(ce) < 20 ? ce * 1000 : ce) : null });
   }
   // bärande element ovanför rören (alla filer): bjälklag, balkar, pelare, proxies – för UK-sökning rakt uppåt
   const elems = [];
@@ -152,16 +170,19 @@ function parseIfc(text, name) {
     elems.push({ id, t: e.t.replace(/^IFC/, '').replace('STANDARDCASE', ''), name: str(a[2]), bb: [x0 * unit, y0 * unit, z0 * unit, x1 * unit, y1 * unit, z1 * unit], foot, storey: contain.get(id) || null }); }
   // axelnät (IfcGrid) för måttkedjor
   const grid = []; for (const [id, e] of E) if (e.t === 'IFCGRID') { const a = A(id); const T = placement(ref(a[5])); for (const k of [7, 8, 9]) for (const ga of list(a[k])) { const gaa = A(ref(ga)); const c = E.get(ref(gaa[1])); if (!c || c.t !== 'IFCPOLYLINE') continue; const P = list(A(ref(gaa[1]))[0]).map(p => apply(T, pt(ref(p)).concat([0, 0, 0]).slice(0, 3)).map(v => v * unit)); grid.push({ tag: str(gaa[0]), a: P[0], b: P[P.length - 1] }); } }
+  // redan modellerade stöd (t.ex. MagiCAD Supports) ska läsas eller ersättas, aldrig dubbleras; ventilationskanaler för fri väg
+  let supports = 0, ducts = 0, proxies = 0; for (const [id, e] of E) { if (/^IFC(DISCRETEACCESSORY|MECHANICALFASTENER)$/.test(e.t) || (e.t === 'IFCBUILDINGELEMENTPROXY' && /support|hanger|upphäng|pendel|takjärn/i.test(str(A(id)[2]) + str(A(id)[4])))) supports++; if (e.t === 'IFCDUCTSEGMENT') ducts++; if (e.t === 'IFCBUILDINGELEMENTPROXY') proxies++; }
+  const dupGuid = (() => { const seen = new Map(), d = []; for (const p of pipes) { if (seen.has(p.guid)) d.push(p.guid); else seen.set(p.guid, 1); } return [...new Set(d)]; })();
   const storeys = []; for (const [id, e] of E) if (e.t === 'IFCBUILDINGSTOREY') { const a = A(id); storeys.push({ id, name: str(a[2]) || str(a[7]), elev: num(a[9]) * unit, z: placement(ref(a[5])).o[2] * unit }); }
   storeys.sort((a, b) => a.elev - b.elev);
-  return { name, schema, hdr: hdr.split(',').slice(0, 6).map(s => s.replace(/'/g, '').trim()), unit, storeys, pipes, pipeCount, noGeom, elems, grid, slabs: elems.filter(x => x.t === 'SLAB'), kind: kindOf(name, pipes.length, elems.length) };
+  return { name, schema, hdr: hdr.split(',').slice(0, 6).map(s => s.replace(/'/g, '').trim()), unit, storeys, pipes, pipeCount, noGeom, elems, grid, slabs: elems.filter(x => x.t === 'SLAB'), supports, ducts, proxies, dupGuid, kind: ducts > 20 && pipes.length < ducts ? 'VENT' : kindOf(name, pipes.length, elems.length) };
 }
 H.parseIfc = parseIfc;
 
 // ---------------- testmodell: Marievik plan 16–17 (pilotens korridorstråk, simulerad) ----------------
 function demoModels() {
   const lv = [['PLAN 16', 48600], ['PLAN 17', 51800]]; const pipes = []; let id = 1; const g = () => 'SIM' + String(id).padStart(6, '0');
-  const P = (sys, mat, od, x0, y0, z0, x1, y1, z1, st, isol) => pipes.push({ id, guid: g(), name: sys + '-' + (mat === 'Koppar' ? 'K1' : mat === 'Stål' ? 'S13' : 'P5') + '-' + od, sys, mat, od, dn: od, p0: [x0, y0, z0], p1: [x1, y1, z1], storey: st, bsab: '', isol: isol || '', id: id++ });
+  const P = (sys, mat, od, x0, y0, z0, x1, y1, z1, st, isol) => pipes.push({ id, guid: g(), name: sys + '-' + (mat === 'Koppar' ? 'K1' : mat === 'Stål' ? 'S13' : 'P5') + '-' + od, sys, mat, od, dn: od, p0: [x0, y0, z0], p1: [x1, y1, z1], storey: st, bsab: '', isol: isol || '', ins: isol ? 19 : 0, ce: (z0 + z1) / 2 - lv[st - 1][1], id: id++ });
   lv.forEach(([n, z], i) => {
     const ce = z + 2655, st = i + 1;
     // korridorstråk längs x 0–24 m, yttervägg y = 0 (exemplet i kravspecen: VS-par 300/500, tappvatten från 1 800)
@@ -188,7 +209,6 @@ function demoModels() {
 
 // ---------------- motor ----------------
 const lvlKey = n => (/(\d{1,2})(?!.*\d)/.exec(n || '') || [])[1] ? String(+(/(\d{1,2})(?!.*\d)/.exec(n)[1])).padStart(2, '0') : (n || '?');
-const PRE = s => (/^[A-ZÅÄÖ]+/.exec(s || '') || [''])[0];
 function famOf(sys, bsab) {
   const sp = S.sys[sys]; if (sp && sp.fam) return sp.fam; const F = S.par.familjer;
   if (bsab) { const b = String(bsab).replace(/\D/g, '').slice(0, 2); const f = F.find(f => f.bsab && f.bsab === b); if (f) return f.fam; }
@@ -216,7 +236,14 @@ const CODES = {
   V11: ['VARNING', 'System utan familj', 'Systemprefix eller BSABe finns inte i familjetabellen. Rören får egna hangers och samordnas inte.', 'Mappa systemet till en familj under System – mappningen sparas.'],
   V12: ['INFO', 'c/c avviker från hålbilden', 'Rörets läge hamnar mer än 6 mm från närmaste runda hål (25 mm delning).', 'Slitshål eller justerat klammerläge – öppen fråga till Novipro.'],
   V13: ['INFO', 'Kylsvep föreslås', 'Systemet är kyla eller har kondensisolering. Förslaget ändrar aldrig något automatiskt.', 'Byt svep under System om förslaget stämmer.'],
-  V14: ['INFO', 'Element i A-modellen används inte', 'Ett bjälklag ovanför röret finns bara i A-modellen. Enligt grundprinciperna används aldrig bjälklag i A.', 'Ladda upp K-modellen eller bekräfta måttet som manuellt UK.']
+  V14: ['INFO', 'Element i A-modellen används inte', 'Ett bjälklag ovanför röret finns bara i A-modellen. Enligt grundprinciperna används aldrig bjälklag i A.', 'Ladda upp K-modellen eller bekräfta måttet som manuellt UK.'],
+  V15: ['VARNING', 'Motstridiga systemdata', 'SystemID, SystemCode, SystemName och ProductType pekar på olika system (t.ex. KV10 / VVC10 / Pipe/cold). Systemet avgjordes i ordningen SystemID, SystemCode, ProductType.', 'Granska röret och rätta modellen, eller mappa systemet manuellt under System.'],
+  V16: ['STOPP', 'Dubblerade GUID', 'Samma GlobalId förekommer på flera rör. GUID används för revisioner och spårbarhet och gissas aldrig.', 'Be projektören exportera om modellen med unika GUID.'],
+  V17: ['VARNING', 'Plats för isolering', 'c/c mellan grannrör på takjärnet är mindre än summan av radierna med isolering plus marginal.', 'Dela gatan, flytta röret eller kontrollera isoleringstjockleken.'],
+  V18: ['STOPP', 'Stöd redan modellerade', 'Modellen innehåller redan stöd (t.ex. MagiCAD Supports). Smart Hangers lägger aldrig egna stöd ovanpå befintliga.', 'Välj om de modellerade stöden ska läsas in eller ersättas, eller exportera modellen utan stöd.'],
+  V19: ['INFO', 'HD/F-bjälklag', 'Bjälklaget är håldäck (HD/F). Infästningens läge flyttas så att spännlinorna undviks.', 'Kontrollera spännlinornas läge mot elementritningen innan borrning.'],
+  V20: ['VARNING', 'Fri väg – takjärnet skär ett hinder', 'Takjärnet skär en balk, kanal eller kabelstege som går lägre än underkant bjälklag. Proxies räknas som hinder.', 'Flytta hangern längs stråket, dela gatan eller välj annan infästning.'],
+  V21: ['INFO', 'Höjd i BIP avviker från geometrin', 'CenterElevation + våningsnivå stämmer inte med rörets geometri i modellen.', 'Kontrollera våningsnivån i V-modellen (nollan är A-modellens).']
 };
 H.CODES = CODES;
 
@@ -224,24 +251,32 @@ function buildIndex(models) {
   const els = []; models.forEach(m => (m.elems || []).forEach(e => els.push(Object.assign({ src: m.kind, file: m.name }, e))));
   const C = 2000, idx = new Map(); els.forEach((e, i) => { for (let gx = Math.floor(e.bb[0] / C); gx <= Math.floor(e.bb[3] / C); gx++) for (let gy = Math.floor(e.bb[1] / C); gy <= Math.floor(e.bb[4] / C); gy++) { const k = gx + ',' + gy; (idx.get(k) || idx.set(k, []).get(k)).push(i); } });
   const inPoly = (p, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) c = !c; } return c; };
-  return (x, y, z) => { const cand = idx.get(Math.floor(x / C) + ',' + Math.floor(y / C)) || []; let best = null, bestA = null;
+  const hits = (a, b, zlo, zhi, skip) => { const out = new Set(); const L = Math.hypot(b[0] - a[0], b[1] - a[1]); const n = Math.max(2, Math.ceil(L / 25));
+    for (let k = 0; k <= n; k++) { const x = a[0] + (b[0] - a[0]) * k / n, y = a[1] + (b[1] - a[1]) * k / n; for (const i of idx.get(Math.floor(x / C) + ',' + Math.floor(y / C)) || []) { const e = els[i]; if (e.id === skip || e.src === 'A' || e.t === 'SLAB' || e.t === 'ROOF') continue;
+      if (x < e.bb[0] || x > e.bb[3] || y < e.bb[1] || y > e.bb[4]) continue; if (e.bb[2] < zhi - 2 && e.bb[5] > zlo) out.add(e); } }
+    return [...out]; };
+  const find = (x, y, z) => { const cand = idx.get(Math.floor(x / C) + ',' + Math.floor(y / C)) || []; let best = null, bestA = null;
     for (const i of cand) { const e = els[i]; if (x < e.bb[0] || x > e.bb[3] || y < e.bb[1] || y > e.bb[4] || e.bb[2] < z - 2) continue; if (e.foot && !inPoly([x, y], e.foot)) continue; if (e.t === 'COLUMN' || e.t === 'WALL') continue;
       if (e.src === 'A') { if (!bestA || e.bb[2] < bestA.bb[2]) bestA = e; continue; } if (!best || e.bb[2] < best.bb[2]) best = e; }
     return { e: best, a: bestA }; };
+  find.hits = hits; return find;
 }
 
 function compute(models, ukLegacy) {
   const P = S.par; const res = { hangers: [], strak: [], runs: 0, skipped: [], reasons: [], flags: {}, forslag: [], perSys: {}, systems: {}, plans: [] };
   const flag = (k, id, extra) => { const f = res.flags[k] || (res.flags[k] = { k, lvl: CODES[k][0], title: CODES[k][1], text: CODES[k][2], action: CODES[k][3], ids: [], extra: [] }); if (id) f.ids.push(id); if (extra) f.extra.push(extra); };
-  const vsM = models.filter(m => m.pipes && m.pipes.length); if (!vsM.length) { flag('V1'); res.reasons.push(CODES.V1[2]); return res; }
+  const vsM = models.filter(m => m.pipes && m.pipes.length && !/^(VENT|EL|SPR)$/.test(m.kind)); if (!vsM.length) { flag('V1'); res.reasons.push(CODES.V1[2]); return res; }
   if (ukLegacy) for (const [k, v] of Object.entries(ukLegacy)) if (!(k in S.ukMan) && typeof v === 'number') S.ukMan[k] = { uk: v };
   // nivåkontroll mellan modeller (stoppar bara produktionsläget)
   const ref0 = vsM[0]; for (const m of models) { if (m === ref0 || !m.storeys) continue; for (const s of ref0.storeys) { const o = m.storeys.find(x => lvlKey(x.name) === lvlKey(s.name)); if (o && Math.abs(o.elev - s.elev) > 5) flag('V2', null, m.name + ': ' + s.name + ' ' + nf0.format(s.elev) + ' ≠ ' + nf0.format(o.elev) + ' mm'); } }
   if (!P.verifierad) flag('V9', null, 'Version ' + P.version);
+  models.forEach(m => { (m.dupGuid || []).forEach(g => flag('V16', null, m.name + ': ' + g)); if (m.supports) flag('V18', null, m.name + ': ' + m.supports + ' stöd'); });
   const findUK = buildIndex(models);
   // rör: familj, system, omfattning
   const all = []; vsM.forEach(m => m.pipes.forEach(p => { const st = (m.storeys || []).find(s => s.id === p.storey) || (m.storeys || []).filter(s => s.elev <= Math.min(p.p0[2], p.p1[2]) + 50).slice(-1)[0];
     const fam = famOf(p.sys, p.bsab); const si = sysInfo(p.sys); all.push(Object.assign({}, p, { od: p.od || p.dn || 22, plan: lvlKey(st ? st.name : '?'), planNamn: st ? st.name : 'Okänd nivå', elev: st ? st.elev : 0, fam, si, bort: !si.scope }));
+    if (p.conflict) flag('V15', null, p.conflict);
+    if (p.ce != null && st) { const zg = (p.p0[2] + p.p1[2]) / 2; if (Math.abs(st.elev + p.ce - zg) > 30) flag('V21', null, (p.guid || p.id) + ': ' + Math.round(st.elev + p.ce) + ' ≠ ' + Math.round(zg) + ' mm'); }
     const sy = res.systems[p.sys] || (res.systems[p.sys] = { sys: p.sys, fam, n: 0, m: 0, mat: new Set(), isol: p.isol, sugg: suggestSvep(fam, p.isol) }); sy.n++; sy.m += Math.hypot(p.p1[0] - p.p0[0], p.p1[1] - p.p0[1], p.p1[2] - p.p0[2]) / 1000; sy.mat.add(p.mat); }));
   Object.values(res.systems).forEach(s => { if (!s.fam) flag('V11', null, s.sys); if (s.sugg && sysInfo(s.sys).svep !== s.sugg) flag('V13', null, s.sys + ' → ' + SVEPNAMN[s.sugg]); });
   const horiz = all.filter(p => { const L = Math.hypot(p.p1[0] - p.p0[0], p.p1[1] - p.p0[1]); return L > 500 && Math.abs(p.p1[2] - p.p0[2]) / L < 0.05; });
@@ -265,8 +300,8 @@ function compute(models, ukLegacy) {
   // UK per stråk och punkt
   const ukAt = (st, x, y, zTop) => { const man = (S.ukMan[st.key] && S.ukMan[st.key].uk != null ? S.ukMan[st.key] : null) || (S.ukMan[st.plan] && S.ukMan[st.plan].uk != null ? S.ukMan[st.plan] : null);
     const f = findUK(x, y, zTop); const e = f.e; if (e) { const v = e.bb[2]; const src = (e.src === 'VS' ? 'VS' : e.src) + '-modell: Ifc' + e.t.charAt(0) + e.t.slice(1).toLowerCase() + (e.name ? ' "' + e.name + '"' : '') + ' #' + e.id;
-      if (man && Math.abs(man.uk - v) > P.ukTol) return { uk: man.godkand ? man.uk : v, src: man.godkand ? 'installatör (godkänt, avviker från ' + src + ')' : src, dev: man.uk - v };
-      return { uk: v, src }; }
+      if (man && Math.abs(man.uk - v) > P.ukTol) return { uk: man.godkand ? man.uk : v, src: man.godkand ? 'installatör (godkänt, avviker från ' + src + ')' : src, dev: man.uk - v, e };
+      return { uk: v, src, e }; }
     if (man) return { uk: man.uk, src: S.ukMan[st.key] && S.ukMan[st.key].uk != null ? 'manuellt per stråk' : 'manuellt per plan', aOnly: f.a };
     return { uk: null, aOnly: f.a }; };
   // förslag mellan familjer (beräknas alltid ur familjegrupperingen)
@@ -320,7 +355,7 @@ function compute(models, ukLegacy) {
     hs.forEach((h, i) => {
       const id = st.plan + '-' + st.id + '-' + String(i + 1).padStart(3, '0'); const u = st.u, n = st.n;
       const zAt = p => p.za + (p.zb - p.za) * Math.min(1, Math.max(0, (h.t - p.ta) / ((p.tb - p.ta) || 1)));
-      const EX = S.ex || {}; const rr = h.pipes.map(p => { const svep = EX[id + '|' + p.sys] || EX[st.key + '|' + p.sys] || p.si.svep; const sr = svepRow(svep, p.od); return { pid: p.id, guid: p.guid, name: p.name, sys: p.sys, fam: p.fam || '–', od: p.od, mat: p.mat, o: p.o, zc: zAt(p), svep, art: sr.art, bygg: sr.bygg, inlagg: sr.inlagg, bort: p.bort, sp: stodOf(p.mat, p.od) }; });
+      const EX = S.ex || {}; const rr = h.pipes.map(p => { const svep = EX[id + '|' + p.sys] || EX[st.key + '|' + p.sys] || p.si.svep; const sr = svepRow(svep, p.od); return { pid: p.id, guid: p.guid, name: p.name, sys: p.sys, fam: p.fam || '–', od: p.od, mat: p.mat, o: p.o, zc: zAt(p), svep, art: sr.art, bygg: sr.bygg, inlagg: sr.inlagg, ins: p.ins || 0, bort: p.bort, sp: stodOf(p.mat, p.od) }; });
       const edge = r => r.od / 2 + r.inlagg; const lo = Math.min(...rr.map(r => r.o - edge(r))), hi = Math.max(...rr.map(r => r.o + edge(r)));
       const raw = hi - lo + 2 * P.kantMarg; let L = Math.max(P.modul * 2, Math.ceil(raw / P.modul) * P.modul);
       // takjärnets läge inom kapmåttets slack väljs så att rören hamnar så nära runda hål som möjligt (hålbilden är fast);
@@ -337,6 +372,13 @@ function compute(models, ukLegacy) {
         r.pend = U.uk == null ? null : Math.round(U.uk - (r.zc + r.od / 2) - (r.bygg + P.takjarnH)); if (r.pend != null && (r.pend < P.pendMin || r.pend > P.pendMax)) { r.annan = true; fl.push('V4'); }
         r.kg = kgPerM(r.od, r.mat) * Math.min(r.sp, h.extra ? r.sp : stodOf(r.mat, r.od)) / 1000; if (r.kg > P.nitKap) fl.push('V7'); });
       const kgTot = rr.reduce((s, r) => s + r.kg, 0); if (kgTot > P.takjarnKap) fl.push('V7');
+      let hinder = null;
+      // plats för isolering mellan grannrör
+      for (let k = 1; k < rr.length; k++) { const a1 = rr[k - 1], b1 = rr[k]; if (Math.abs(b1.o - a1.o) < a1.od / 2 + a1.ins + b1.od / 2 + b1.ins + P.isoMarg) fl.push('V17'); }
+      // bjälklagstyp och fri väg för takjärnet
+      if (U.e && /HD\s*\/?\s*F|håldäck|hdf/i.test(U.e.name || '')) fl.push('V19');
+      if (U.uk != null) { const A1 = [u[0] * h.t + n[0] * start, u[1] * h.t + n[1] * start], B1 = [u[0] * h.t + n[0] * (start + L), u[1] * h.t + n[1] * (start + L)];
+        const hit = findUK.hits(A1, B1, U.uk - P.takjarnH, U.uk, U.e && U.e.id); if (hit.length) { fl.push('V20'); hinder = hit.slice(0, 3).map(e => 'Ifc' + e.t.charAt(0) + e.t.slice(1).toLowerCase() + (e.name ? ' "' + e.name + '"' : '') + ' #' + e.id); } }
       const nInf = infCount(L); const used = new Set(rr.map(r => r.hole)); const last = Math.floor((L - 2 * P.hal0) / P.delning) + 1; const infHal = [];
       for (let k = 0; k < nInf; k++) { let c = nInf === 1 ? Math.round((last + 1) / 2) : Math.round(1 + k * (last - 1) / (nInf - 1)); for (let d = 0; d < last && (used.has(c) || infHal.includes(c)); d++) c = c + (d % 2 ? -d : d); infHal.push(Math.min(last, Math.max(1, c))); }
       // bortvalda system: takjärnet blir kvar, pendlar/klammer tas bort
@@ -356,6 +398,17 @@ function compute(models, ukLegacy) {
     for (const r of kvar) { const ps = res.perSys[r.sys] || (res.perSys[r.sys] = { sys: r.sys, ids: new Set(), egna: new Set(), delade: new Set(), med: {}, kr: 0, min: 0, pendM: 0, klammer: {}, takjarnM: 0, inf: 0, nit: 0 });
       const own = (r.pend || 0) / 1000 * P.pris.pendel + P.pris.nit + (P.pris[r.svep] || 0); ps.kr += own + shared / kvar.length; ps.min += sharedMin / kvar.length; ps.pendM += (r.pend || 0) / 1000; ps.nit++; ps.klammer[r.art] = (ps.klammer[r.art] || 0) + 1; ps.takjarnM += h.L / 1000 / kvar.length; ps.inf += h.nInf / kvar.length;
       ps.ids.add(h.id); (h.sys.length > 1 ? ps.delade : ps.egna).add(h.id); h.sys.filter(s => s !== r.sys).forEach(s => (ps.med[s] = ps.med[s] || new Set()).add(h.id)); } }
+  // leveranskontroll (krävs i produktionsläge före frisläppning till Knappens)
+  const kinds = new Set(models.map(m => m.kind)); const kSlabs = models.filter(m => m.kind === 'K' || m.kind === 'KP').flatMap(m => (m.elems || []).filter(e => e.t === 'SLAB'));
+  const typed = kSlabs.filter(e => /HD|håldäck|platsgjut|KL|massivträ|stål|plattbärlag|betong|concrete|hollow/i.test(e.name || '')).length;
+  const proxyUK = res.hangers.filter(h => h.slab && h.slab.t === 'BUILDINGELEMENTPROXY').length; const noSys = all.filter(p => !p.sys).length;
+  res.lev = [
+    ['Systemkod på alla rör', !noSys, noSys ? noSys + ' rör saknar systemkod' : 'OK'],
+    ['K-bjälklag med typ', kSlabs.length > 0 && typed >= kSlabs.length * 0.5, kSlabs.length ? typed + ' av ' + kSlabs.length + ' bjälklag har typ (HD/F, platsgjutet, KL-trä, stål)' : 'Ingen K-modell med bjälklag'],
+    ['Samma våningsnivåer i A, V och K', kinds.has('A') && (kinds.has('K') || kinds.has('KP')) && !res.flags.V2, !kinds.has('A') ? 'A-modell saknas' : res.flags.V2 ? res.flags.V2.extra.length + ' avvikelser' : 'OK'],
+    ['Inga proxies där referenser behövs', !proxyUK, proxyUK ? proxyUK + ' hangers har UK från en proxy' : 'OK'],
+    ['Ventilation, El och Sprinkler för kollisionskontroll', kinds.has('VENT') && kinds.has('EL') && kinds.has('SPR'), ['VENT', 'EL', 'SPR'].filter(k => !kinds.has(k)).map(k => ({ VENT: 'ventilation', EL: 'el', SPR: 'sprinkler' })[k]).join(', ').replace(/^(.+)$/, 'Saknas: $1') || 'OK'],
+    ['Unika GUID och inga modellerade stöd', !res.flags.V16 && !res.flags.V18, res.flags.V16 ? 'Dubblerade GUID' : res.flags.V18 ? 'Stöd redan modellerade' : 'OK']].map(([k, ok, txt]) => ({ k, ok, txt }));
   res.reasons = Object.values(res.flags).filter(f => f.lvl === 'STOPP').map(f => f.title + ': ' + f.ids.length + ' hangers. ' + f.action);
   return res;
 }
@@ -384,6 +437,7 @@ function checklist(res) {
     ['Regler och parametrar verifierade', 'Tekniskt ansvarig Dahl', st(!!S.par.verifierad, S.par.verifierad || 'Version ' + S.par.version + ' ej verifierad')],
     ['Förslag mellan familjer beslutade', 'Projektör / Dahl', st(!forslagOpen, forslagOpen ? forslagOpen + ' förslag väntar på beslut' : 'Alla beslutade')],
     ['Revisionskontroll ritning – modell', 'Knappens', st(!!(S.appr.rev && S.appr.rev.ok), S.appr.rev ? (S.appr.rev.ok ? 'OK ' + S.appr.rev.who + ' ' + S.appr.rev.at : 'AVVIKER – frisläppning stoppad') : 'Kalibrera planbladet i montageläget och kontrollera kontrollagret')],
+    ['Godkänd leveranskontroll (produktionsläge)', 'Knappens', st(S.lage === 'produktion' && res.lev.every(x => x.ok), S.lage !== 'produktion' ? 'Kalkylläge – byt till produktionsläge under Översikt' : res.lev.filter(x => !x.ok).map(x => x.k).join(', ') || 'Alla kontroller OK')],
     ['Godkänn konstruktion', 'Projektör Dahl', st(!!S.appr.konstr, S.appr.konstr ? S.appr.konstr.who + ' ' + S.appr.konstr.at : 'Ej godkänd')],
     ['Godkänn produktion (frisläpp till Knappens)', 'Projektledare', st(!!S.appr.prod, S.appr.prod ? S.appr.prod.who + ' ' + S.appr.prod.at : 'Ej frisläppt')]];
 }
@@ -408,12 +462,12 @@ H.render = (el) => {
    <label class="small" style="flex:1;min-width:180px">Sök hanger-ID <input id="fQ" placeholder="t.ex. 17-S02-014" value="${esc(S.filt.q)}" style="width:100%"></label>
    <span class="small mute" title="ID-format">ID = Plan-Stråk-Löpnummer, löpnummer i monteringsordning längs stråket</span></div></div>
   <div class="row" style="justify-content:space-between;margin:6px 0 10px">${prodGodkand() ? tag('t-ok', 'FRISLÄPPT TILL PRODUKTION') : '<span class="stamp">EJ PRODUKTIONSGODKÄND</span>'}<span class="small mute">Checklista ${ckOk}/${ck.length} · regelversion ${esc(P.version)}${P.verifierad ? ' verifierad' : ' ej verifierad'}</span></div>
-  <div class="grid g4"><div class="card kpi"><div class="v">${nf0.format(hs.length)}</div><div class="l">hangers i urvalet (${nf0.format(hsAll.length)} totalt, ${hsAll.filter(h => h.delad).length} delade)</div></div>
+  ${S.lage !== 'produktion' ? '<div class="small mute" style="margin:-4px 0 8px">Kalkylläge: siffrorna är ungefärliga (±) tills leveranskontrollen är godkänd.</div>' : ''}<div class="grid g4"><div class="card kpi"><div class="v">${S.lage !== 'produktion' ? '≈ ' : ''}${nf0.format(hs.length)}</div><div class="l">hangers i urvalet (${nf0.format(hsAll.length)} totalt, ${hsAll.filter(h => h.delad).length} delade)</div></div>
    <div class="card kpi"><div class="v">${nf1.format(tjm)} m</div><div class="l">takjärn 30×30×3</div></div>
    <div class="card kpi"><div class="v">${nf0.format(pendN)} st</div><div class="l">pendlar M8 · ${nf1.format(pendM)} m</div></div>
    <div class="card kpi"><div class="v">${kr(fsum)}</div><div class="l">möjlig besparing i ${res.forslag.length} förslag mellan familjer</div></div></div>
   <div class="tabs" id="tabs"></div><div id="tab"></div>`;
-  APP.tabs($('#tabs', el), [['over', 'Översikt (' + nFlag + ' flaggor)'], ['list', 'Hangers'], ['hanger', 'Hanger' + (S.sel ? ' ' + S.sel : '')], ['plan', 'Planvy'], ['sys', 'System'], ['forslag', 'Förslag (' + res.forslag.filter(x => !x.beslut).length + ')'], ['prod', 'Produktion'], ['mont', 'Montageläge'], ['rev', 'Revisioner'], ['uk', 'UK bjälklag'], ['par', 'Parametrar'], ['kalk', 'Kalkylator']], S.view, k => { S.view = k; H.render(el); });
+  APP.tabs($('#tabs', el), [['over', 'Översikt (' + nFlag + ' flaggor)'], ['list', 'Hangers'], ['hanger', 'Hanger' + (S.sel ? ' ' + S.sel : '')], ['plan', 'Planvy'], ['sys', 'System'], ['forslag', 'Förslag (' + res.forslag.filter(x => !x.beslut).length + ')'], ['prod', 'Produktion'], ['mont', 'Montageläge'], ['rev', 'Revisioner'], ['uk', 'UK bjälklag'], ['par', 'Parametrar'], ['kalk', 'Besparing']], S.view, k => { S.view = k; H.render(el); });
   const T = $('#tab', el); const rr = () => H.render(el); const go = id => { S.sel = id; S.view = 'hanger'; rr(); };
   const V = VIEWS[S.view] || VIEWS.over; V(T, res, { hs, rr, go, el });
   T.querySelectorAll('[data-go]').forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.go); });
@@ -432,21 +486,26 @@ const idLink = id => `<a href="#" data-go="${id}" class="mono"><b>${id}</b></a>`
 const VIEWS = {};
 VIEWS.over = (T, res, { rr }) => {
   const ck = checklist(res); const fl = Object.values(res.flags).sort((a, b) => ['STOPP', 'VARNING', 'INFO'].indexOf(a.lvl) - ['STOPP', 'VARNING', 'INFO'].indexOf(b.lvl));
-  const canKonstr = ck.slice(0, 6).every(c => c[2].ok), canProd = !!S.appr.konstr && ck.slice(0, 7).every(c => c[2].ok);
-  T.innerHTML = `<div class="grid g2"><div class="card"><h3>Väg till produktion</h3><p class="small mute">Varje steg visar vad som saknas och vem som verifierar. Frisläppta hangers låses mot nya IFC-versioner.</p>
+  const canKonstr = ck.slice(0, 7).every(c => c[2].ok), canProd = !!S.appr.konstr && ck.slice(0, 8).every(c => c[2].ok);
+  T.innerHTML = `<div class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;gap:12px"><div><h3>${S.lage === 'produktion' ? 'Produktionsläge' : 'Kalkylläge'}</h3><div class="small mute">${S.lage === 'produktion' ? 'Kräver godkänd leveranskontroll före frisläppning till Knappens.' : 'Godtar modeller från designskedet. Antal, artiklar och kostnad visas med markerad osäkerhet.'}</div></div>
+    <div class="row" role="group" aria-label="Läge"><button id="mKalk" class="${S.lage !== 'produktion' ? 'pri' : ''}">Kalkylläge</button><button id="mProd" class="${S.lage === 'produktion' ? 'pri' : ''}">Produktionsläge</button></div></div>
+    <table style="margin-top:10px"><tbody>${res.lev.map(l => `<tr><td>${l.ok ? tag('t-ok', 'OK') : tag(S.lage === 'produktion' ? 't-bad' : 't-warn', S.lage === 'produktion' ? 'Stopp' : 'Osäkerhet')}</td><td><b>${esc(l.k)}</b></td><td class="small mute">${esc(l.txt)}</td></tr>`).join('')}</tbody></table></div>
+  <div class="grid g2"><div class="card"><h3>Väg till produktion</h3><p class="small mute">Varje steg visar vad som saknas och vem som verifierar. Frisläppta hangers låses mot nya IFC-versioner.</p>
    <table><tbody>${ck.map((c, i) => `<tr><td>${c[2].ok ? tag('t-ok', 'Klar') : tag(i < 6 ? 't-warn' : 't-info', 'Saknas')}</td><td><b>${i + 1}. ${esc(c[0])}</b><div class="small mute">${esc(c[2].txt)}</div></td><td class="small">${esc(c[1])}</td></tr>`).join('')}</tbody></table>
    <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><input id="who" placeholder="Ditt namn" value="${esc(APP.load('shUser', ''))}" style="max-width:180px">
     <button id="bKonstr">${S.appr.konstr ? 'Återkalla konstruktionsgodkännande' : 'Godkänn konstruktion'}</button><button class="pri" id="bProd">${S.appr.prod ? 'Återkalla frisläppning' : 'Godkänn produktion'}</button></div><div id="ckMsg"></div></div>
    <div class="card"><h3>Flaggor grupperade efter orsak</h3>${fl.length ? fl.map(f => `<details class="${f.lvl === 'STOPP' ? 'flag' : f.lvl === 'VARNING' ? 'note' : 'ok'}" style="margin:8px 0"><summary>${lvlTag(f.lvl)} <b>${f.k} – ${esc(f.title)}</b> ${f.ids.length ? '· ' + f.ids.length + ' hangers' : ''}${f.extra.length ? ' · ' + esc(f.extra.slice(0, 3).join(', ')) + (f.extra.length > 3 ? ' …' : '') : ''}</summary>
      <div class="small" style="margin-top:6px">${esc(f.text)}</div><div class="small"><b>Åtgärd:</b> ${esc(f.action)}</div>${f.ids.length ? `<div class="small" style="margin-top:6px;line-height:1.9">${f.ids.slice(0, 60).map(idLink).join(' ')}${f.ids.length > 60 ? ' … +' + (f.ids.length - 60) : ''}</div>` : ''}</details>`).join('') : '<div class="ok">Inga flaggor.</div>'}
     ${res.skipped.map(s => `<div class="small mute">${esc(s)}</div>`).join('')}</div></div>`;
+  $('#mKalk', T).onclick = () => { S.lage = 'kalkyl'; APP.save('shLage', S.lage); logg('Kalkylläge'); rr(); };
+  $('#mProd', T).onclick = () => { S.lage = 'produktion'; APP.save('shLage', S.lage); logg('Produktionsläge'); rr(); };
   const who = () => { const n = $('#who', T).value.trim(); if (n) APP.save('shUser', n); return n; }; const now = () => new Date().toISOString().slice(0, 10);
   const miss = (n) => ck.slice(0, n).filter(c => !c[2].ok).map(c => `<li>${esc(c[0])} – ${esc(c[2].txt)} <span class="mute">(${esc(c[1])})</span></li>`).join('');
   $('#bKonstr', T).onclick = () => { if (S.appr.konstr) { delete S.appr.konstr; delete S.appr.prod; logg('Konstruktionsgodkännande återkallat'); saveAll(); rr(); return; } const n = who(); if (!n) { APP.toast('Ange ditt namn'); return; }
-    if (!canKonstr) { $('#ckMsg', T).innerHTML = `<div class="flag small"><b>Kan inte godkännas än. Saknas:</b><ul>${miss(6)}</ul></div>`; return; }
+    if (!canKonstr) { $('#ckMsg', T).innerHTML = `<div class="flag small"><b>Kan inte godkännas än. Saknas:</b><ul>${miss(7)}</ul></div>`; return; }
     S.appr.konstr = { who: n, at: now() }; logg('Konstruktion godkänd av ' + n); saveAll(); rr(); };
   $('#bProd', T).onclick = () => { if (S.appr.prod) { delete S.appr.prod; logg('Frisläppning återkallad'); saveAll(); rr(); return; } const n = who(); if (!n) { APP.toast('Ange ditt namn'); return; }
-    if (!canProd) { $('#ckMsg', T).innerHTML = `<div class="flag small"><b>Produktionen är spärrad. Saknas:</b><ul>${miss(7)}</ul></div>`; return; }
+    if (!canProd) { $('#ckMsg', T).innerHTML = `<div class="flag small"><b>Produktionen är spärrad. Saknas:</b><ul>${miss(8)}</ul></div>`; return; }
     S.appr.prod = { who: n, at: now() }; saveVersion(res, true, n); logg('Frisläppt till produktion av ' + n + ' (' + res.hangers.filter(h => !h.bort).length + ' hangers låsta)'); saveAll(); rr(); };
 };
 
@@ -469,7 +528,7 @@ function hangerSvg(h) {
   s += `<rect x="${X(h.start)}" y="${yUK}" width="${h.L * sc}" height="${P.takjarnH * sc}" fill="${PART.takjarn}"/><text x="${X(h.start)}" y="${yUK - 4}" fill="${PART.takjarn}" font-weight="600">Takjärn ${h.L} mm</text>`;
   const last = Math.floor((h.L - 2 * P.hal0) / P.delning) + 1; for (let n = 1; n <= last; n++) { const x = X(h.start + P.hal0 + (n - 1) * P.delning); s += `<circle cx="${x}" cy="${yUK + P.takjarnH * sc / 2}" r="${Math.max(1.2, 5.5 * sc)}" fill="var(--card)"/>`; if (n === 1 || n % 4 === 0 || rr.some(r => r.hole === n)) s += `<text x="${x}" y="${yTj + 13}" text-anchor="middle" fill="var(--mute)" font-size="9">${n}</text>`; }
   h.infHal.forEach(n => { const x = X(h.start + P.hal0 + (n - 1) * P.delning); s += `<rect x="${x - 3}" y="${yUK - 14}" width="6" height="${14 + P.takjarnH * sc}" fill="${PART.inf}"/>`; });
-  rr.forEach((r, i) => { const x = X(r.o); const pl = (r.pend != null ? Math.max(20, r.pend) : 150) * sc; const yb = yTj + pl; const rad = Math.max(5, r.od / 2 * sc); const op = r.bort ? .25 : 1;
+  rr.forEach((r, i) => { const x = X(r.o); const pl = (r.pend != null ? Math.max(20, r.pend) : 150) * sc; const yb = yTj + pl; const rad = Math.max(5, r.od / 2 * sc); const op = r.bort ? .25 : visSys(r.sys) ? 1 : .3;
     s += `<g opacity="${op}"><rect x="${x - 4}" y="${yTj}" width="8" height="5" fill="${PART.nit}"/><line x1="${x}" y1="${yTj + 5}" x2="${x}" y2="${yb}" stroke="${PART.pendel}" stroke-width="2.5"/>
      <circle cx="${x}" cy="${yb + rad + 3}" r="${rad + 3}" fill="none" stroke="${PART.klammer}" stroke-width="3"/><circle cx="${x}" cy="${yb + rad + 3}" r="${rad}" fill="${famC(r.fam)}"/>
      <text x="${x + 6}" y="${yTj + pl / 2}" fill="${PART.pendel}">${r.pend ?? '–'} mm</text><text x="${x}" y="${yb + 2 * rad + 20}" text-anchor="middle" fill="currentColor">${esc(r.sys)} Ø${r.od}</text><text x="${x}" y="${yb + 2 * rad + 32}" text-anchor="middle" fill="var(--mute)" font-size="10">hål ${r.hole}${r.holeDev ? ' (' + (r.holeDev > 0 ? '+' : '') + r.holeDev + ')' : ''}</text></g>`;
@@ -486,9 +545,10 @@ VIEWS.hanger = (T, res, { rr, go }) => {
    <div class="card"><table><tbody><tr><td>Plan / stråk / gata</td><td>${esc(h.planNamn)} · ${h.strak} · gata ${h.gata}${h.extra ? ' (extra enkel hanger för klenare rör)' : ''}</td></tr>
     <tr><td>Takjärn</td><td>Novipro U 30×30×3, kaplängd <b>${h.L} mm</b> (${h.L / P_().modul} moduler), ${h.nInf} takinfästning${h.nInf > 1 ? 'ar' : ''} i hål ${h.infHal.join(', ')}</td></tr>
     <tr><td>Underkant bjälklag</td><td>${h.uk != null ? nf0.format(h.uk) + ' mm' : '<b>saknas</b>'} – ${esc(h.ukSrc)}${h.ukDev != null ? ' · avvikelse ' + h.ukDev + ' mm' : ''}</td></tr>
+    <tr><td>Bjälklag</td><td>${h.slab ? esc(h.slab.name || h.slab.t) : '–'}${h.flags.includes('V19') ? ' · HD/F: undvik spännlinor' : ''}</td></tr>${h.hinder ? `<tr><td>Hinder (fri väg)</td><td>${h.hinder.map(esc).join(', ')}</td></tr>` : ''}
     <tr><td>Last</td><td>${nf1.format(h.kg)} kg på takjärnet</td></tr><tr><td>Pall</td><td>${h.pall || '–'} position ${h.pallPos || '–'}</td></tr>
     <tr><td>Koordinat</td><td class="mono">X ${nf0.format(h.x)} · Y ${nf0.format(h.y)}</td></tr></tbody></table>
-    <h4>Pendlar och klammer</h4><table><thead><tr><th>Rör</th><th class="n">Pendel</th><th>Hål</th><th>Svep</th><th></th></tr></thead><tbody>${h.rr.map(r => `<tr${r.bort ? ' class="sub"' : ''}><td>${esc(r.sys)} ${esc(r.mat)} Ø${r.od}<div class="small mute mono">${esc(r.guid || '')}</div></td><td class="n">${r.pend ?? '–'} mm${r.annan ? ' ' + tag('t-warn', 'annan lösning') : ''}</td><td>${r.hole}</td>
+    <h4>Pendlar och klammer</h4><table><thead><tr><th>Rör</th><th class="n">Pendel</th><th>Hål</th><th>Svep</th><th></th></tr></thead><tbody>${h.rr.map(r => `<tr${r.bort ? ' class="sub"' : ''}><td>${esc(r.sys)} ${esc(r.mat)} Ø${r.od}${r.ins ? ' · isolering ' + r.ins + ' mm' : ''}${visSys(r.sys) ? '' : ' <span class="tag t-info">släckt</span>'}<div class="small mute mono">${esc(r.guid || '')}</div></td><td class="n">${r.pend ?? '–'} mm${r.annan ? ' ' + tag('t-warn', 'annan lösning') : ''}</td><td>${r.hole}</td>
      <td><select data-sv="${esc(r.sys)}">${Object.entries(SVEPNAMN).map(([k, l]) => `<option value="${k}" ${r.svep === k ? 'selected' : ''}>${l}</option>`).join('')}</select><div class="small mute">${esc(r.art)} · bygghöjd ${r.bygg} mm</div></td><td class="small">${r.bort ? 'bortvald' : ''}</td></tr>`).join('')}</tbody></table>
     <div class="row small" style="margin-top:6px">Svepändring gäller <select id="svScope"><option value="h">bara denna hanger</option><option value="s">hela stråket ${h.strakKey}</option></select></div>
     ${h.flags.map(k => `<div class="${CODES[k][0] === 'STOPP' ? 'flag' : CODES[k][0] === 'VARNING' ? 'note' : 'ok'} small"><b>${k} ${esc(CODES[k][1])}</b> – ${esc(CODES[k][3])}</div>`).join('')}</div></div>`;
@@ -757,8 +817,14 @@ VIEWS.par = (T, res, { rr }) => {
   $('#pReset', T).onclick = e => { if (!e.target.dataset.arm) { e.target.dataset.arm = 1; e.target.textContent = 'Bekräfta återställning'; return; } S.par = clone(PARAM0); logg('Parametrar återställda'); saveAll(); dirty(); rr(); };
 };
 
-// ---------------- besparingskalkylator ----------------
+// ---------------- Dahl Prefab – besparingskalkyl (Sebastians kalkyl, prefab/besparing.html) ----------------
+APP.mods.besparing = { title: 'Besparingskalkyl', render(el) { const n = H.last ? H.last.hangers.filter(h => !h.bort).length : 0;
+  el.innerHTML = `<iframe title="Dahl Prefab – besparingskalkyl" src="prefab/besparing.html${n ? '#n=' + n : ''}" style="width:100%;height:calc(100vh - 80px);border:0;border-radius:12px;background:#fff"></iframe>`; } };
 VIEWS.kalk = (T, res, { rr }) => {
+  const nH = res.hangers.filter(h => !h.bort).length;
+    const top = `<div class="card" style="padding:0;overflow:hidden;margin-bottom:14px"><div class="row" style="justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)"><div><b>Dahl Prefab – besparing för kunden</b> <span class="small mute">Sebastians kalkyl, förifylld med projektets ${nH} upphängningar</span></div><a class="btn" href="#besparing">Öppna i helsida</a></div>
+    <iframe title="Dahl Prefab – besparingskalkyl" src="prefab/besparing.html#n=${nH}" style="width:100%;height:1500px;border:0;display:block;background:#fff"></iframe></div>
+    <h3 style="margin:18px 0 8px">Produktionstid hos Knappens</h3>`;
   const n0 = res.hangers.filter(h => !h.bort).length; const K = Object.assign({ n: n0 || 142, t30: 20, t250: 7.5, mal: 3.5, perPall: 60, pallbyte: 17, order: 15, nOrder: 1, timProd: 520, tradMin: 45, montMin: 12, timMont: S.par.timkostnad, matTrad: 160 }, APP.load('shKalk', {}));
   const b = Math.log(K.t250 / K.t30) / Math.log(250 / 30); const tAt = n => Math.max(K.mal, K.t30 * Math.pow(Math.max(1, n) / 30, b));
   const n = K.n; const tp = tAt(n); const prodMin = n * tp + Math.ceil(n / K.perPall) * K.pallbyte + K.nOrder * K.order;
@@ -767,7 +833,7 @@ VIEWS.kalk = (T, res, { rr }) => {
   const fs = res.forslag.filter(f => f.beslut === 'godkänd');
   const W = 560, Hh = 220, xs = v => 40 + (v - 30) / (500 - 30) * (W - 60), ys = v => Hh - 30 - v / 22 * (Hh - 50); let path = ''; for (let v = 30; v <= 500; v += 10) path += (v === 30 ? 'M' : 'L') + xs(v).toFixed(1) + ' ' + ys(tAt(v)).toFixed(1);
   const inp = (k, l, st = 'any') => `<tr><td>${l}</td><td><input type="number" step="${st}" data-k="${k}" value="${K[k]}" style="width:100px"></td></tr>`;
-  T.innerHTML = `<div class="grid g2"><div class="card"><h3>Antaganden</h3><p class="small mute">Startvärden enligt kravspecen (fiktiva, kalibreras med tidsstudie hos Knappens).</p><table><tbody>
+  T.innerHTML = top + `<div class="grid g2"><div class="card"><h3>Antaganden</h3><p class="small mute">Startvärden enligt kravspecen (fiktiva, kalibreras med tidsstudie hos Knappens).</p><table><tbody>
    ${inp('n', 'Antal hangers i ordern', 1)}${inp('t30', 'Produktionstid vid 30 st (min/hanger)')}${inp('t250', 'Produktionstid vid 250 st (min/hanger)')}${inp('mal', 'Mål (min/hanger)')}${inp('perPall', 'Hangers per pall', 1)}${inp('pallbyte', 'Pallbyte (min)')}${inp('order', 'Orderhantering (min/order)')}${inp('nOrder', 'Antal order', 1)}${inp('timProd', 'Timkostnad produktion (kr)')}
    ${inp('montMin', 'Montage prefab på bygget (min/hanger)')}${inp('tradMin', 'Traditionellt på bygget (min/hanger)')}${inp('timMont', 'Timkostnad montör (kr)')}${inp('matTrad', 'Material traditionellt (kr/hanger)')}</tbody></table></div>
    <div class="card"><h3>Resultat – ${nf0.format(n)} hangers</h3><table><tbody><tr><td>Produktionstid per hanger</td><td class="n"><b>${nf1.format(tp)} min</b></td></tr><tr><td>Produktion totalt (inkl. ${Math.ceil(n / K.perPall)} pallbyten, order)</td><td class="n">${nf1.format(prodMin / 60)} h</td></tr>

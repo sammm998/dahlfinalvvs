@@ -75,7 +75,7 @@ canvas.pdf{max-width:100%;border:1px solid var(--line);cursor:crosshair;backgrou
 @media(max-width:900px){.app{grid-template-columns:1fr}nav.side{position:static;height:auto;display:flex;overflow-x:auto;gap:4px;padding:8px;align-items:center}nav.side .grp,.brand small,.brand .sub{display:none}.brand{padding:6px 12px;border:0;margin:0;font-size:24px;flex:none}nav.side a{flex:none}.g3,.g4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.g2,.g3,.g4{grid-template-columns:1fr}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
-#projHost{grid-column:2;display:flex;flex-direction:column;height:100vh;min-width:0}#projHost[hidden]{display:none}
+#projHost{position:relative;grid-column:2;display:flex;flex-direction:column;height:100vh;min-width:0}#projHost[hidden]{display:none}
 #projHost .pj-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:2px solid var(--dahl);background:var(--navy);color:#fff}#projHost .pj-bar .mute{color:#8fb3c9}#projHost .pj-bar button{background:#0e3550;color:#fff;border-color:#1d4d6e}#projHost .pj-bar button.pri{background:var(--dahl);color:var(--navy);border-color:var(--dahl)}
 #projHost iframe{flex:1;width:100%;border:0;background:var(--bg,#fff);min-height:0}
 @media(max-width:900px){#projHost{grid-column:1;height:calc(100vh - 60px)}}
@@ -106,7 +106,8 @@ canvas.pdf{max-width:100%;border:1px solid var(--line);cursor:crosshair;backgrou
   <a href="#proj-export" data-r="proj-export">Export</a>
   <a href="#proj-inst" data-r="proj-inst">Inställningar</a>
   <div class="grp">Prefab</div>
-  <a href="#hangers" data-r="hangers">Prefab-hängare</a>
+  <a href="#hangers" data-r="hangers">Smart Hangers <span class="badge">v0.2</span></a>
+  <a href="#besparing" data-r="besparing">Besparingskalkyl</a>
   <div class="grp">Avtal</div>
   <a href="#kam" data-r="kam">KAM – prisförhandling</a>
   <div class="grp">Projekt</div>
@@ -132,6 +133,7 @@ canvas.pdf{max-width:100%;border:1px solid var(--line);cursor:crosshair;backgrou
 <script src="mod_hangers.js"></script>
 <script src="mod_kam.js"></script>
 <script src="mod_krav.js"></script>
+<script src="lib/buildanim.js"></script>
 <script src="mod_projektering.js"></script>
 <script>APP.start();</script>
 </body>
