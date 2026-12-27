@@ -120,6 +120,22 @@ async def _lifespan(_app: FastAPI):
             except Exception as e:                             # noqa: BLE001
                 print(f"[disk] kunde inte städa: {type(e).__name__}: {e}", flush=True)
         threading.Thread(target=_reclaim, name="disk-reclaim", daemon=True).start()
+
+        def _repack():
+            # CAD-blad och deras historik sparade okomprimerat innan PackedJSON: packas om i små steg
+            try:
+                from .db import repack_large_json, shrink_if_mostly_empty
+                got = repack_large_json()
+                if got["packed"]:
+                    print(f"[data] CAD-blad komprimerade: {got['packed']} rader, "
+                          f"{got['saved_bytes'] // (1024 * 1024)} MB frigjort i databasen", flush=True)
+                shrunk = shrink_if_mostly_empty()
+                if shrunk:
+                    print(f"[data] databasfilen krympt från {shrunk['before'] // (1024 * 1024)} MB till "
+                          f"{shrunk['after'] // (1024 * 1024)} MB", flush=True)
+            except Exception as e:                             # noqa: BLE001
+                print(f"[data] kunde inte packa om CAD-blad: {type(e).__name__}: {e}", flush=True)
+        threading.Thread(target=_repack, name="db-repack", daemon=True).start()
         # KAM: avbrutna inläsningar markeras, och exempelförhandlingen (KAM-chefens underlag) läggs in en gång
         try:
             from .kam_seed import start as _kam_seed
@@ -622,7 +638,7 @@ async def upload_drawing(project_id: str, file: UploadFile = File(...), discipli
                          user: User = Depends(current_user), db: Session = Depends(get_db)):
     p = _project(db, user, project_id)
     _, own_discipline = _checked_modes(None, discipline) if discipline else (None, None)
-    from vvs_engine.raster import IMAGE_MAGIC, ImageTooLarge, image_to_pdf, is_image
+    from vvs_engine.raster import IMAGE_MAGIC
     filename = os.path.basename(file.filename or "")
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if ext != "pdf" and ext not in IMAGE_MAGIC and ext not in CAD_EXTS:
@@ -640,6 +656,19 @@ async def upload_drawing(project_id: str, file: UploadFile = File(...), discipli
             raise HTTPException(413, f"Filen är större än {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
         chunks.append(chunk)
     data = b"".join(chunks)
+    return await _ingest_drawing(db, p, filename, ext, data, own_discipline, cad_scale)
+
+
+async def _ingest_drawing(db: Session, p, filename: str, ext: str, data: bytes, own_discipline: str | None,
+                          cad_scale: int | None) -> dict:
+    """En uppladdad fil blir en ritning i projektet: CAD och bilder görs till PDF, PDF:en prövas, dubbletter känns igen.
+
+    Samma väg för en enskild fil och för varje fil i en ZIP, så att en ritning blir likadan hur den än kom in."""
+    from vvs_engine.raster import IMAGE_MAGIC, ImageTooLarge, image_to_pdf, is_image
+    from .disk_space import free_bytes
+    # en full volym gör att varje läsning efteråt faller; hellre ett tydligt nej här än ett obegripligt fel sedan
+    if free_bytes(storage.path("")) < len(data) + 300 * 1024 * 1024:
+        raise HTTPException(507, "Lagringsytan är nästan full. Ta bort gamla projekt eller utöka volymen och försök igen.")
     cad_info, cad_source = None, None
     if ext in CAD_EXTS:
         # En CAD-fil blir en PDF-sida byggd ur filens egna lager, texter och enhet (vvs_engine/cad), med exakt
@@ -709,6 +738,81 @@ async def upload_drawing(project_id: str, file: UploadFile = File(...), discipli
     d.storage_key = key
     db.commit()
     return _drawing_out(d)
+
+
+ZIP_MAX_BYTES = 4 * 1024 ** 3          # en hel handling packad: tak för själva ZIP-filen
+ZIP_MAX_FILES = 1000
+ZIP_DRAWING_EXTS = {"pdf", "dxf", "dwg", "png", "jpg", "jpeg", "tif", "tiff"}
+
+
+@app.post("/api/projects/{project_id}/drawings/zip")
+async def upload_drawing_zip(project_id: str, file: UploadFile = File(...), discipline: str | None = Query(default=None),
+                             cad_scale: int | None = Query(default=None, ge=1, le=5000),
+                             user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """En hel handling på en gång: varje PDF, bild och CAD-fil i ZIP-filen (även i undermappar) blir en ritning.
+
+    ZIP-filen skrivs till disk bit för bit i stället för att läsas in i minnet, och varje fil i den prövas mot samma
+    tak som en enskild uppladdning - en fil som packas upp till mer än den får vara stoppas innan den packas upp."""
+    import tempfile
+    import zipfile
+    p = _project(db, user, project_id)
+    _, own_discipline = _checked_modes(None, discipline) if discipline else (None, None)
+    tmp = tempfile.TemporaryFile()
+    try:
+        size = 0
+        while True:
+            chunk = await file.read(4 * 1024 * 1024)
+            if not chunk:
+                break
+            size += len(chunk)
+            if size > ZIP_MAX_BYTES:
+                raise HTTPException(413, f"ZIP-filen är större än {ZIP_MAX_BYTES // 1024 ** 3} GB. Dela upp handlingen.")
+            tmp.write(chunk)
+        tmp.seek(0)
+        try:
+            zf = zipfile.ZipFile(tmp)
+        except zipfile.BadZipFile:
+            raise HTTPException(400, "Filen är ingen giltig ZIP-fil")
+        entries = [i for i in zf.infolist() if not i.is_dir()]
+        def _name(i):
+            return os.path.basename(i.filename.replace("\\", "/"))
+        def _ext(i):
+            n = _name(i)
+            return n.rsplit(".", 1)[-1].lower() if "." in n else ""
+        wanted = [i for i in entries if _ext(i) in ZIP_DRAWING_EXTS and not _name(i).startswith((".", "~$"))
+                  and "__MACOSX/" not in i.filename]
+        ifc = [i for i in entries if _ext(i) in ("ifc", "ifczip")]
+        if not wanted:
+            return {"drawings": [], "uploaded": 0, "duplicates": 0, "failed": [], "ifc_only": bool(ifc),
+                    "skipped": len(entries)}
+        if len(wanted) > ZIP_MAX_FILES:
+            raise HTTPException(413, f"ZIP-filen har {len(wanted)} ritningar; högst {ZIP_MAX_FILES} åt gången.")
+        out, failed, dup = [], [], 0
+        import asyncio
+        for i in sorted(wanted, key=lambda x: x.filename.lower()):
+            await asyncio.sleep(0)               # andra anrop får komma emellan medan en stor handling läggs in
+            name, ext = _name(i), _ext(i)
+            if i.file_size > MAX_UPLOAD_BYTES:
+                failed.append({"file": i.filename, "error": f"större än {MAX_UPLOAD_BYTES // (1024 * 1024)} MB"})
+                continue
+            try:
+                with zf.open(i) as fh:
+                    data = fh.read(MAX_UPLOAD_BYTES + 1)
+                if len(data) > MAX_UPLOAD_BYTES:
+                    raise HTTPException(413, f"större än {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
+                r = await _ingest_drawing(db, p, name, ext, data, own_discipline, cad_scale)
+                dup += 1 if r.get("duplicate") else 0
+                out.append(r)
+            except HTTPException as e:
+                db.rollback()
+                failed.append({"file": i.filename, "error": e.detail if isinstance(e.detail, str) else str(e.detail)})
+            except Exception as e:                               # noqa: BLE001
+                db.rollback()
+                failed.append({"file": i.filename, "error": f"kunde inte läsas ({type(e).__name__})"})
+        return {"drawings": out, "uploaded": len(out) - dup, "duplicates": dup, "failed": failed, "ifc_only": False,
+                "skipped": len(entries) - len(wanted)}
+    finally:
+        tmp.close()
 
 
 @app.get("/api/drawings/{drawing_id}")
