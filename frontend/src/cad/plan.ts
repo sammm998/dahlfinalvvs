@@ -9,6 +9,7 @@ import {
   alongWall, dist, entity, visibleIn, wallLength,
 } from "./building";
 import { wallFootprint, profilePolygon, joinedWall } from "./solids";
+import { catmullRom, ellipsePts } from "./curves";
 
 import { locale } from "../i18n";
 export type Seg = [Pt, Pt];
@@ -57,17 +58,24 @@ export function segmentsOf(doc: CadDocument, e: Entity): Seg[] {
     case "site": return polySegs(e.p, !!e.closed);
     case "terrain": return [];
     case "line": return [[e.p[0], e.p[1]]];
-    case "polyline": case "spline": return polySegs(e.p, !!e.closed);
+    case "polyline": return polySegs(e.p, !!e.closed);
+    case "spline": return polySegs(catmullRom(e.p, !!e.closed), false);
     case "rect": { const [[x0, y0], [x1, y1]] = e.p; return polySegs([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], true); }
     case "circle": return polySegs(arcPts(e.p[0], e.r, 0, 360), false);
     case "arc": return polySegs(arcPts(e.p[0], e.r, e.a0, e.a1), false);
-    case "ellipse": { const n = 36, pts: Pt[] = []; for (let i = 0; i <= n; i++) { const a = (2 * Math.PI * i) / n; pts.push([e.p[0][0] + e.rx * Math.cos(a), e.p[0][1] + e.ry * Math.sin(a)]); } return polySegs(pts, false); }
+    case "ellipse": return polySegs(ellipsePts(e.p[0], e.rx, e.ry, e.rot ?? 0), false);
     case "dim": case "leader": return polySegs(e.p, false);
     case "hatch": return polySegs(e.p, true);
     case "text": case "mtext": return [];
     case "underlay": return polySegs(underlayCorners(e), true);
     case "mesh": return polySegs(meshFootprint(e), true);
-    case "block": { const def = doc.blocks.find((b) => b.id === e.def); if (!def) return []; return def.entities.flatMap((x) => segmentsOf(doc, x as Entity).map(([a, b]) => [[a[0] + e.p[0][0] - def.origin[0], a[1] + e.p[0][1] - def.origin[1]], [b[0] + e.p[0][0] - def.origin[0], b[1] + e.p[0][1] - def.origin[1]]] as Seg)); }
+    case "block": {
+      // blockets objekt kring sin baspunkt, skalade och vridna, på insättningspunkten
+      const def = doc.blocks.find((b) => b.id === e.def); if (!def) return [];
+      const k = e.scale ?? 1, r = ((e.rot ?? 0) * Math.PI) / 180, cr = Math.cos(r), sr = Math.sin(r);
+      const T = (q: Pt): Pt => { const x = (q[0] - def.origin[0]) * k, y = (q[1] - def.origin[1]) * k; return [e.p[0][0] + x * cr - y * sr, e.p[0][1] + x * sr + y * cr]; };
+      return def.entities.flatMap((x) => segmentsOf(doc, x as Entity).map(([a, b]) => [T(a), T(b)] as Seg));
+    }
     default: return [];
   }
 }

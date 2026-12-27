@@ -73,7 +73,7 @@ def _history(items: list[dict] | None) -> list[dict]:
 
 
 def run_turn(model, ask, question: str, selection: dict | None = None,
-             history: list[dict] | None = None, tools=None) -> dict:
+             history: list[dict] | None = None, tools=None, on_event=None, max_rounds: int = MAX_ROUNDS) -> dict:
     """One question, answered through the tools. Returns the words, the calls made and what to light up.
 
     `tools` is the registry the model may call - the drawing's by default, the project's for the project agent.
@@ -102,7 +102,15 @@ def run_turn(model, ask, question: str, selection: dict | None = None,
 
     used: list[dict] = []
     prev: str | None = None
-    for _ in range(MAX_ROUNDS):
+    def tell(ev: dict) -> None:
+        if on_event is not None:
+            try:
+                on_event(ev)
+            except Exception:                                    # noqa: BLE001
+                pass
+
+    for rnd in range(max_rounds):
+        tell({"typ": "tanker", "steg": rnd + 1})
         out = ask(items, T.schemas(), prev)
         prev = out.get("id")
         calls = out.get("calls") or []
@@ -115,13 +123,15 @@ def run_turn(model, ask, question: str, selection: dict | None = None,
                 args = json.loads(c.get("arguments") or "{}")
             except Exception:
                 args = {}
+            tell({"typ": "startar", "namn": c.get("name"), "argument": args})
             result = T.run(c.get("name") or "", model, args)
             used.append({"namn": c.get("name"), "argument": args, "resultat": result})
+            tell({"typ": "verktyg", "namn": c.get("name"), "argument": args, "resultat": result})
             items.append({"type": "function_call_output", "call_id": c.get("call_id"),
                           "output": _clip(result)})
     called = ", ".join(dict.fromkeys(u["namn"] for u in used))
     return {"svar": f"Jag hämtade svaret ({called}) men kom inte fram till en formulering inom "
-                    f"{MAX_ROUNDS} steg. Siffrorna finns under verktygsanropen nedan.",
+                    f"{max_rounds} steg. Siffrorna finns under verktygsanropen nedan.",
             "verktyg": used, "markera": _highlights(used)}
 
 

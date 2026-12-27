@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { t as tr } from "../i18n";
 import { EXAMPLE_TOUR, LANES, TOOLS, type FlowStep } from "./guideFlow";
+import { DemoPlayer, SystemMap } from "./GuideDemo";
 
 /* Guiden: hela flödet från förfrågan till hitrate, som på flödesbilden, med var varje steg görs här och ett
  * exempel att öppna. Överst en karta över alla steg i sina fyra delar; ett klick på ett steg rullar till
@@ -23,9 +24,19 @@ export default function GuideFlowPage() {
     return () => window.clearTimeout(t0);
   }, [hl]);
   const go = (id: string) => { history.replaceState(null, "", `#${id}`); setHl(id); };
+  // kartan styr demon: ett klick på en ruta spelar upp den delen
+  const [kap, setKap] = useState<string | null>(null);
+  const [aktiv, setAktiv] = useState<string | null>(null);
+  const demoRef = useRef<HTMLElement>(null);
+  const pick = (id: string) => { setKap(null); window.setTimeout(() => setKap(id), 0); demoRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  const onChapter = useCallback((id: string) => setAktiv(id), []);
   const all = LANES.flatMap(l => l.steps);
   const n = (s: FlowStep["status"]) => all.filter(x => x.status === s).length;
 
+  // inspelningsläge för guidens video: bara uppspelningen, i hela fönstret
+  if (new URLSearchParams(window.location.search).get("rec") === "1") {
+    return <div className="gd-rec"><DemoPlayer start={null} onChapter={onChapter} /></div>;
+  }
   return (
     <main className="gf">
       <header className="gf-hero">
@@ -44,6 +55,22 @@ export default function GuideFlowPage() {
           <span><i className="gf-dot sim" />{tr("Simulerad koppling (M3, leverantör)")}</span>
         </div>
       </header>
+
+      <section className="gf-demo" ref={demoRef} id="demo">
+        <div className="gf-sechead">
+          <h2>{tr("Se hur allt funkar")}</h2>
+          <p className="muted">{tr("En uppspelning av hela flödet i den riktiga plattformen, med exempelprojektet. Den går vidare av sig själv; pausa när du vill och prova själv i rutan.")}</p>
+        </div>
+        <DemoPlayer start={kap} onChapter={onChapter} />
+      </section>
+
+      <section className="gf-sys">
+        <div className="gf-sechead">
+          <h2>{tr("Så hänger allt ihop")}</h2>
+          <p className="muted">{tr("Underlagen till vänster, vad de blir på vägen och vart det tar vägen. Håll över en ruta för att se vad den hänger ihop med, och klicka för att se den delen i demon.")}</p>
+        </div>
+        <SystemMap onPick={pick} aktiv={aktiv} />
+      </section>
 
       <section className="gf-map" aria-label={tr("Flödeskarta")}>
         {LANES.map(l => (

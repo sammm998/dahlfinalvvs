@@ -8,13 +8,15 @@ import {
   type CadDocument, type Entity, type Pt, type Pt3, type Discipline, type View, type Wall, type Profile, uid,
 } from "./building";
 import { wallAt } from "./plan";
+import { ellipseFrom, polygonPts, pointEntity, revcloudPts, xlinePts } from "./modify2";
 
 export type ToolId =
   | "valj" | "vagg" | "glasfasad" | "dorr" | "fonster" | "oppning" | "bjalklag" | "tak" | "undertak" | "rum" | "trappa" | "racke"
   | "pelare" | "balk" | "grund" | "platta"
   | "ror" | "kanal" | "kabelstege" | "elror" | "utrustning" | "apparat" | "koppling"
   | "terrang" | "tomtgrans"
-  | "linje" | "polylinje" | "rektangel" | "cirkel" | "bage" | "text" | "matt" | "hanvisning" | "skraffering" | "natlinje";
+  | "linje" | "polylinje" | "rektangel" | "cirkel" | "bage" | "text" | "matt" | "hanvisning" | "skraffering" | "natlinje"
+  | "ellips" | "polygon" | "spline" | "punkt" | "xlinje" | "moln";
 
 export type Tool = { id: ToolId; label: string; key: string; hint: string; points: number | "many" | "wall" | "one"; disciplines: Discipline[] | "all" };
 
@@ -54,6 +56,12 @@ export const TOOLS: Tool[] = [
   { id: "hanvisning", label: "Hänvisning", key: "7", hint: "från objektet till texten, Enter avslutar", points: "many", disciplines: "all" },
   { id: "skraffering", label: "Skraffering", key: "8", hint: "klicka hörnen, Enter sluter", points: "many", disciplines: "all" },
   { id: "natlinje", label: "Nätlinje", key: "9", hint: "start → slut; bokstav eller siffra i egenskaperna", points: 2, disciplines: "all" },
+  { id: "ellips", label: "Ellips", key: "0", hint: "centrum → änden på första axeln → den andra axelns längd", points: 3, disciplines: "all" },
+  { id: "polygon", label: "Polygon", key: "Ö", hint: "centrum → ett hörn; antalet sidor med POL 8 på kommandoraden", points: 2, disciplines: "all" },
+  { id: "spline", label: "Spline", key: "Å", hint: "klicka punkterna kurvan ska gå genom, Enter avslutar, C sluter", points: "many", disciplines: "all" },
+  { id: "punkt", label: "Punkt", key: ".", hint: "klicka där punkten ska stå", points: "one", disciplines: "all" },
+  { id: "xlinje", label: "Konstruktionslinje", key: "-", hint: "en punkt → riktningen; linjen går långt åt båda håll", points: 2, disciplines: "all" },
+  { id: "moln", label: "Revisionsmoln", key: "+", hint: "klicka runt det som ändrats, Enter sluter molnet", points: "many", disciplines: "all" },
 ];
 
 export function toolsFor(discipline: Discipline): Tool[] {
@@ -87,6 +95,8 @@ export type ToolDefaults = {
   grid: { label: string };
   site: { kind: "site_boundary" | "property_boundary" | "road" | "path" | "footprint" | "other" };
   terrain: { z: number };
+  polygon: { sides: number };
+  revcloud: { arc: number };
 };
 
 export const DEFAULTS: ToolDefaults = {
@@ -115,6 +125,8 @@ export const DEFAULTS: ToolDefaults = {
   grid: { label: "A" },
   site: { kind: "property_boundary" },
   terrain: { z: 0 },
+  polygon: { sides: 6 },
+  revcloud: { arc: 500 },
 };
 
 export type Ctx = { doc: CadDocument; view: View; discipline: Discipline; layer: string; level: string; defaults: ToolDefaults; user?: string };
@@ -192,6 +204,12 @@ export function build(tool: ToolId, pts: Pt[], ctx: Ctx, closed = false, wallHit
     case "text": if (!pts[0]) return null; return { ...common(ctx, "ALLMAN"), type: "text", p: [pts[0]], text: D.text.text, h: D.text.h } as Entity;
     case "matt": { if (pts.length < 2) return null; const [a, b] = pts; const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; const off = pts[2] ? ((pts[2][0] - a[0]) * -(b[1] - a[1]) + (pts[2][1] - a[1]) * (b[0] - a[0])) / L : D.dim.off; return { ...common(ctx, "ALLMAN"), type: "dim", kind: "aligned", p: [a, b], off } as Entity; }
     case "hanvisning": if (pts.length < 2) return null; return { ...common(ctx, "ALLMAN"), type: "leader", p: pts, text: D.leader.text || "…" } as Entity;
+    case "ellips": { if (pts.length < 3) return null; const el = ellipseFrom(pts[0], pts[1], pts[2]); return el ? ({ ...common(ctx), type: "ellipse", ...el } as Entity) : null; }
+    case "polygon": if (pts.length < 2) return null; return { ...common(ctx), type: "polyline", p: polygonPts(pts[0], pts[1], D.polygon?.sides ?? 6), closed: true, name: `Polygon ${D.polygon?.sides ?? 6}` } as Entity;
+    case "spline": if (pts.length < 2) return null; return { ...common(ctx), type: "spline", p: pts, closed } as Entity;
+    case "punkt": if (!pts[0]) return null; return pointEntity(common(ctx) as any, pts[0]);
+    case "xlinje": if (pts.length < 2) return null; return { ...common(ctx), type: "line", p: xlinePts(pts[0], pts[1]), name: "Konstruktionslinje", props: { xline: true } } as Entity;
+    case "moln": if (pts.length < 3) return null; return { ...common(ctx, "ALLMAN"), type: "polyline", p: revcloudPts(pts, D.revcloud?.arc ?? 500), closed: true, name: "Revisionsmoln" } as Entity;
     case "skraffering": if (pts.length < 3) return null; return { ...common(ctx, "ALLMAN"), type: "hatch", p: pts, pattern: "diag", spacing: 100, angle: 45 } as Entity;
     default: return null;
   }
@@ -209,6 +227,6 @@ export function ghostOf(tool: ToolId, pts: Pt[], ctx: Ctx): Entity | null {
   if (n === "one" || n === "wall") return null;
   if (typeof n === "number" && pts.length > n) return null;
   if (tool === "matt" && pts.length === 2) return build("matt", pts, ctx);
-  if (["bjalklag", "platta", "tak", "undertak", "rum", "skraffering"].includes(tool) && pts.length < 3) return { ...common(ctx), type: "polyline", p: pts } as Entity;
+  if (["bjalklag", "platta", "tak", "undertak", "rum", "skraffering", "moln", "ellips"].includes(tool) && pts.length < 3) return { ...common(ctx), type: "polyline", p: pts } as Entity;
   return build(tool, pts, ctx, false) ?? ({ ...common(ctx), type: "polyline", p: pts } as Entity);
 }

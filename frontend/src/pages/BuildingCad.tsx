@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { t as tr, locale } from "../i18n";
+import { t as tr, trf, num, locale } from "../i18n";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
 import {
@@ -13,6 +13,7 @@ import { findClashes, proposeOpenings, type Clash } from "../cad/clash";
 import { sectionOfDocument, elevationPlane, elevationOfDocument, type SectionShape } from "../cad/solids";
 import BuildingView3D, { type ViewName } from "../components/BuildingView3D";
 import { type Map2, type ModCmd, COMMANDS, commandOf, translation, rotation, mirroring, scaling, transformed, copies, arrayed, offsetEntity, trim, extend, measure } from "../cad/modify";
+import { stretched, fillet, chamfer, broken, joined, exploded, lengthened, alignMap, matched, polarArrayed, divisionPoints, intervalPoints, pathOf, pointEntity, listLine, areaOf, makeBlock, insertBlock, isTwoPoint } from "../cad/modify2";
 import { segmentsOf } from "../cad/plan";
 import { FileMenu, SheetsPanel, AgentPanel, ghostsOf, txOf, type Proposal } from "./BuildingCadPanels";
 import { CadIcon } from "./BuildingCadIcons";
@@ -36,6 +37,14 @@ const fmtMm = (v: number) => `${Math.round(v).toLocaleString(locale())} mm`;
 const AREA_TOOLS = new Set(["bjalklag", "platta", "tak", "undertak", "rum", "skraffering", "tomtgrans"]);
 
 /* Verktyg där nästa objekt börjar där det förra slutade. En vägg ritas nästan aldrig ensam. */
+
+/** Kommandona som hör till verktygslådan snarare än till ändra: de ligger i en egen grupp i bandet. */
+/** Verktygsnamnet på gränssnittets språk. Tak, Grund och Mått betyder något annat i resten av appen
+ * (undertakshöjd, underlag, mätning), så de står kvar på svenska hellre än att översättas fel. */
+const AMBIGUOUS = new Set(["Tak", "Grund", "Mått"]);
+const toolName = (label: string) => (AMBIGUOUS.has(label) ? label : tr(label));
+
+const TOOL_CMDS: ModCmd[] = ["matcha", "polar", "dela", "intervall", "lista", "punktid", "area", "block", "infoga", "mat"];
 
 export default function BuildingCadPage() {
   const { id } = useParams();
@@ -111,6 +120,10 @@ export default function BuildingCadPage() {
   const midAt = useRef(0);
   const settle = useRef(0);
   const offsetDist = useRef(500);
+  // avrundningens radie, fasens avstånd och ändra längds tillägg: det senast skrivna gäller, som i AutoCAD
+  const filletR = useRef(0);
+  const chamferD = useRef(100);
+  const lenDelta = useRef(500);
   const clip = useRef<Entity[]>([]);
   const ctx = useMemo(() => ({ doc, view, discipline, layer: layerFor, level, defaults }), [doc, view, discipline, layerFor, level, defaults]);
   const selected = useMemo(() => new Set(mod?.picking ? mod.ids : sel), [sel, mod]);
@@ -204,7 +217,8 @@ export default function BuildingCadPage() {
   const fit = useCallback(() => {
     const el = wrap.current; if (!el) return;
     const r = el.getBoundingClientRect();
-    const ents = doc.entities;
+    // konstruktionslinjer går en kilometer åt båda håll och räknas inte, som i AutoCAD
+    const ents = doc.entities.filter((e) => !(e as any).props?.xline);
     let x0 = 0, y0 = 0, x1 = 12000, y1 = 8000;
     if (ents.length) { x0 = Infinity; y0 = Infinity; x1 = -Infinity; y1 = -Infinity; for (const e of ents) { const b = bboxOf(doc, e); x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]); } }
     if (!isFinite(x0)) { x0 = 0; y0 = 0; x1 = 12000; y1 = 8000; }
@@ -259,7 +273,11 @@ export default function BuildingCadPage() {
       const m = modMap(mod, hover?.p ?? null);
       g.save(); g.setLineDash([6, 4]); g.strokeStyle = "#e8590c"; g.lineWidth = 1.5;
       if (m) for (const e of doc.entities) if (mod.ids.includes(e.id)) for (const [a, b] of segmentsOf(doc, transformed(e, m))) { const A = toScreen(cam, a), B = toScreen(cam, b); g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.stroke(); }
-      const chain = mod.cmd === "mat" ? [...mod.pts, ...(hover ? [hover.p] : [])] : mod.cmd === "spegla" && mod.pts[0] && hover ? [mod.pts[0], hover.p] : mod.pts[0] && hover && mod.cmd !== "forskjut" ? [mod.pts[0], hover.p] : [];
+      if (mod.cmd === "strack" && mod.pts.length === 1 && hover) { const A = toScreen(cam, mod.pts[0]), B = toScreen(cam, hover.p); g.strokeStyle = "#2f9e44"; g.strokeRect(Math.min(A[0], B[0]), Math.min(A[1], B[1]), Math.abs(B[0] - A[0]), Math.abs(B[1] - A[1])); g.strokeStyle = "#e8590c"; }
+      const last = mod.pts[mod.pts.length - 1];
+      const chain = mod.cmd === "mat" || mod.cmd === "area" ? [...mod.pts, ...(hover ? [hover.p] : [])] : mod.cmd === "spegla" && mod.pts[0] && hover ? [mod.pts[0], hover.p]
+        : (mod.cmd === "strack" || mod.cmd === "rikta") && last && hover && mod.pts.length !== 1 ? [last, hover.p]
+        : mod.pts[0] && hover && !["forskjut", "strack", "avrunda", "fasa", "matcha", "dela", "intervall", "infoga"].includes(mod.cmd) ? [mod.pts[0], hover.p] : [];
       if (chain.length >= 2) { g.beginPath(); chain.forEach((q, i) => { const Q = toScreen(cam, q); if (i) g.lineTo(Q[0], Q[1]); else g.moveTo(Q[0], Q[1]); }); g.stroke(); }
       g.setLineDash([]); g.fillStyle = "#e8590c"; for (const q of mod.pts) { const Q = toScreen(cam, q); g.beginPath(); g.arc(Q[0], Q[1], 4, 0, Math.PI * 2); g.fill(); }
       g.restore();
@@ -469,6 +487,11 @@ export default function BuildingCadPage() {
     if (m.cmd === "flytta" || m.cmd === "kopiera") return translation(at[0] - b[0], at[1] - b[1]);
     if (m.cmd === "rotera") return rotation(b, Math.atan2(at[1] - b[1], at[0] - b[0]));
     if (m.cmd === "spegla") return Math.hypot(at[0] - b[0], at[1] - b[1]) > 1e-6 ? mirroring(b, at) : null;
+    if (m.cmd === "rikta") {
+      if (m.pts.length === 1) return translation(at[0] - b[0], at[1] - b[1]);
+      if (m.pts.length === 2) return translation(m.pts[1][0] - b[0], m.pts[1][1] - b[1]);
+      return alignMap(b, m.pts[1], m.pts[2], at);
+    }
     return null;
   }
 
@@ -480,7 +503,42 @@ export default function BuildingCadPage() {
     lastCmd.current = { kind: "mod", id: cmd };
     say(`${spec.label.toUpperCase()}: ${spec.hint}`);
     // Inget valt: kommandot frågar efter objekten, som i AutoCAD ("Välj objekt:"), i stället för att vägra.
+    if (cmd === "area" && sel.length) {
+      const got = doc.entities.filter((e) => sel.includes(e.id)).map(areaOf).filter((a): a is NonNullable<typeof a> => !!a);
+      if (got.length) { const A = got.reduce((s, a) => s + a.area, 0), P = got.reduce((s, a) => s + a.perimeter, 0); say(trf("AREA: {0} m² · omkrets {1} m ({2} objekt)", (A / 1e6).toLocaleString(locale(), { maximumFractionDigits: 3 }), (P / 1000).toLocaleString(locale(), { maximumFractionDigits: 3 }), got.length)); return; }
+    }
     if (spec.needsSelection && !sel.length) { setMod({ cmd, ids: [], pts: [], picking: true }); return; }
+    if (cmd === "foga") {
+      const { made, used } = joined(doc.entities.filter((e) => sel.includes(e.id)));
+      if (!made.length) { setErr(tr("Inget att foga: ändarna måste mötas, och rör måste ha samma dimension och system.")); return; }
+      const tx = new Tx(`Foga ${used.length} objekt`); for (const e of doc.entities) if (used.includes(e.id)) tx.remove("entities", e); for (const e of made) tx.add("entities", e);
+      apply(tx); setSel(made.map((e) => e.id)); say(trf("{0} objekt fogade till {1}.", used.length, made.length)); return;
+    }
+    if (cmd === "explodera") {
+      const tx = new Tx("Explodera"); const made: Entity[] = []; let n = 0;
+      for (const e of doc.entities) if (sel.includes(e.id)) { const out = exploded(doc, e); if (out) { n++; tx.remove("entities", e); for (const o of out) { tx.add("entities", o); made.push(o); } } }
+      if (!n) { setErr(tr("De valda objekten går inte att explodera (polylinjer, rektanglar, block och skrafferingar går).")); return; }
+      apply(tx); setSel(made.map((e) => e.id)); say(trf("{0} objekt exploderade till {1}.", n, made.length)); return;
+    }
+    if (cmd === "lista") {
+      for (const e of doc.entities.filter((q) => sel.includes(q.id)).slice(0, 30)) say(trf("LISTA: {0}", listLine(doc, e, num)));
+      if (sel.length > 30) say(trf("… och {0} till.", sel.length - 30));
+      return;
+    }
+    if (cmd === "block") {
+      const name = window.prompt(tr("Blockets namn"), `Block ${doc.blocks.length + 1}`);
+      if (name === null) return;
+      setMod({ cmd, ids: sel.slice(), pts: [], target: name }); return;
+    }
+    if (cmd === "infoga") {
+      if (!doc.blocks.length) { setErr(tr("Det finns inga block i ritningen. Skapa ett med BLOCK först.")); return; }
+      const names = doc.blocks.map((b, i) => `${i + 1}. ${b.name}`).join("\n");
+      const raw = window.prompt(`${tr("Vilket block? Skriv numret eller namnet.")}\n${names}`, "1");
+      if (!raw) return;
+      const k = Number(raw), def = isFinite(k) && doc.blocks[k - 1] ? doc.blocks[k - 1] : doc.blocks.find((b) => b.name.toLowerCase() === raw.trim().toLowerCase());
+      if (!def) { setErr(trf("Inget block heter {0}.", raw)); return; }
+      setMod({ cmd, ids: [], pts: [], target: def.id }); return;
+    }
     if (cmd === "monster") {
       const raw = window.prompt("Mönster: kolumner, rader, avstånd i x och avstånd i y (mm), t.ex. 4, 1, 1200, 0", "3, 1, 1000, 0");
       const [c, r, dx, dy] = (raw ?? "").split(/[;, ]+/).map((v) => Number(v.replace(",", ".")));
@@ -490,13 +548,13 @@ export default function BuildingCadPage() {
       return;
     }
     setMod({ cmd, ids: spec.needsSelection ? sel.slice() : [], pts: [] });
-  }, [sel, doc, apply, say]);
+  }, [sel, doc, apply, say, setErr]);
 
   /** Objekten är valda: kommandot går vidare till sina punkter. */
   const confirmPick = useCallback(() => {
     if (!mod?.picking) return;
     if (!mod.ids.length) { setMod(null); say("Inga objekt valda, kommandot avbröts."); return; }
-    if (mod.cmd === "monster") { setSel(mod.ids); setMod(null); setTimeout(() => startCmdRef.current?.("monster"), 0); return; }
+    if (["monster", "foga", "explodera", "lista", "block", "area"].includes(mod.cmd)) { const c = mod.cmd; setSel(mod.ids); setMod(null); setTimeout(() => startCmdRef.current?.(c), 0); return; }
     setSel(mod.ids); setMod({ ...mod, picking: false }); say(`${mod.ids.length} objekt valda.`);
   }, [mod, say]);
   const startCmdRef = useRef<((c: ModCmd) => void) | null>(null);
@@ -512,7 +570,29 @@ export default function BuildingCadPage() {
       else { for (const e of doc.entities) if (mod.ids.includes(e.id)) tx.update("entities", e, transformed(e, m)); apply(tx); }
     };
     if (mod.cmd === "forskjut") { if (n > 0) { offsetDist.current = n; setErr(`Förskjut ${n} mm: klicka objektet.`); } return; }
+    if (mod.cmd === "avrunda") { if (n >= 0) { filletR.current = n; setErr(trf("Radie {0} mm: klicka den första linjen.", n)); } return; }
+    if (mod.cmd === "fasa") { if (n >= 0) { chamferD.current = n; setErr(trf("Fasavstånd {0} mm: klicka den första linjen.", n)); } return; }
+    if (mod.cmd === "langd") { if (n !== 0) { lenDelta.current = n; setErr(trf("Ändra längd {0} mm: klicka nära änden.", n)); } return; }
+    if (mod.cmd === "dela" || mod.cmd === "intervall") {
+      const e = doc.entities.find((q) => q.id === mod.target);
+      const path = e ? pathOf(e) : null;
+      if (!e || !path) { setErr(tr("Klicka objektet först.")); return; }
+      const pts = mod.cmd === "dela" ? divisionPoints(path.p, path.closed, Math.round(n)) : intervalPoints(path.p, path.closed, n);
+      if (!pts.length) { setErr(mod.cmd === "dela" ? tr("Minst 2 delar.") : tr("Avståndet är längre än objektet.")); return; }
+      const tx = new Tx(mod.cmd === "dela" ? `Dela i ${Math.round(n)}` : `Mät upp ${n} mm`);
+      for (const q of pts) tx.add("entities", pointEntity({ layer: e.layer, discipline: "ALLMAN", level: e.level, phase: "NEW", provenance: "USER_MODELLED", version: 1 } as any, q));
+      apply(tx); say(trf("{0} punkter utsatta.", pts.length)); endMod(); return;
+    }
     if (!b) { setErr("Klicka baspunkten först."); return; }
+    if (mod.cmd === "polar") {
+      const k = Math.round(n); if (k < 2 || k > 2000) { setErr(tr("Antalet ska vara mellan 2 och 2000.")); return; }
+      const made = polarArrayed(doc, mod.ids, b, k);
+      const tx = new Tx(`Polärt mönster ${k}`); for (const e of made) tx.add("entities", e); apply(tx); endMod(); return;
+    }
+    if (mod.cmd === "strack" && mod.pts.length >= 3) {
+      const at = hover?.p ?? [mod.pts[2][0] + 1, mod.pts[2][1]]; const a = Math.atan2(at[1] - mod.pts[2][1], at[0] - mod.pts[2][0]);
+      runStretch(n * Math.cos(a), n * Math.sin(a)); return;
+    }
     if (mod.cmd === "rotera") { run(rotation(b, (n * Math.PI) / 180), `Rotera ${n}°`, false); endMod(); return; }
     if (mod.cmd === "skala") { if (n > 0) run(scaling(b, n), `Skala ${n}`, false); endMod(); return; }
     if (mod.cmd === "flytta" || mod.cmd === "kopiera") {
@@ -522,7 +602,20 @@ export default function BuildingCadPage() {
       run(translation(n * Math.cos(a), n * Math.sin(a)), mod.cmd === "flytta" ? "Flytta" : "Kopiera", mod.cmd === "kopiera");
       if (mod.cmd === "flytta") endMod();
     }
-  }, [mod, doc, apply, hover, endMod]);
+  }, [mod, doc, apply, hover, endMod, say]);
+
+  /** SträCK: det som ligger i rutan (de två första punkterna) flyttas dx, dy. */
+  const runStretch = useCallback((dx: number, dy: number) => {
+    if (!mod || mod.pts.length < 2) return;
+    const [a, b] = mod.pts; const r: [number, number, number, number] = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+    const tx = new Tx("Sträck"); let n = 0;
+    for (const e of doc.entities) {
+      if (!visibleFor(doc, view, e) || doc.layers.find((l) => l.id === e.layer)?.locked) continue;
+      const out = stretched(e, r, dx, dy); if (out) { tx.update("entities", e, out); n++; }
+    }
+    if (!n) { setErr(tr("Ingenting låg i rutan.")); endMod(); return; }
+    apply(tx); say(trf("{0} objekt sträckta.", n)); endMod();
+  }, [mod, doc, view, apply, endMod, say]);
 
   /** Ett klick under ett kommando. */
   const modClick = useCallback((p: Pt) => {
@@ -530,7 +623,66 @@ export default function BuildingCadPage() {
     const pickAt = (q: Pt) => [...doc.entities].reverse().find((e) => doc.layers.find((l) => l.id === e.layer)?.locked !== true && visibleFor(doc, view, e) && hits(doc, e, q, tol));
     const vis = (e: Entity) => visibleFor(doc, view, e);
     switch (mod.cmd) {
-      case "mat": setMod({ ...mod, pts: [...mod.pts, p] }); return;
+      case "mat": case "area": setMod({ ...mod, pts: [...mod.pts, p] }); return;
+      case "punktid": say(trf("ID: X {0}  Y {1}", Math.round(p[0]), Math.round(-p[1]))); endMod(); return;
+      case "strack": {
+        if (mod.pts.length < 3) { setMod({ ...mod, pts: [...mod.pts, p] }); if (mod.pts.length === 1) setErr(tr("Klicka baspunkten.")); return; }
+        runStretch(p[0] - mod.pts[2][0], p[1] - mod.pts[2][1]); return;
+      }
+      case "avrunda": case "fasa": {
+        const e = pickAt(p); if (!e) return;
+        if (!isTwoPoint(e)) { setErr(tr("Avrunda och fasa fungerar på raka objekt: linjer, väggar och balkar.")); return; }
+        if (!mod.target) { setMod({ ...mod, target: e.id, pts: [p] }); setErr(tr("Klicka den andra linjen.")); return; }
+        const first = doc.entities.find((q) => q.id === mod.target);
+        if (!first || first.id === e.id) return;
+        const out = mod.cmd === "avrunda" ? fillet(first, e, mod.pts[0], p, filletR.current) : chamfer(first, e, mod.pts[0], p, chamferD.current);
+        if (!out) { setErr(mod.cmd === "avrunda" ? tr("Linjerna är parallella, eller radien får inte plats.") : tr("Linjerna är parallella, eller avståndet får inte plats.")); setMod({ ...mod, target: undefined, pts: [] }); return; }
+        const tx = new Tx(mod.cmd === "avrunda" ? `Avrunda r ${filletR.current}` : `Fasa ${chamferD.current}`).update("entities", first, out.a).update("entities", e, out.b);
+        if (out.extra) tx.add("entities", out.extra);
+        apply(tx); setErr(""); setMod({ ...mod, target: undefined, pts: [] }); return;
+      }
+      case "bryt": {
+        if (!mod.target) { const e = pickAt(p); if (!e) return; setMod({ ...mod, target: e.id, pts: [p] }); setErr(tr("Klicka där brytningen slutar (samma punkt delar objektet).")); return; }
+        const e = doc.entities.find((q) => q.id === mod.target); if (!e) { endMod(); return; }
+        const out = broken(e, mod.pts[0], p);
+        if (!out) { setErr(tr("Det objektet går inte att bryta.")); endMod(); return; }
+        const tx = new Tx("Bryt").remove("entities", e); for (const o of out) tx.add("entities", o); apply(tx); endMod(); return;
+      }
+      case "langd": {
+        const e = pickAt(p); if (!e) return;
+        const out = lengthened(e, p, lenDelta.current);
+        if (!out) { setErr(tr("Det objektet går inte att ändra längd på, eller det skulle bli för kort.")); return; }
+        apply(new Tx(`Ändra längd ${lenDelta.current} mm`).update("entities", e, out)); setErr(""); return;
+      }
+      case "rikta": {
+        const pts = [...mod.pts, p];
+        if (pts.length < 4) { setMod({ ...mod, pts }); return; }
+        const m = alignMap(pts[0], pts[1], pts[2], pts[3]);
+        const tx = new Tx("Rikta in"); for (const e of doc.entities) if (mod.ids.includes(e.id)) tx.update("entities", e, transformed(e, m)); apply(tx); endMod(); return;
+      }
+      case "matcha": {
+        const e = pickAt(p); if (!e) return;
+        if (!mod.target) { setMod({ ...mod, target: e.id }); setErr(tr("Klicka objekten som ska få egenskaperna. Enter slutar.")); return; }
+        const src = doc.entities.find((q) => q.id === mod.target); if (!src || src.id === e.id) return;
+        apply(new Tx("Matcha egenskaper").update("entities", e, matched(src, e))); return;
+      }
+      case "polar": if (!mod.pts.length) { setMod({ ...mod, pts: [p] }); setErr(tr("Skriv antalet exemplar och Enter.")); } return;
+      case "dela": case "intervall": {
+        const e = pickAt(p); if (!e) return;
+        if (!pathOf(e)) { setErr(tr("Det objektet har ingen bana att dela.")); return; }
+        setMod({ ...mod, target: e.id }); setErr(mod.cmd === "dela" ? tr("Skriv antalet delar och Enter.") : tr("Skriv avståndet i mm och Enter.")); return;
+      }
+      case "block": {
+        const made = makeBlock(doc, mod.ids, mod.target ?? "", p);
+        if (!made) { setErr(tr("Inga objekt att göra block av.")); endMod(); return; }
+        const tx = new Tx(`Skapa block ${made.def.name}`).add("blocks", made.def); for (const e of made.removed) tx.remove("entities", e); tx.add("entities", made.ref);
+        apply(tx); setSel([made.ref.id]); say(trf("Blocket {0} skapat av {1} objekt.", made.def.name, made.removed.length)); endMod(); return;
+      }
+      case "infoga": {
+        const def = doc.blocks.find((b) => b.id === mod.target); if (!def) { endMod(); return; }
+        const e = insertBlock(def, p, { layer: layerFor, discipline, level } as any);
+        apply(new Tx(`Infoga ${def.name}`).add("entities", e)); return;
+      }
       case "trimma": {
         const e = pickAt(p); if (!e) return;
         const out = trim(doc, e, p, vis);
@@ -567,7 +719,7 @@ export default function BuildingCadPage() {
         apply(tx); endMod();
       }
     }
-  }, [mod, doc, view, tol, apply, endMod]);
+  }, [mod, doc, view, tol, apply, endMod, say, runStretch, layerFor, discipline, level]);
 
   /** Klistra in det kopierade där pekaren står: urklippets nedre vänstra hörn hamnar vid pekaren. */
   const paste = useCallback(() => {
@@ -585,10 +737,22 @@ export default function BuildingCadPage() {
     if (l.kind === "tool") pickTool(l.id); else startCmd(l.id);
     return true;
   };
+  /** Enter utan tal under ett kommando: AREA visar ytan, de upprepande kommandona slutar. Sant när Enter togs om hand. */
+  const enterEndsMod = () => {
+    if (!mod || mod.picking) return false;
+    if (mod.cmd === "area" && mod.pts.length >= 3) {
+      const r = measure([...mod.pts, mod.pts[0]]);
+      say(trf("AREA: {0} m² · omkrets {1} m ({2} objekt)", ((r.area ?? 0) / 1e6).toLocaleString(locale(), { maximumFractionDigits: 3 }), (r.length / 1000).toLocaleString(locale(), { maximumFractionDigits: 3 }), 1));
+      endMod(); return true;
+    }
+    if (["kopiera", "mat", "area", "matcha", "infoga", "avrunda", "fasa", "langd", "trimma", "forlang", "forskjut"].includes(mod.cmd)) { endMod(); return true; }
+    return false;
+  };
+
   const runCmdline = () => {
     const raw = cmdline.trim(); const low = raw.toLowerCase();
     setCmdline("");
-    if (!raw) { if (mod?.picking) confirmPick(); else if (draft.length >= 2) closeDraft(); else repeatLast(); return; }
+    if (!raw) { if (mod?.picking) confirmPick(); else if (enterEndsMod()) { /* kommandot avslutat */ } else if (draft.length >= 2) closeDraft(); else repeatLast(); return; }
     say(`Kommando: ${raw}`);
     // en punkt: x,y  @dx,dy  @längd<vinkel
     const ref = draft.length ? draft[draft.length - 1] : mod?.pts.length ? mod.pts[mod.pts.length - 1] : null;
@@ -596,6 +760,17 @@ export default function BuildingCadPage() {
     if (pt && (tool !== "valj" || (mod && !mod.picking))) { addPoint(pt); return; }
     const c = commandOf(raw);
     if (c) { startCmd(c); return; }
+    // POL 8: polygon med åtta sidor; AV 50 / F 50: avrunda med radien 50; FA 20: fasa 20 mm; LEN -200
+    const withNum = low.match(/^([a-zåäö]+)\s+(-?[\d.,]+)$/);
+    if (withNum) {
+      const n2 = Number(withNum[2].replace(",", "."));
+      if (DRAW_ALIASES[withNum[1]] === "polygon" && n2 >= 3) { setDefaults((d) => ({ ...d, polygon: { sides: Math.round(n2) } })); pickTool("polygon"); say(trf("Polygon med {0} sidor.", Math.round(n2))); return; }
+      const c2 = commandOf(withNum[1]);
+      if (c2 === "avrunda" && n2 >= 0) { filletR.current = n2; startCmd(c2); return; }
+      if (c2 === "fasa" && n2 >= 0) { chamferD.current = n2; startCmd(c2); return; }
+      if (c2 === "langd" && n2) { lenDelta.current = n2; startCmd(c2); return; }
+      if (c2 === "forskjut" && n2 > 0) { offsetDist.current = n2; startCmd(c2); return; }
+    }
     const n = parseFloat(raw.replace(",", "."));
     if (mod && isFinite(n) && /^-?[\d.,]+$/.test(raw)) { modNumber(n); return; }
     if (draft.length && isFinite(n) && /^[\d.,]+$/.test(raw) && n > 0) {
@@ -624,22 +799,36 @@ export default function BuildingCadPage() {
       if (!tools.some((t) => t.id === tid)) { const t = TOOLS.find((x) => x.id === tid)!; const dsc = t.disciplines === "all" ? null : t.disciplines[0]; if (dsc) setDiscipline(dsc); }
       pickTool(tid); return;
     }
-    setErr(`Okänt kommando: ${raw}. Prova L, PL, REC, C, A, T, DIM, H, FL, KO, RO, SP, SK, FÖ, TR, MÄT, ZE eller U.`);
+    setErr(`Okänt kommando: ${raw}. Prova L, PL, REC, C, A, EL, POL, SPL, PO, XL, T, DIM, H, FL, KO, RO, SP, SK, FÖ, TR, S, F, CHA, BR, J, X, LEN, AL, MA, DIV, ME, LI, ID, AA, B, I, ZE eller U.`);
   };
   const toggleGrid = () => setSnaps((s) => { if (s.grid) gridSize.current = s.grid; return { ...s, grid: s.grid ? 0 : gridSize.current || 100 }; });
-  const measured = mod?.cmd === "mat" && mod.pts.length >= 2 ? measure([...mod.pts]) : null;
+  const measured = (mod?.cmd === "mat" || mod?.cmd === "area") && mod.pts.length >= 2 ? measure([...mod.pts]) : null;
   const modPrompt = (() => {
     if (!mod) return "";
     const n = mod.pts.length;
     if (mod.picking) return `Välj objekt (${mod.ids.length} valda). Enter eller högerklick bekräftar`;
     switch (mod.cmd) {
-      case "flytta": case "kopiera": if (mod.picking) return `Välj objekt (${mod.ids.length} valda). Enter eller högerklick bekräftar`; return n ? "Klicka den nya platsen, eller skriv ett avstånd och Enter" : "Klicka baspunkten";
+      case "flytta": case "kopiera": if (mod.picking) return `Välj objekt (${mod.ids.length} valda). Enter eller högerklick bekräftar`; return n ? tr("Klicka den nya platsen, eller skriv ett avstånd och Enter") : "Klicka baspunkten";
       case "rotera": return n ? "Skriv vinkeln i grader och Enter, eller klicka riktningen" : "Klicka vridpunkten";
       case "spegla": return n ? "Klicka den andra punkten på speglingslinjen" : "Klicka den första punkten på speglingslinjen";
       case "skala": return n ? "Skriv skalfaktorn och Enter (t.ex. 2 eller 0.5)" : "Klicka baspunkten";
       case "forskjut": return mod.target ? "Klicka på den sida förskjutningen ska hamna" : `Avstånd ${offsetDist.current} mm (skriv ett annat och Enter) – klicka objektet`;
       case "trimma": return "Klicka den bit som ska bort";
       case "forlang": return "Klicka nära änden som ska förlängas";
+      case "strack": return n === 0 ? tr("Klicka första hörnet på rutan runt ändarna som ska flyttas") : n === 1 ? tr("Klicka andra hörnet på rutan") : n === 2 ? "Klicka baspunkten" : tr("Klicka den nya platsen, eller skriv ett avstånd och Enter");
+      case "avrunda": return mod.target ? tr("Klicka den andra linjen") : trf("Radie {0} mm (skriv en annan och Enter) – klicka den första linjen", filletR.current);
+      case "fasa": return mod.target ? tr("Klicka den andra linjen") : trf("Avstånd {0} mm (skriv ett annat och Enter) – klicka den första linjen", chamferD.current);
+      case "bryt": return mod.target ? tr("Klicka där brytningen slutar") : tr("Klicka objektet där brytningen börjar");
+      case "langd": return trf("Ändra {0} mm (skriv ett annat, minus kortar) – klicka nära änden", lenDelta.current);
+      case "rikta": return [tr("Klicka första från-punkten"), tr("Klicka första till-punkten"), tr("Klicka andra från-punkten"), tr("Klicka andra till-punkten")][Math.min(3, n)];
+      case "matcha": return mod.target ? tr("Klicka objekten som ska få egenskaperna, Enter slutar") : tr("Klicka objektet att ta egenskaperna från");
+      case "polar": return n ? tr("Skriv antalet exemplar och Enter") : tr("Klicka centrum");
+      case "dela": return mod.target ? tr("Skriv antalet delar och Enter") : tr("Klicka objektet som ska delas");
+      case "intervall": return mod.target ? tr("Skriv avståndet i mm och Enter") : tr("Klicka objektet");
+      case "punktid": return tr("Klicka en punkt");
+      case "area": return measured?.area ? trf("Yta {0} m² – klicka fler hörn, Enter visar ytan", (measured.area / 1e6).toLocaleString(locale(), { maximumFractionDigits: 2 })) : tr("Klicka hörnen på ytan, Enter visar den");
+      case "block": return tr("Klicka blockets baspunkt");
+      case "infoga": return tr("Klicka där blocket ska sitta, Enter slutar");
       case "mat": return measured ? `Längd ${fmtMm(measured.length)}${measured.area ? ` · yta ${(measured.area / 1e6).toLocaleString(locale(), { maximumFractionDigits: 2 })} m² (om den sluts)` : ""}` : "Klicka punkterna som ska mätas";
       default: return "";
     }
@@ -665,7 +854,8 @@ export default function BuildingCadPage() {
         return;
       }
       if (mod) {
-        if (k === "Escape" || (k === "Enter" && !typed && (mod.cmd === "kopiera" || mod.cmd === "mat"))) { ev.preventDefault(); endMod(); return; }
+        if (k === "Enter" && !typed && enterEndsMod()) { ev.preventDefault(); return; }
+        if (k === "Escape") { ev.preventDefault(); endMod(); return; }
         if (k === "Enter" && typed) { ev.preventDefault(); modNumber(parseFloat(typed)); setTyped(""); return; }
         if (/^[0-9.,-]$/.test(k)) { setTyped((v) => v + k.replace(",", ".")); return; }
         if (k === "Backspace") { setTyped((v) => v.slice(0, -1)); return; }
@@ -674,7 +864,7 @@ export default function BuildingCadPage() {
       if (k === "Escape") { if (!draft.length && !sel.length && tool !== "valj") setTool("valj"); setDraft([]); setTyped(""); setTypedAngle(null); setSel([]); setSectionLine(null); return; }
       if (k === "Delete") { if (sel.length) { ev.preventDefault(); const tx = new Tx(`Ta bort ${sel.length} objekt`); for (const e of doc.entities) if (sel.includes(e.id) || ("host" in e && sel.includes((e as any).host))) tx.remove("entities", e); apply(tx); setSel([]); } return; }
       if ((k === "Enter" || k === " ") && !draft.length && !typed && tool === "valj") { ev.preventDefault(); repeatLast(); return; }
-      if (k === "Enter") { if (typed && draft.length) { ev.preventDefault(); applyTyped(); return; } if (draft.length >= 2) { ev.preventDefault(); finish(draft, ["bjalklag", "platta", "tak", "undertak", "rum", "skraffering", "tomtgrans"].includes(tool)); } return; }
+      if (k === "Enter") { if (typed && draft.length) { ev.preventDefault(); applyTyped(); return; } if (draft.length >= 2) { ev.preventDefault(); finish(draft, ["bjalklag", "platta", "tak", "undertak", "rum", "skraffering", "tomtgrans", "moln"].includes(tool)); } return; }
       if (k === "Tab" && draft.length) { ev.preventDefault(); setTypedAngle((a) => (a === null ? "" : a)); return; }
       if (/^[0-9.,]$/.test(k) && draft.length) { if (typedAngle !== null) setTypedAngle((a) => (a ?? "") + k.replace(",", ".")); else setTyped((v) => v + k.replace(",", ".")); return; }
       if (k === "Backspace") { if (typedAngle !== null && typedAngle) setTypedAngle((a) => (a ?? "").slice(0, -1)); else setTyped((v) => v.slice(0, -1)); return; }
@@ -783,12 +973,12 @@ export default function BuildingCadPage() {
               [tr("Text och mått"), tools.filter((t) => NOTE_GROUP.includes(t.id))],
             ] as [string, typeof tools][]).filter(([, ts]) => ts.length).map(([name, ts]) => (
               <div className="rb-g" key={name}><div className="rb-b">
-                {ts.map((t) => <button key={t.id} className={`rb-s${tool === t.id ? " on" : ""}`} title={`${t.label}: ${t.hint} (${t.key})`} onClick={() => pickTool(t.id)}><CadIcon id={t.id} /><span>{t.label}</span></button>)}
+                {ts.map((t) => <button key={t.id} className={`rb-s${tool === t.id ? " on" : ""}`} title={`${toolName(t.label)}: ${tr(t.hint)} (${t.key})`} onClick={() => pickTool(t.id)}><CadIcon id={t.id} /><span>{toolName(t.label)}</span></button>)}
               </div><div className="rb-t">{name}</div></div>
             ))}
-            <div className="rb-g"><div className="rb-b">
-              {COMMANDS.map((c) => <button key={c.id} className={`rb-s mod${mod?.cmd === c.id ? " on" : ""}`} title={`${c.label}: ${c.hint} (${c.alias})`} onClick={() => (mod?.cmd === c.id ? endMod() : startCmd(c.id))}><CadIcon id={c.id} /><span>{c.label}</span></button>)}
-            </div><div className="rb-t">{tr("Ändra")}</div></div>
+            {([[tr("Ändra"), COMMANDS.filter((c) => !TOOL_CMDS.includes(c.id))], [tr("Verktyg"), COMMANDS.filter((c) => TOOL_CMDS.includes(c.id))]] as [string, typeof COMMANDS][]).map(([gname, cs]) => <div className="rb-g" key={gname}><div className="rb-b">
+              {cs.map((c) => <button key={c.id} className={`rb-s mod${mod?.cmd === c.id ? " on" : ""}`} title={`${tr(c.label)}: ${tr(c.hint)} (${c.alias})`} onClick={() => (mod?.cmd === c.id ? endMod() : startCmd(c.id))}><CadIcon id={c.id} /><span>{tr(c.label)}</span></button>)}
+            </div><div className="rb-t">{gname}</div></div>)}
           </div>
         </div>
         <div className="bcad-right">
@@ -882,7 +1072,7 @@ export default function BuildingCadPage() {
             <div className={`bcad-bottom${dark ? " dark" : ""}`}>
               <div className="bcad-hist" aria-live="polite">{log.slice(-3).map((l, i) => <div key={log.length - 3 + i}>{l}</div>)}</div>
               <form className="bcad-cmd" onSubmit={(e) => { e.preventDefault(); runCmdline(); }}>
-                <span className="bcad-cmd-p">{mod ? `${COMMANDS.find((c) => c.id === mod.cmd)!.label}: ${modPrompt}${typed ? ` · ${typed}` : ""}` : draft.length ? `${curTool.label}: ${tr("nästa punkt eller [Enter]")}${typed ? ` · ${typed}` : ""}` : tool !== "valj" ? `${curTool.label}: ${tr("första punkten")}` : tr("Kommando:")}</span>
+                <span className="bcad-cmd-p">{mod ? `${tr(COMMANDS.find((c) => c.id === mod.cmd)!.label)}: ${modPrompt}${typed ? ` · ${typed}` : ""}` : draft.length ? `${curTool.label}: ${tr("nästa punkt eller [Enter]")}${typed ? ` · ${typed}` : ""}` : tool !== "valj" ? `${curTool.label}: ${tr("första punkten")}` : tr("Kommando:")}</span>
                 <input ref={cmdInput} value={cmdline} onChange={(e) => setCmdline(e.target.value)} placeholder={mod || draft.length || tool !== "valj" ? tr("x,y · @dx,dy · @längd<vinkel · tal") : tr("L, PL, REC, C, DIM, FL, KO, RO, TR, ZE … (F2)")} aria-label={tr("Kommandorad")}
                   onKeyDown={(e) => { if (e.key === "Escape") { endMod(); cancelDraft(); setCmdline(""); (e.target as HTMLInputElement).blur(); } }} />
                 {mod && <button type="button" className="ghost small" onClick={endMod}>{tr("Avsluta")}</button>}

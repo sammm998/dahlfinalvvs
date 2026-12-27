@@ -172,7 +172,7 @@ AGENT_SYSTEM = (
 )
 
 
-def agent_transport(effort: str = "low") -> Callable:
+def agent_transport(effort: str = "low", extra_instructions: str = "") -> Callable:
     """One turn of a tool-calling conversation. The caller runs the loop and owns every tool.
 
     Given the messages so far and the tool contract, this returns either the calls the model wants made or the
@@ -186,7 +186,8 @@ def agent_transport(effort: str = "low") -> Callable:
         left the model where it started: it called the same tool for a takeoff nine times over and never got as
         far as saying the number. Chaining hands it back its own place in the conversation.
         """
-        body = {"model": MODEL, "instructions": AGENT_SYSTEM, "input": items, "tools": tools,
+        body = {"model": MODEL, "instructions": AGENT_SYSTEM + (("\n\n" + extra_instructions) if extra_instructions else ""),
+                "input": items, "tools": tools,
                 "max_output_tokens": 6000, "reasoning": {"effort": effort}, "background": True}
         if previous_response_id:
             body["previous_response_id"] = previous_response_id

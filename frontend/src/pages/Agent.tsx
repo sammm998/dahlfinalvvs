@@ -22,12 +22,39 @@ type Fil = {
   jobb?: { id: string; status: string; steg: string; andel: number } | null;
 };
 type Verktyg = { namn: string; argument: any; resultat: any };
-type Msg = { role: "user" | "agent"; text: string; tools?: Verktyg[]; jobs?: string[]; filer?: Fil[] };
+// ett steg som agenten tar, så som det strömmar in medan den arbetar
+type Steg = { typ: string; namn?: string; argument?: any; kort?: string; visa?: string; bild?: string; bildnamn?: string; forslag?: any; fel?: string; ok?: boolean; status?: number; steg?: number };
+type Forslag = { metod: string; sokvag: string; fragor?: any; data?: any; klar?: boolean; fel?: string };
+type Msg = {
+  role: "user" | "agent"; text: string; tools?: Verktyg[]; jobs?: string[]; filer?: Fil[];
+  steg?: Steg[]; bilder?: { src: string; namn: string; visa?: string }[]; forslag?: Forslag[]; arbetar?: boolean;
+};
+
+// vad ett steg gör, i ord en människa läser
+function stegText(s: Steg): string {
+  const a = s.argument || {};
+  switch (s.namn) {
+    case "sok_funktion": return `${tr("Slår upp")}: ${a.ord ?? ""}`;
+    case "utfor": return `${a.metod ?? ""} ${a.sokvag ?? ""}`;
+    case "visa_sida": return `${tr("Visar")} ${a.sida ?? ""}`;
+    case "visa_bild": return tr("Lägger in en bild av bladet");
+    case "flytta_fil_till_projekt": return tr("Flyttar filen till projektet");
+    case "las_ritning": return tr("Läser ritningen");
+    case "mangder": return tr("Hämtar mängderna");
+    case "material_pris": return tr("Slår upp i Dahls katalog");
+    case "titta_i_filen": return tr("Tittar i filen");
+    case "jamfor": return tr("Jämför två blad");
+    case "rakna": return tr("Räknar");
+    default: return s.namn || "";
+  }
+}
 
 const START = [
   "Vad är det här för blad?",
   "Läs ritningen och visa mängderna",
-  "Vad kunde inte avgöras?",
+  "Skapa ett projekt som heter Exempelhuset och visa det",
+  "Lägg upp kunden Exempel Rör & Värme AB i CRM",
+  "Visa mina affärer i pipelinen",
   "Vilka rör finns i Dahls katalog?",
 ];
 
@@ -62,6 +89,11 @@ export default function AgentPage() {
   const pick = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const drag = useRef(0);
+  // livevyn: sidan agenten just arbetar på, öppen bredvid samtalet
+  const [live, setLive] = useState<string | null>(null);
+  const [liveKey, setLiveKey] = useState(0);
+  const bilder = useRef<string[]>([]);
+  useEffect(() => () => { bilder.current.forEach((u) => URL.revokeObjectURL(u)); }, []);
 
   const load = useCallback(async () => {
     try { setFiles((await api.deskFiles()).filer || []); } catch (e: any) { setErr(e.message); }
@@ -101,6 +133,21 @@ export default function AgentPage() {
     box.current?.focus();
   };
 
+  // ändrar det sista agentsvaret i samtalet
+  const patchLast = (fn: (m: Msg) => Msg) => setMsgs((ms) => {
+    const i = ms.length - 1;
+    if (i < 0 || ms[i].role !== "agent") return ms;
+    const c = ms.slice(); c[i] = fn(ms[i]); return c;
+  });
+
+  const showImage = async (path: string, namn: string, visa?: string) => {
+    try {
+      const src = await api.authedBlob(path);
+      bilder.current.push(src);
+      patchLast((m) => ({ ...m, bilder: [...(m.bilder || []), { src, namn, visa }] }));
+    } catch { /* en bild som inte gick att hämta stoppar inte svaret */ }
+  };
+
   const send = async (q: string) => {
     const fraga = q.trim();
     if (!fraga || busy) return;
@@ -109,15 +156,47 @@ export default function AgentPage() {
     // bara det som går att läsa, så en tom rad fäller aldrig svaret.
     const historik = msgs.slice(-8).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.text }));
     const bifogade = files;
-    setMsgs((m) => [...m, { role: "user", text: fraga, filer: bifogade }]);
+    setMsgs((m) => [...m, { role: "user", text: fraga, filer: bifogade }, { role: "agent", text: "", steg: [], arbetar: true }]);
     setBusy(true);
+    let klar = false;
     try {
-      const r = await api.deskAsk({ fraga, filer: files.map((f) => f.id), historik });
-      setMsgs((m) => [...m, { role: "agent", text: r.svar || "(inget svar)", tools: r.verktyg ?? [], jobs: r.startade_lasningar ?? [] }]);
-      if (r.filer) setFiles(r.filer);
+      await api.deskAskStream({ fraga, filer: files.map((f) => f.id), historik }, (ev: any) => {
+        if (ev.typ === "tanker") patchLast((m) => ({ ...m, steg: [...(m.steg || []).filter((x) => x.typ !== "tanker"), ev] }));
+        else if (ev.typ === "startar") patchLast((m) => ({ ...m, steg: [...(m.steg || []).filter((x) => x.typ !== "tanker"), ev] }));
+        else if (ev.typ === "verktyg") {
+          patchLast((m) => {
+            const st = (m.steg || []).slice();
+            const k = st.map((x) => x.typ === "startar" && x.namn === ev.namn && JSON.stringify(x.argument) === JSON.stringify(ev.argument)).lastIndexOf(true);
+            if (k >= 0) st[k] = ev; else st.push(ev);
+            return { ...m, steg: st };
+          });
+          if (ev.visa) { setLive(ev.visa); setLiveKey((n) => n + 1); }
+          if (ev.bild) showImage(ev.bild, ev.bildnamn || tr("ritningsblad"), ev.visa);
+        } else if (ev.typ === "klart") {
+          klar = true;
+          patchLast((m) => ({ ...m, arbetar: false, text: ev.svar || tr("(inget svar)"), tools: ev.verktyg ?? [],
+                              jobs: ev.startade_lasningar ?? [], forslag: ev.forslag ?? [],
+                              steg: (m.steg || []).filter((x) => x.typ !== "tanker") }));
+          if (ev.filer) setFiles(ev.filer);
+        } else if (ev.typ === "fel") { setErr(ev.fel || tr("agenten kunde inte svara")); }
+      });
     } catch (e: any) {
-      setErr(e?.message || "agenten kunde inte svara");
-    } finally { setBusy(false); box.current?.focus(); }
+      setErr(e?.message || tr("agenten kunde inte svara"));
+    } finally {
+      if (!klar) patchLast((m) => ({ ...m, arbetar: false, text: m.text || tr("(inget svar)") }));
+      setBusy(false); box.current?.focus();
+    }
+  };
+
+  // en borttagning som agenten föreslog: användaren utför den själv, med sin egen inloggning
+  const doProposal = async (mi: number, fi: number) => {
+    const f = msgs[mi]?.forslag?.[fi];
+    if (!f) return;
+    const qs = f.fragor && Object.keys(f.fragor).length ? "?" + new URLSearchParams(f.fragor).toString() : "";
+    let res: Partial<Forslag>;
+    try { await api.agentDo(f.metod, f.sokvag + qs, f.metod === "DELETE" ? undefined : f.data ?? {}); res = { klar: true }; setLiveKey((n) => n + 1); }
+    catch (e: any) { res = { fel: e?.message || "fel" }; }
+    setMsgs((ms) => ms.map((m, i) => i !== mi ? m : { ...m, forslag: (m.forslag || []).map((x, j) => j === fi ? { ...x, ...res } : x) }));
   };
 
   const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -128,7 +207,7 @@ export default function AgentPage() {
   const tomt = !msgs.length;
 
   return (
-    <div className="desk"
+    <div className={`desk${live ? " withlive" : ""}`}
       onDragEnter={(e) => { e.preventDefault(); drag.current++; setOver(true); }}
       onDragOver={(e) => e.preventDefault()}
       onDragLeave={() => { drag.current = Math.max(0, drag.current - 1); if (!drag.current) setOver(false); }}
@@ -138,19 +217,36 @@ export default function AgentPage() {
         <span className="org">Agenten</span>
         <span className="muted small">{tr("fristående · läser med samma motor som analysen")}</span>
         <div className="sp" />
-        {!!files.length && (
-          <button className="ghost small" onClick={() => setMsgs([])} disabled={busy || tomt}>{tr("Nytt samtal")}</button>
+        {!live && !tomt && (
+          <button className="ghost small" onClick={() => setLive("/start")}>{tr("Visa livevyn")}</button>
+        )}
+        {(!!files.length || !tomt) && (
+          <button className="ghost small" onClick={() => { setMsgs([]); setLive(null); }} disabled={busy || tomt}>{tr("Nytt samtal")}</button>
         )}
       </header>
+
+      {live && (
+        <section className="desklive" aria-label={tr("Livevy")}>
+          <div className="livebar">
+            <span className={`livedot${busy ? " on" : ""}`} />
+            <b>{busy ? tr("Agenten arbetar") : tr("Livevy")}</b>
+            <code className="liveurl" title={live}>{live}</code>
+            <div className="sp" />
+            <button className="ghost small" onClick={() => setLiveKey((n) => n + 1)} title={tr("Ladda om")}>↻</button>
+            <a className="ghost small btnlike" href={live} target="_blank" rel="noreferrer">{tr("Öppna")}</a>
+            <button className="ghost small" onClick={() => setLive(null)} title={tr("Stäng livevyn")}>×</button>
+          </div>
+          <iframe key={`${live}#${liveKey}`} src={live} title={tr("Livevy")} className="liveframe" />
+        </section>
+      )}
 
       <div className="deskthread">
         <div className="deskcol">
           {tomt && (
             <div className="deskhello">
-              <h1>Vad säger ritningen?</h1>
+              <h1>{tr("Vad ska vi göra?")}</h1>
               <p className="lead">
-                Släpp en PDF var som helst på sidan och fråga. Agenten svarar ur det som står i handlingen och
-                säger vad den inte kunde avgöra. Den hittar inte på en siffra.
+                {tr("Be agenten om vad som helst du själv kan göra i systemet: läsa och mängda ritningar, skapa projekt, arbeta i CAD, lägga upp kunder och affärer i CRM, söka i Dahls katalog. Du ser varje steg medan den arbetar, och sidan den arbetar på öppnas live bredvid samtalet. Borttagningar godkänner du själv.")}
               </p>
               <div className="deskstart">
                 {START.map((s) => <button key={s} className="chip" onClick={() => send(s)}>{s}</button>)}
@@ -171,7 +267,41 @@ export default function AgentPage() {
                 </div>
               ) : (
                 <div className="answered">
+                  {!!m.steg?.length && (
+                    <ol className={`livesteps${m.arbetar ? " on" : ""}`}>
+                      {m.steg.map((st, k) => (
+                        <li key={k} className={st.typ === "verktyg" ? (st.forslag ? "ask" : st.fel || st.ok === false ? "bad" : "done") : "run"}>
+                          <span className="ic" />
+                          <span className="what">{st.typ === "tanker" ? tr("Tänker…") : stegText(st)}</span>
+                          {st.typ === "verktyg" && st.fel && <span className="kort">{st.fel}</span>}
+                          {st.typ === "verktyg" && st.visa && (
+                            <button className="linky small" onClick={() => { setLive(st.visa!); setLiveKey((n) => n + 1); }}>{tr("visa")}</button>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  {m.arbetar && !m.text && <span className="dots"><i /><i /><i /></span>}
                   <div className="txt">{m.text}</div>
+                  {!!m.bilder?.length && (
+                    <div className="deskimgs">
+                      {m.bilder.map((b, k) => (
+                        <figure key={k} onClick={() => b.visa && setLive(b.visa)}>
+                          <img src={b.src} alt={b.namn} />
+                          <figcaption className="small muted">{b.namn}</figcaption>
+                        </figure>
+                      ))}
+                    </div>
+                  )}
+                  {!!m.forslag?.length && m.forslag.map((f, k) => (
+                    <div key={k} className="deskconfirm">
+                      <span>{f.metod === "DELETE" ? tr("Agenten föreslår att ta bort") : tr("Agenten vill göra det här, men du bestämmer:")} <code>{f.metod} {f.sokvag}</code></span>
+                      {f.data && Object.keys(f.data).length > 0 && <code className="small">{JSON.stringify(f.data).slice(0, 160)}</code>}
+                      {f.klar ? <b className="ok">{tr("Utfört")}</b>
+                        : <button className="danger small" onClick={() => doProposal(i, k)}>{tr("Utför")}</button>}
+                      {f.fel && <span className="error small">{f.fel}</span>}
+                    </div>
+                  ))}
                   {!!m.jobs?.length && (
                     <p className="small muted">{tr("Läsningen är startad. Filen säger till här nedanför när den är klar.")}</p>
                   )}
@@ -189,7 +319,6 @@ export default function AgentPage() {
             </div>
           ))}
 
-          {busy && <div className="turn agent"><div className="answered"><span className="dots"><i /><i /><i /></span></div></div>}
           <div ref={end} />
         </div>
       </div>
@@ -215,7 +344,7 @@ export default function AgentPage() {
             )}
             <div className="row">
               <button type="button" className="round" title={tr("Bifoga PDF")} onClick={() => pick.current?.click()} disabled={busy}>+</button>
-              <textarea ref={box} rows={1} value={text} placeholder={tr("Fråga om ritningen…")}
+              <textarea ref={box} rows={1} value={text} placeholder={tr("Be agenten göra något…")}
                         onChange={(e) => setText(e.target.value)} onKeyDown={onKey} disabled={busy} />
               <button type="submit" className="round send" disabled={busy || !text.trim()} title={tr("Fråga")}>↑</button>
             </div>
