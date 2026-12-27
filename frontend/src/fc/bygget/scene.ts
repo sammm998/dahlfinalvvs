@@ -6,6 +6,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
+import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 import {
   BASE_TOP, EAVE, HOUSE_D, HOUSE_W, MAST, PLANK_COUNT, RISE, SCAFFOLD_TOP, SLOPE, STOCK, STOREY, TRUSS_COUNT, WALL_T, WALLS,
   clamp01, computeFrame, hookTarget, lerp, smooth, solidSpans, trussX,
@@ -544,13 +545,14 @@ function site(m: M): Part {
   g.add(box(2.4, 0.7, 1.2, m.concrete, MAST.x + 4.2, 0.35, MAST.z - 1.5));
 
   // Kvarteren runt omkring: höga lamellhus som dimman tar, som en verklig tomt mitt i stan.
+  const city = new THREE.Group(); city.name = "kvarter"; g.add(city);
   const r = rnd(17), fac = [m.facadeA, m.facadeB, m.facadeC];
   for (let i = 0; i < 26; i++) {
     const a = (i / 26) * Math.PI * 2 + r() * 0.12, dist = 115 + r() * 70;
     const w = 22 + r() * 26, h = 14 + r() * 26, d = 12 + r() * 4;
-    const mat = fac[i % 3].clone(); (mat.map as THREE.Texture).repeat.set(w / 9, h / 18);
+    const mat = fac[i % 3].clone(); mat.map = (mat.map as THREE.Texture).clone(); mat.map.repeat.set(w / 9, h / 18);
     const b = box(w, h, d, mat, Math.cos(a) * dist, h / 2, Math.sin(a) * dist, false, false);
-    b.rotation.y = -a + Math.PI / 2; g.add(b);
+    b.rotation.y = -a + Math.PI / 2; city.add(b);
   }
   return { obj: g };
 }
@@ -611,7 +613,45 @@ export function createBuildScene(host: HTMLElement, opts: { progress: () => numb
 
   const live: Live = { frame: computeFrame(0), target: hookTarget(0), hook: V(STOCK.x, 14, STOCK.z), time: 0, still: opts.still };
   const t0 = performance.now();
-  let eased = opts.progress(), active = false, raf = 0, drawn = 0, last = t0;
+  let eased = opts.progress(), active = false, raf = 0, drawn = 0, last = t0, assets = false, gone = false;
+
+  // Fotomaterialen (CC0 från Poly Haven) och himlen över byggplatsen. Tills de är laddade, eller om de inte går
+  // att ladda, står de kodritade materialen och den fysiska himlen kvar.
+  const B = "/bygg/", tl = new THREE.TextureLoader();
+  const photo = (src: THREE.Texture, rx: number, ry: number, color: boolean) => {
+    const t = src.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = 8;
+    if (color) t.colorSpace = THREE.SRGBColorSpace;
+    t.needsUpdate = true; return t;
+  };
+  const swap = (mat: THREE.MeshStandardMaterial, maps: Partial<Record<"map" | "normalMap" | "roughnessMap", THREE.Texture>>, color?: string) => {
+    for (const [k, t] of Object.entries(maps) as Array<["map" | "normalMap" | "roughnessMap", THREE.Texture]>) { mat[k]?.dispose(); mat[k] = t; }
+    if (color) mat.color.set(color);
+    mat.needsUpdate = true;
+  };
+  const sources: THREE.Texture[] = [];
+  let hdrEnv: THREE.Texture | null = null, hdrBg: THREE.Texture | null = null;
+  Promise.all([new HDRLoader().loadAsync(B + "construction_yard.hdr"),
+    ...["gravelly_sand_diff", "gravelly_sand_nor_gl", "gravelly_sand_rough", "red_brick_diff", "red_brick_nor_gl", "clay_roof_tiles_diff", "clay_roof_tiles_nor_gl"]
+      .map((n) => tl.loadAsync(`${B}${n}.jpg`))])
+    .then(([hdr, gc, gn, gr, bc, bn, rc, rn]) => {
+      sources.push(hdr, gc, gn, gr, bc, bn, rc, rn);
+      if (gone) return;
+      hdr.mapping = THREE.EquirectangularReflectionMapping;
+      hdrEnv = pmrem.fromEquirectangular(hdr).texture; hdrBg = hdr;
+      scene.environment = hdrEnv; scene.background = hdr; sky.visible = false;
+      renderer.toneMappingExposure = 1;
+      scene.fog = new THREE.Fog("#c9cfd3", 70, 400);
+      const city = scene.getObjectByName("kvarter"); if (city) city.visible = false;
+      swap(m.ground, { map: photo(gc, 130, 130, true), normalMap: photo(gn, 130, 130, false), roughnessMap: photo(gr, 130, 130, false) }, "#d9d2c6");
+      swap(m.soil, { map: photo(gc, 9, 6, true), normalMap: photo(gn, 9, 6, false) }, "#b3a48f");
+      swap(m.gravel, { map: photo(gc, 5, 3.5, true), normalMap: photo(gn, 5, 3.5, false) }, "#b9b4ab");
+      swap(m.brick, { map: photo(bc, 1, 1, true), normalMap: photo(bn, 1, 1, false) });
+      swap(m.brickStack, { map: photo(bc, 1.2, 1, true), normalMap: photo(bn, 1.2, 1, false) });
+      swap(m.tiles, { map: photo(rc, 5.2, 2.2, true), normalMap: photo(rn, 5.2, 2.2, false) });
+      m.tiles.roughness = 0.8;
+    })
+    .catch(() => { /* kodritat står kvar */ })
+    .finally(() => { assets = true; drawn = 0; });
   const size = () => {
     const w = Math.max(1, host.clientWidth), h = Math.max(1, host.clientHeight);
     renderer.setSize(w, h, false); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -636,7 +676,7 @@ export function createBuildScene(host: HTMLElement, opts: { progress: () => numb
     camera.lookAt(-Math.cos(turn) * shift, lerp(7, 5.5, p), Math.sin(turn) * shift);
 
     composer.render(dt);
-    if (drawn < 3 && ++drawn === 3) opts.onReady();
+    if (assets && drawn < 3 && ++drawn === 3) opts.onReady();
     if (active) raf = requestAnimationFrame(frame);
   };
 
@@ -648,7 +688,9 @@ export function createBuildScene(host: HTMLElement, opts: { progress: () => numb
     },
     setStill(on) { live.still = on; },
     dispose() {
-      active = false; cancelAnimationFrame(raf); ro.disconnect();
+      active = false; gone = true; cancelAnimationFrame(raf); ro.disconnect();
+      for (const t of sources) t.dispose();
+      (hdrEnv as THREE.Texture | null)?.dispose(); (hdrBg as THREE.Texture | null)?.dispose();
       scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (mesh.geometry && mesh.geometry !== BOX) mesh.geometry.dispose();
