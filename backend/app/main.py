@@ -127,7 +127,7 @@ async def _lifespan(_app: FastAPI):
                 from .db import repack_large_json, shrink_if_mostly_empty
                 got = repack_large_json()
                 if got["packed"]:
-                    print(f"[data] CAD-blad komprimerade: {got['packed']} rader, "
+                    print(f"[data] stora JSON-fält komprimerade: {got['packed']} rader, "
                           f"{got['saved_bytes'] // (1024 * 1024)} MB frigjort i databasen", flush=True)
                 shrunk = shrink_if_mostly_empty()
                 if shrunk:
