@@ -145,8 +145,10 @@ APP.price = (art, cust, qty = 1) => {
   if (!art) return null; const br = +art[4] || 0; const d = APP.discount(cust, art[2]);
   const net = br * (1 - d.pct / 100);
   // Cp = prisgrund (Prisgrund exempel) när den finns, annars antagande bruttopris × inköpsfaktor
-  const pg = APP.data.pg && APP.data.pg.pg[art[0]]; const real = pg && pg[0] > 0; const ink = real ? pg[0] : br * APP.settings.inkopsfaktor;
-  return { brutto: br, rabatt: d.pct, rabattFinns: d.found, netto: net, inkop: ink, inkopKalla: real ? 'prisgrund' : 'antagande', lager: pg ? pg[1] : null, marginal: net ? (net - ink) / net * 100 : null, summa: net * qty, inkSumma: ink * qty };
+  // art[5]: leverantörens pris (flödesbildens steg 7, pris på skaffning in) går före prisgrund och antagande
+  const lev = art[5] != null && +art[5] > 0 ? +art[5] : null;
+  const pg = APP.data.pg && APP.data.pg.pg[art[0]]; const real = lev == null && pg && pg[0] > 0; const ink = lev != null ? lev : real ? pg[0] : br * APP.settings.inkopsfaktor;
+  return { brutto: br, rabatt: d.pct, rabattFinns: d.found, netto: net, inkop: ink, inkopKalla: lev != null ? 'leverantör' : real ? 'prisgrund' : 'antagande', lager: pg ? pg[1] : null, marginal: net ? (net - ink) / net * 100 : null, summa: net * qty, inkSumma: ink * qty };
 };
 
 // ---------- nedladdning (capability) med kopiera-fallback ----------
@@ -264,6 +266,21 @@ APP.route = () => {
           + esc(spar.join('\n')) + '</pre><p class="small mute">Ladda om med tom cache (Cmd+Shift+R) om portalen nyss uppdaterades – en halvt cachad version ger ofta det här felet.</p></details>' : '');
   }
   window.scrollTo(0, 0);
+  APP.openExample(r);
+};
+// Guiden länkar till ett exempel som #vy?exempel=Knappens text (eller knappens id): vyn ritas, och knappen
+// trycks när den finns. Det gör att guidens "Visa exempel" öppnar exemplet direkt i stället för att be
+// användaren leta upp knappen. Parametern tas bort efteråt så att en omladdning inte trycker igen.
+APP.openExample = r => {
+  const ex = APP.hashParams().get('exempel'); if (!ex) return;
+  const want = ex.trim().toLowerCase(); let n = 0;
+  const find = () => document.getElementById(ex)
+    || [...document.querySelectorAll('#main button, #main a')].find(b => b.textContent.trim().toLowerCase() === want);
+  const t = setInterval(() => {
+    const b = find();
+    if (b) { clearInterval(t); try { history.replaceState(null, '', location.pathname + location.search + '#' + r); } catch (e) { /* fil-url */ } b.click(); b.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    else if (++n > 60) clearInterval(t);
+  }, 150);
 };
 // inbäddad i Dahls plattform (Lovable): ?embed=1 döljer portalens egen meny – plattformen har sin egen
 APP.embed = /[?&]embed=1\b/.test(location.search); if (APP.embed) document.documentElement.classList.add('embed');

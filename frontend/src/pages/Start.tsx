@@ -69,6 +69,12 @@ export default function StartPage() {
       <h1>{tr("Kom igång")}</h1>
       <p className="lead" style={{ maxWidth: 820 }}>{tr("Allt du kan göra i Dahl, var det finns och hur det går till. Börja direkt här, eller välj en funktion nedan.")}</p>
 
+      <Link to="/guide" className="start-guide">
+        <span className="start-guide-ic" aria-hidden="true">→</span>
+        <span><b>{tr("Ny här? Följ hela flödet i guiden")}</b>
+          <span className="muted small">{tr("Från förfrågan till hitrate i 25 steg, med ett exempel att öppna för varje del.")}</span></span>
+      </Link>
+
       <div className="card" ref={quickRef} style={{ marginTop: 14, padding: 16, maxWidth: 980 }}>
         <h2 style={{ marginTop: 0 }}>{tr("Läs en ritning nu")}</h2>
         <div className="row" style={{ gap: 14, flexWrap: "wrap", alignItems: "flex-end" }}>

@@ -171,7 +171,7 @@ M.render = (el) => {
   const A = S.an = analyze(S.proj);
   const cust = APP.customers.find(c => c.nr === S.cust) || APP.customers[0];
   const thr = APP.settings.reviewThreshold;
-  A.rows.forEach(r => { const o = S.ovr[r.key] || {}; if (o.qty != null) { r.qty = o.qty; r.src = 'Manuellt ändrad · ' + r.src; } if (o.rsk) { const a = APP.art(o.rsk); if (a) { r.art = a; r.status = 'Vald manuellt'; r.conf = 100; } } r.approved = !!o.ok; r.review = r.art && r.conf < thr && !r.approved; });
+  A.rows.forEach(r => { const o = S.ovr[r.key] || {}; if (o.qty != null) { r.qty = o.qty; r.src = 'Manuellt ändrad · ' + r.src; } if (o.rsk) { const a = APP.art(o.rsk); if (a) { r.art = a; r.status = 'Vald manuellt'; r.conf = 100; } } if (!o.rsk && o.levInk > 0 && o.levPris > 0 && (r.status === 'Leverantörsförfrågan' || r.status === 'Manuell hantering')) { r.art = [o.levArt || r.code || r.id, (o.levNamn || r.text || '').slice(0, 120), '', r.unit, o.levPris, o.levInk]; r.status = 'Pris från leverantör'; r.conf = 100; r.src = 'Leverantörens pris · ' + r.src; } r.approved = !!o.ok; r.review = r.art && r.conf < thr && !r.approved; });
   const priced = A.rows.filter(r => r.art && r.qty != null && !r.review);
   const nRev = A.rows.filter(r => r.review).length, nLev = A.rows.filter(r => r.status === 'Leverantörsförfrågan').length, nMan = A.rows.filter(r => r.status === 'Manuell hantering').length;
   const tot = priced.reduce((s, r) => s + (APP.price(r.art, cust, r.qty) || {}).summa, 0);
@@ -339,14 +339,28 @@ function tabGrans(T) {
   T.innerHTML = `<p class="mute">Objekt/aktivitet → levereras av → monteras/ansluts av → källa. Genererad ur meningar som anger ansvar i handlingen – granska mot AF.</p><div class="card scroll" style="padding:0"><table class="stack"><thead><tr><th>Objekt / aktivitet (ur handlingen)</th><th>Levereras av</th><th>Ansluts / monteras av</th><th>Utförs av</th><th>Källa</th></tr></thead><tbody>${B.map(b => `<tr><td>${esc(b.text)}</td><td>${esc(b.levererar || '–')}</td><td>${esc(b.ansluter || '–')}</td><td>${esc(b.utfor || '–')}</td><td class="mono">${esc(b.code)} s.${b.page}</td></tr>`).join('') || '<tr><td colspan="5" class="mute">Inga ansvarsangivelser hittades</td></tr>'}</tbody></table></div>`;
 }
 function tabLev(T, A) {
-  const L = A.rows.filter(r => r.status === 'Leverantörsförfrågan' || (r.status === 'Manuell hantering' && r.kind !== 'rör'));
+  const L = A.rows.filter(r => r.status === 'Leverantörsförfrågan' || r.status === 'Pris från leverantör' || (r.status === 'Manuell hantering' && r.kind !== 'rör'));
   const by = {}; L.forEach(r => { const f = (r.p && r.p.fabrikat) || 'Okänd leverantör'; (by[f] = by[f] || []).push(r); });
   const pre = S.proj.tb.prereq.slice(0, 8).map(p => '- ' + p.text).join('\n');
   T.innerHTML = Object.entries(by).map(([f, rs]) => {
     const txt = `Hej,\n\nVi önskar pris och leveranstid på nedanstående enligt förfrågningsunderlaget "${S.proj.name}".\n\n` + rs.map(r => `${r.id} (${r.code}) – ${r.qty ?? '?'} ${r.unit}\n${(r.full || r.text).trim()}\n`).join('\n') + `\nTekniska förutsättningar i projektet:\n${pre}\n\nMed vänlig hälsning\nDahl Sverige AB`;
-    return `<div class="card" style="margin-bottom:12px"><div class="row" style="justify-content:space-between"><h3>${esc(f)} – ${rs.length} position${rs.length > 1 ? 'er' : ''}</h3><button data-copy>Kopiera förfrågan</button></div><textarea readonly style="margin-top:8px;min-height:180px">${esc(txt)}</textarea></div>`;
+    // Steg 7: förfrågan ut, och leverantörens pris in. Med inköp och pris till kund blir positionen prissatt i offerten.
+    const svar = rs.map(r => { const o = S.ovr[r.key] || {}; return `<tr><td class="mono">${esc(r.id)}</td><td>${esc((r.text || '').slice(0, 70))}</td><td class="n">${r.qty ?? '?'} ${esc(r.unit || '')}</td>
+      <td><input data-lev="${esc(r.key)}" data-f="levArt" value="${esc(o.levArt || '')}" placeholder="Art.nr"></td>
+      <td><input data-lev="${esc(r.key)}" data-f="levInk" type="number" min="0" step="0.01" value="${o.levInk || ''}" placeholder="kr/enh"></td>
+      <td><input data-lev="${esc(r.key)}" data-f="levPris" type="number" min="0" step="0.01" value="${o.levPris || ''}" placeholder="kr/enh"></td>
+      <td>${r.status === 'Pris från leverantör' ? '<span class="tag t-ok">i offerten</span>' : '<span class="tag t-warn">väntar på svar</span>'}</td></tr>`; }).join('');
+    return `<div class="card" style="margin-bottom:12px"><div class="row" style="justify-content:space-between"><h3>${esc(f)} – ${rs.length} position${rs.length > 1 ? 'er' : ''}</h3><button data-copy>Kopiera förfrågan</button></div><textarea readonly style="margin-top:8px;min-height:180px">${esc(txt)}</textarea>
+      <h4 style="margin-top:12px">Leverantörens svar</h4><p class="small mute">Skriv in inköpspriset leverantören lämnade och priset till kund. Positionen prissätts då i offerten, med leverantörens pris som inköp.</p>
+      <div class="scroll"><table class="stack"><thead><tr><th>Pos</th><th>Benämning</th><th class="n">Mängd</th><th>Art.nr</th><th>Inköp/enh</th><th>Pris till kund/enh</th><th></th></tr></thead><tbody>${svar}</tbody></table></div></div>`;
   }).join('') || '<div class="ok">Allt matchat mot Dahls sortiment – inga leverantörsförfrågningar.</div>';
   T.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.closest('.card').querySelector('textarea').value); APP.toast('Förfrågan kopierad'); } catch (e) { APP.toast('Markera texten och kopiera manuellt'); } });
+  T.querySelectorAll('[data-lev]').forEach(i => i.onchange = () => {
+    const o = (S.ovr[i.dataset.lev] = S.ovr[i.dataset.lev] || {});
+    o[i.dataset.f] = i.dataset.f === 'levArt' ? i.value.trim() : (+i.value > 0 ? +i.value : null);
+    persist();
+    if (o.levInk > 0 && o.levPris > 0) { APP.toast('Leverantörens pris är inlagt i offerten'); M.render($('#main')); }
+  });
 }
 function tabOffert(T, A, cust, root) {
   const rows = A.rows.filter(r => r.art && r.qty != null && !r.review);

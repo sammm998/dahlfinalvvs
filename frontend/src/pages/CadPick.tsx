@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t as tr } from "../i18n";
+import { locale, t as tr } from "../i18n";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 
@@ -98,11 +98,13 @@ export default function CadPickPage() {
       <div className="list">
         {(rows ?? []).map((s) => (
           <article className="item" key={s.id}>
-            <div className="no" />
+            <div className="no cad-thumb" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 26 26" fill="none"><rect x="2.5" y="4.5" width="21" height="17" rx="2" stroke="currentColor" strokeWidth="1.3" /><path d="M6 17l5-6 4 4 3-3 3 5" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /><path d="M2.5 8.5h21" stroke="currentColor" strokeWidth="1.3" /></svg>
+            </div>
             <div>
               <Link className="ttl" to={`/cad/${s.id}`} style={{ fontSize: 18 }}>{s.name}</Link>
               <div className="sub">
-                {s.paper} · 1:{s.scale_ratio} · {s.entities} objekt
+                {s.paper} · 1:{s.scale_ratio} · {Number(s.entities || 0).toLocaleString(locale())} {tr("objekt")}
                 {s.drawing_id && <> · <Link to={`/mangda/${s.drawing_id}`}>{tr("utskriven ritning")}</Link></>}
               </div>
             </div>

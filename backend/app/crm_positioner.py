@@ -225,8 +225,11 @@ def satt_status(version_id: str, line_id: str, body: StatusIn,
            .filter(CrmOfferLine.version_id == v.id, CrmOfferLine.id == line_id).one_or_none())
     if rad is None:
         raise HTTPException(status_code=404, detail="Positionen finns inte")
-    from .crm_hitrate import _satt            # samma regler som för många positioner, med den utökbara listan
+    from .crm_hitrate import _satt, logga_utfall   # samma regler som för många positioner, med den utökbara listan
+    fore = rad.status
     _satt(db, rad, body.status, body.forlust_orsak, body.konkurrent, body.prisskillnad_sek)
+    if rad.status != fore or rad.status == "forlorad":
+        logga_utfall(db, v, [rad], user)
     db.commit()
     return _rad_dict(rad)
 

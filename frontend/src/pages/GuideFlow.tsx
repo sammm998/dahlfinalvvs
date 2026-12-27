@@ -1,0 +1,116 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { t as tr } from "../i18n";
+import { EXAMPLE_TOUR, LANES, type FlowStep } from "./guideFlow";
+
+/* Guiden: hela flödet från förfrågan till hitrate, som på flödesbilden, med var varje steg görs här och ett
+ * exempel att öppna. Överst en karta över alla steg i sina fyra delar; ett klick på ett steg rullar till
+ * beskrivningen. Därunder exempelprojektet, en väg genom flödet med exempel som redan finns i plattformen. */
+
+const STATUS: Record<FlowStep["status"], { label: string; cls: string }> = {
+  klart: { label: "Klart i plattformen", cls: "ok" },
+  simulerat: { label: "Simulerad koppling", cls: "sim" },
+  delvis: { label: "Delvis", cls: "part" },
+};
+
+export default function GuideFlowPage() {
+  const [hl, setHl] = useState<string>(() => window.location.hash.replace(/^#/, ""));
+  useEffect(() => {
+    if (!hl) return;
+    const el = document.getElementById(`steg-${hl}`);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const t0 = window.setTimeout(() => setHl(""), 2400);
+    return () => window.clearTimeout(t0);
+  }, [hl]);
+  const go = (id: string) => { history.replaceState(null, "", `#${id}`); setHl(id); };
+  const all = LANES.flatMap(l => l.steps);
+  const n = (s: FlowStep["status"]) => all.filter(x => x.status === s).length;
+
+  return (
+    <main className="gf">
+      <header className="gf-hero">
+        <div className="gf-eyebrow">{tr("Guide")}</div>
+        <h1>{tr("Från förfrågan till hitrate")}</h1>
+        <p className="lead">{tr("Hela flödet i plattformen, steg för steg: vad som händer, var du gör det och ett exempel du kan öppna direkt utan egna filer. Stegen följer flödesbilden för den digitala projektplattformen.")}</p>
+        <div className="gf-stats">
+          <div><b>{all.length}</b><span>{tr("steg")}</span></div>
+          <div><b>{LANES.length}</b><span>{tr("delar")}</span></div>
+          <div><b>{n("klart")}</b><span>{tr("klara")}</span></div>
+          <div><b>{n("simulerat")}</b><span>{tr("med simulerad koppling")}</span></div>
+        </div>
+        <div className="gf-legend">
+          <span><i className="gf-dot crm" />{tr("Skriver till CRM")}</span>
+          <span><i className="gf-dot ext" />{tr("Extern part agerar")}</span>
+          <span><i className="gf-dot sim" />{tr("Simulerad koppling (M3, leverantör)")}</span>
+        </div>
+      </header>
+
+      <section className="gf-map" aria-label={tr("Flödeskarta")}>
+        {LANES.map(l => (
+          <div key={l.id} className={`gf-lane ${l.tone}`}>
+            <div className="gf-lanehead"><b>{tr(l.title)}</b><span>{tr(l.sub)}</span></div>
+            <ol className="gf-nodes">
+              {l.steps.map(s => (
+                <li key={s.id}>
+                  <button type="button" className={`gf-node${s.extern ? " ext" : ""}${s.status !== "klart" ? " " + STATUS[s.status].cls : ""}`}
+                    onClick={() => go(s.id)} title={tr(s.bild)}>
+                    <span className="gf-n">{s.n}</span>
+                    <span className="gf-t">{tr(s.title)}</span>
+                    {s.crm && <span className="gf-crm">CRM</span>}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ))}
+      </section>
+
+      <section className="gf-tour">
+        <div className="gf-sechead">
+          <h2>{tr("Exempelprojektet")}</h2>
+          <p className="muted">{tr("Gå igenom flödet med exempel som redan finns i plattformen. Varje knapp öppnar exemplet direkt.")}</p>
+        </div>
+        <ol className="gf-tourlist">
+          {EXAMPLE_TOUR.map((e, i) => (
+            <li key={i}>
+              <span className="gf-tn">{e.n}</span>
+              <div className="gf-tb"><b>{tr(e.title)}</b><span>{tr(e.text)}</span></div>
+              <Link className="gf-btn" to={e.to}>{tr("Öppna exemplet")} →</Link>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {LANES.map(l => (
+        <section key={l.id} className={`gf-part ${l.tone}`}>
+          <div className="gf-sechead">
+            <div className="gf-eyebrow">{tr(l.sub)}</div>
+            <h2>{tr(l.title)}</h2>
+          </div>
+          <div className="gf-cards">
+            {l.steps.map(s => (
+              <article key={s.id} id={`steg-${s.id}`} className={`gf-card${hl === s.id ? " hl" : ""}`}>
+                <div className="gf-cardhead">
+                  <span className="gf-num">{s.n}</span>
+                  <h3>{tr(s.title)}</h3>
+                  {s.crm && <span className="gf-crm">CRM</span>}
+                  <span className={`gf-status ${STATUS[s.status].cls}`}>{tr(STATUS[s.status].label)}</span>
+                </div>
+                <p className="gf-bild">{tr(s.bild)}</p>
+                <ol className="gf-steps">{s.gor.map((g, i) => <li key={i}>{tr(g)}</li>)}</ol>
+                {s.not && <p className="gf-note">{tr(s.not)}</p>}
+                <div className="gf-actions">
+                  {s.to && <Link className="gf-btn pri" to={s.to.to}>{tr("Öppna")} {tr(s.to.label)}</Link>}
+                  {s.exempel && <Link className="gf-btn" to={s.exempel.to}>{tr(s.exempel.label)}</Link>}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      ))}
+      <p className="muted small" style={{ marginTop: 32 }}>
+        {tr("Allt du kan göra i plattformen, funktion för funktion, står under")} <Link to="/start">{tr("Kom igång")}</Link>.
+      </p>
+    </main>
+  );
+}

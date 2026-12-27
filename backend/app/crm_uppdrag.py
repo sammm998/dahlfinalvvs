@@ -162,16 +162,35 @@ def _tillverkarens_adresser(db: Session) -> list[str]:
     return sorted(ut)
 
 
+KANALER = {"m3": ("till_m3", "direkt till M3"), "webbshop": ("till_webbshop", "via webbshoppen")}
+
+
+def _kanal(o: CrmOrder) -> str:
+    return next((k for k, (st, _) in KANALER.items() if st == o.status), "")
+
+
 def _order_dict(o: CrmOrder) -> dict:
     return {"id": o.id, "version_id": o.version_id, "deal_id": o.deal_id, "skapad_av": o.skapad_av,
-            "rader": o.rader, "summa_sek": o.summa_sek, "status": o.status,
+            "rader": o.rader, "summa_sek": o.summa_sek, "status": o.status, "kanal": _kanal(o),
             "prefab": [r for r in (o.rader or []) if r.get("prefab")],
             "created_at": o.created_at.isoformat() if o.created_at else None}
 
 
+class BestallIn(BaseModel):
+    kanal: str = "m3"          # steg 21: direkt till M3 eller via webbshoppen
+
+
 @router.post("/offers/{version_id}/bestallning", status_code=201)
-def registrera_bestallning(version_id: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    """Säljaren bekräftar beställningen. Ett andra anrop för samma version ger samma beställning, aldrig en ny."""
+def registrera_bestallning(version_id: str, body: BestallIn | None = None, db: Session = Depends(get_db),
+                           user: User = Depends(current_user)):
+    """Säljaren bekräftar beställningen. Ett andra anrop för samma version ger samma beställning, aldrig en ny.
+
+    Steg 21: ordern går digitalt den vanliga vägen, direkt till M3 eller via webbshoppen. Säljaren knackar
+    inte in den; orderfilen (GET /orders/{id}/orderfil) är det som läses in där.
+    """
+    kanal = (body.kanal if body else "m3").strip().lower()
+    if kanal not in KANALER:
+        raise HTTPException(422, "Kanalen ska vara m3 eller webbshop")
     forbid_read_only(user)
     from fastapi.responses import JSONResponse
     from .crm_positioner import bestallningsunderlag
@@ -183,7 +202,8 @@ def registrera_bestallning(version_id: str, db: Session = Depends(get_db), user:
     if finns:
         return JSONResponse(status_code=200, content={**_order_dict(finns), "redan_registrerad": True})
     u = bestallningsunderlag(version_id, db, user)
-    o = CrmOrder(version_id=v.id, deal_id=deal.id, skapad_av=user.email, rader=u["poster"], summa_sek=u["summa_sek"])
+    o = CrmOrder(version_id=v.id, deal_id=deal.id, skapad_av=user.email, rader=u["poster"], summa_sek=u["summa_sek"],
+                 status=KANALER[kanal][0])
     db.add(o)
     try:
         db.flush()
@@ -192,8 +212,9 @@ def registrera_bestallning(version_id: str, db: Session = Depends(get_db), user:
         finns = db.query(CrmOrder).filter(CrmOrder.version_id == v.id).first()
         return JSONResponse(status_code=200, content={**_order_dict(finns), "redan_registrerad": True})
     svc.log_event(db, deal, "event", f"Beställning registrerad: {len(u['poster'])} positioner, {u['summa_sek']} kr"
-                  + (f", {u['avvikelser']} avvikelser mot kundens val" if u.get("avvikelser") else ""),
-                  actor=_owner_user(db, user), data={"order_id": o.id})
+                  + (f", {u['avvikelser']} avvikelser mot kundens val" if u.get("avvikelser") else "")
+                  + f", order {KANALER[kanal][1]}",
+                  actor=_owner_user(db, user), data={"order_id": o.id, "kanal": kanal})
     # 07.25, 08.02: först nu, när säljaren bekräftat, får kunden orderbekräftelsen
     acc = (db.query(CrmAcceptance).filter(CrmAcceptance.offer_version_id == v.id)
            .order_by(CrmAcceptance.accepted_at.desc()).first())
@@ -222,6 +243,30 @@ def lista_bestallningar(deal_id: str, db: Session = Depends(get_db), user: User 
     deal = _deal_or_404(db, user, deal_id)
     return {"poster": [_order_dict(o) for o in db.query(CrmOrder).filter(CrmOrder.deal_id == deal.id)
                        .order_by(CrmOrder.created_at).all()]}
+
+
+@router.get("/orders/{order_id}/orderfil")
+def orderfil(order_id: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Orderraderna som fil för M3 eller webbshoppen: artikel (RSK), benämning, antal, enhet och pris per rad.
+
+    Semikolonseparerad med en rubrikrad, så att den går att läsa in utan att någon skriver om den för hand.
+    """
+    from fastapi.responses import Response
+    o = db.get(CrmOrder, order_id)
+    if o is None:
+        raise HTTPException(404, "Beställningen finns inte")
+    deal = _deal_or_404(db, user, o.deal_id)
+    def cell(x) -> str:
+        t = str(x if x is not None else "").replace(";", ",").replace("\n", " ")
+        return "'" + t if t[:1] in ("=", "+", "-", "@") else t
+    rader = ["Rad;Pos;Artikel (RSK);Benämning;Antal;Enhet;Pris (kr)"]
+    for i, p in enumerate(o.rader or [], start=1):
+        rader.append(";".join(cell(x) for x in (i, p.get("pos", ""), p.get("rsk", ""), p.get("beskrivning", ""),
+                                                 f"{float(p.get('antal') or 0):g}", p.get("enhet", ""), p.get("pris_sek", 0))))
+    namn = "".join(c if c.isascii() and c.isalnum() else "_" for c in (deal.title or "order"))[:60]
+    kanal = _kanal(o) or "m3"
+    return Response("\r\n".join(rader) + "\r\n", media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="order_{kanal}_{namn}.csv"'})
 
 
 # ---------------------------------------------------------------- leveransens kostnader och datum
