@@ -48,7 +48,7 @@ MOTOR_FUNCS = [
     ("GET", "/api/motor/artiklar/{rsk}", "En artikel i prisfilen på RSK-nummer", [], None, ["motor", "artikel"]),
     ("GET", "/api/motor/mangd/demo", "Mängdning och materialoffert för demoprojektet: teknisk beskrivning och ritningar lästa tillsammans, positioner, flaggor, gränsdragning och offert", [], None, ["motor", "mängdning", "offert", "teknisk beskrivning"]),
     ("POST", "/api/motor/mangd", "Mängdning och materialoffert: teknisk beskrivning (tb) och ritningar (ritning) som filer ger mängdlista, flaggor och offert", ["kund"], "formulär/fil", ["motor", "mängdning", "offert"]),
-    ("POST", "/api/motor/radiator", "Radiatorkorsning mot Altech enligt Golden Standard (H200 till Altech Konvektor, närmaste kortare längd): rader som text i rader, eller en radiatorlista som fil", [], ["rader"], ["motor", "radiator", "altech", "korsning", "prixel"]),
+    ("POST", "/api/motor/radiator", "Radiatorkorsning mot Altech enligt Golden Standard (H200 till Altech Konvektor, närmaste kortare längd): rader är en lista med en radiator per rad, t.ex. [\"12 st GRAD 40 V 11-304 Plan 3\"], eller en radiatorlista som fil", [], ["rader"], ["motor", "radiator", "altech", "korsning", "prixel"]),
     ("GET", "/api/motor/badrum/demo", "Badrum till Alterna, demo: byggbeskrivningens krav tolkade och matchade mot Alternas sortiment", [], None, ["motor", "badrum", "alterna"]),
     ("POST", "/api/motor/badrum", "Badrum till Alterna: krav ur byggbeskrivningen (rader: krav, antal) matchas mot Alternas sortiment med likvärdighet", [], ["rader"], ["motor", "badrum", "alterna", "likvärdig"]),
     ("GET", "/api/motor/besparing", "Besparingskalkyl för färdiga upphängningar (Dahl Prefab) mot traditionell montering: n upphängningar, meter stråk", ["n", "meter"], None, ["motor", "besparing", "prefab", "upphängning", "smart hangers"]),
@@ -56,7 +56,7 @@ MOTOR_FUNCS = [
     ("GET", "/api/motor/kam", "KAM-kalkylen: kundens totaler för den årliga prisförhandlingen", [], None, ["motor", "kam", "förhandling"]),
     ("GET", "/api/motor/kam/grupper", "KAM: kalkylgrupper med rabatt nu och ny, månadspris och kundens volym", ["q", "limit"], None, ["motor", "kam", "kalkylgrupp", "rabatt"]),
     ("POST", "/api/motor/kam/berakna", "KAM: räkna om med nya rabatter per kalkylgrupp (rabattNy) utan att spara", [], ["rabattNy"], ["motor", "kam", "simulera", "rabatt"]),
-    ("GET", "/api/motor/krav", "Kravspårningen: varje krav ur Dahls underlag, var det är löst och vad som återstår", [], None, ["motor", "krav", "status"]),
+    ("GET", "/api/motor/krav", "Kravspårningen: varje krav ur Dahls underlag, var det är löst och vad som återstår. status=ej-klar ger bara det som inte är klart, status=Delvis bara delvis lösta, q=ord filtrerar", ["status", "q"], None, ["motor", "krav", "status"]),
 ]
 
 _MAP: list[dict] | None = None

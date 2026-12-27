@@ -180,6 +180,8 @@ async function radiator(body, q) {
       for (const sn of wb.SheetNames) rows = rows.concat(RD.rowsFromTable(X.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: null }), f.filename, sn)); }
     else if (/\.txt$/i.test(f.filename)) f.buffer.toString('utf8').split(/\r?\n/).forEach((l, i) => { const r = RD.lineRow(l, i, f.filename, null, i + 1); if (r) rows.push(r); }); }
   const j = body.json || {};
+  // en lista som text ("12 st … \n 4 st …") är lika mycket en lista som en array: ta den som rader
+  if (typeof j.rader === 'string') j.rader = j.rader.split(/\r?\n|;/).map(l => l.trim()).filter(Boolean);
   if (Array.isArray(j.rader)) j.rader.forEach((l, i) => { const r = typeof l === 'string' ? RD.lineRow(l, i, 'API', null, i + 1) : l; if (r) rows.push(r); });
   if (!rows.length && j.exempel === 'explora') rows = (await w.APP.getJSON('data/rad_explora.json')).rows;
   if (!rows.length) throw new HttpError(400, 'inga radiatorrader: skicka Excel/CSV i "fil" eller {"rader": ["12 st GRAD 40 V 11-304 Plan 3", …]}');
@@ -195,7 +197,8 @@ async function radiator(body, q) {
 
 // ---------- badrum, hängare, KAM, krav ----------
 async function badrum(body) {
-  const w = await RT.boot(); const B = w.APP.mods.badrum; const rows = (body.json && body.json.rader) || [];
+  const w = await RT.boot(); const B = w.APP.mods.badrum; let rows = (body.json && body.json.rader) || [];
+  if (typeof rows === 'string') rows = rows.split(/\r?\n|;/).map(l => l.trim()).filter(Boolean);
   if (!rows.length) throw new HttpError(400, '{"rader": [{"krav": "WC-stol vägghängd …", "antal": 1}]}');
   // varje rad: förslag, kandidater och (om "facit" skickas med) jämförelsen mot det manuella facit
   return { json: rows.map(r => toPlain(B.row(typeof r === 'string' ? { krav: r, antal: 1 } : r))) };
@@ -265,7 +268,11 @@ const ROUTES = [
   ['POST', /^\/hangare$/, hangers],
   ['GET', /^\/kam(?:\/([\w-]+))?$/, (b, q, m) => kam(m[1] || '', b, q)],
   ['POST', /^\/kam(?:\/([\w-]+))?$/, (b, q, m) => kam(m[1] || 'berakna', b, q)],
-  ['GET', /^\/krav$/, async () => { const w = await RT.boot(); return { json: w.APP.mods.krav.rows.map(r => ({ datum: r[0], kalla: r[1], krav: r[2], modul: r[3], status: r[4], kommentar: r[5] || '' })) }; }]
+  // ?status=Delvis (eller ej-klar: allt som inte är Klart) och ?q=ord, så att en fråga om det som återstår får just det
+  ['GET', /^\/krav$/, async (b, q) => { const w = await RT.boot(); const st = (q.get('status') || '').toLowerCase(); const ord = (q.get('q') || '').toLowerCase();
+    return { json: w.APP.mods.krav.rows.map(r => ({ datum: r[0], kalla: r[1], krav: r[2], modul: r[3], status: r[4], kommentar: r[5] || '' }))
+      .filter(r => !st || (st === 'ej-klar' || st === 'ej klar' ? !/^klar/i.test(r.status) : r.status.toLowerCase().startsWith(st)))
+      .filter(r => !ord || (r.krav + ' ' + r.kommentar + ' ' + r.modul).toLowerCase().includes(ord)) }; }]
 ];
 let VER = null;
 function artifactVersion() { if (VER) return VER; const h = require('crypto').createHash('sha256'); for (const f of fs.readdirSync(RT.ART).filter(f => /\.(js|html)$/.test(f)).sort()) h.update(fs.readFileSync(path.join(RT.ART, f))); return (VER = h.digest('hex').slice(0, 12)); }

@@ -400,7 +400,9 @@ export default function App() {
   // a trailing slash is the same page: without this, /dokumentation/ fell through and got the app's sidebar
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   const PUBLIC = ["", "/", "/login", "/dokumentation", "/priser", "/om-oss", "/hur-det-funkar", "/utbildning",
-                  "/kontakt", "/plattformen", "/vpr", "/architecture"];
+                  "/kontakt", "/plattformen", "/vpr", "/architecture",
+                  // certifikatkontrollen är för den som inte har konto, och den förra startsidan har egen meny
+                  "/verifiera", "/klassisk"];
   // Akademins kurser och föreläsningar ligger under /utbildning och bär sin egen ram, precis som katalogen.
   // kundportalen är kundens egen sida: ingen sidopanel, ingen ridå, egen inloggning
   if (path === "/kund" || path.startsWith("/kund/")) return ROUTES;
