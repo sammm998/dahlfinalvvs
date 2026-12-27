@@ -148,9 +148,24 @@ def andra_antal(version_id: str, line_id: str, body: AntalIn, db: Session = Depe
     return {"id": r.id, "antal": r.antal, "antal_bestalld": r.antal_bestalld}
 
 
+def _tillverkarens_adresser(db: Session) -> list[str]:
+    """Tillverkarkontona ur Prefab Avlopp (adresser eller @domän). En domän blir de registrerade användarna i den."""
+    from .avlopp_api import TILLVERKARE, _varde
+    from .db import User as _U
+    ut: set[str] = set()
+    for k in _varde(db, TILLVERKARE).get("konton") or []:
+        k = str(k).strip().lower()
+        if k.startswith("@"):
+            ut.update(u.email.lower() for u in db.query(_U).filter(_U.email.ilike("%" + k)).all())
+        elif "@" in k:
+            ut.add(k)
+    return sorted(ut)
+
+
 def _order_dict(o: CrmOrder) -> dict:
     return {"id": o.id, "version_id": o.version_id, "deal_id": o.deal_id, "skapad_av": o.skapad_av,
             "rader": o.rader, "summa_sek": o.summa_sek, "status": o.status,
+            "prefab": [r for r in (o.rader or []) if r.get("prefab")],
             "created_at": o.created_at.isoformat() if o.created_at else None}
 
 
@@ -182,6 +197,18 @@ def registrera_bestallning(version_id: str, db: Session = Depends(get_db), user:
     # 07.25, 08.02: först nu, när säljaren bekräftat, får kunden orderbekräftelsen
     acc = (db.query(CrmAcceptance).filter(CrmAcceptance.offer_version_id == v.id)
            .order_by(CrmAcceptance.accepted_at.desc()).first())
+    # U4/G4: valda prefab-positioner blir en order till tillverkaren (Knappens)
+    pre = [p for p in u["poster"] if p.get("prefab")]
+    if pre:
+        mottagare = _tillverkarens_adresser(db)
+        text = (f"Order från Dahl, {deal.title}: " + "; ".join(f"{p['antal']:g} {p['enhet']} {p['beskrivning']}" for p in pre)
+                + f". Ordervärde {sum(p['pris_sek'] for p in pre)} kr.")
+        for adr in mottagare:
+            svc.email_provider().send(db, adr, f"Prefab-order: {deal.title}", text, deal.id)
+        svc.log_event(db, deal, "event", f"Order till Knappens: {len(pre)} prefab-positioner, "
+                      f"{sum(p['pris_sek'] for p in pre)} kr" + (f", skickad till {len(mottagare)} mottagare" if mottagare
+                      else " – ingen tillverkaradress är registrerad, ordern skickas manuellt"),
+                      actor=_owner_user(db, user), data={"order_id": o.id})
     if acc is not None and acc.email:
         svc.email_provider().send(db, acc.email, "Orderbekräftelse",
                                   f"Tack {acc.name}. Vi bekräftar beställningen: {len(u['poster'])} positioner, "

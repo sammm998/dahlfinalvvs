@@ -52,7 +52,7 @@ function Guard({ children }: { children: JSX.Element }) {
 }
 
 /* Kalkylportalens och CRM:ets vyer i plattformens egen meny, grupperade efter arbetsuppgift. Det plattformen
- * redan har (Mängda, KAM, radiatorlistan, SmartHangers i projektet) finns bara i sin plattformsversion, så att
+ * redan har (Mängda, KAM, radiatorlistan) finns bara i sin plattformsversion, så att
  * ingenting står två gånger. Vyerna under /portal ritas inbäddade utan portalens egen meny. */
 type NavItem = { to: string; label: string };
 function navGroups(): { key: string; label: string; title: string; icon: JSX.Element; items: NavItem[] }[] {
@@ -64,7 +64,8 @@ function navGroups(): { key: string; label: string; title: string; icon: JSX.Ele
       { to: "/portal#krav", label: tr("Kravspårning") },
       { to: "/portal#data", label: tr("Data & antaganden") },
     ] },
-    { key: "prefab", label: tr("Prefab"), title: tr("Prefab Avlopp och besparing"), icon: <IconPrefab />, items: [
+    { key: "prefab", label: tr("Prefab"), title: tr("Smart Hangers, Prefab Avlopp och besparing"), icon: <IconPrefab />, items: [
+      { to: "/portal#hangers", label: tr("Smart Hangers") },
       { to: "/portal#avlopp", label: tr("Prefab Avlopp") },
       { to: "/portal#besparing", label: tr("Besparingskalkyl") },
     ] },

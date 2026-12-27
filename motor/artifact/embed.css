@@ -59,9 +59,8 @@ html.embed .tag{box-shadow:none}
 html.embed .note{border-left-color:#8a5a00;background:#fdf3e0;box-shadow:none}
 html.embed a{color:var(--dahl)}
 
-/* utvecklingsraden som plattformens varningar */
-html.embed .devbar{position:static;background:#fdf3e0;border:1px solid #f1dfb8;border-radius:12px;color:#8a5a00;margin:0 0 20px;box-shadow:none}
-html.embed .devbar b{color:#8a5a00}
+/* inga utvecklingsvarningar i plattformen; startvärdena ändras under Data & antaganden */
+html.embed .devbar{display:none!important}
 
 /* sidrubriken som plattformens sidrubrik, utan portalens accentstreck */
 html.embed h1{font:500 clamp(26px,2.4vw,36px)/1.08 var(--display)!important;letter-spacing:-.03em!important;color:var(--ink)!important;text-transform:none}

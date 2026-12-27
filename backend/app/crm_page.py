@@ -140,7 +140,7 @@ PAGE = """<!doctype html>
    <div><div class="meta">Moms 25 %</div><div id="moms"></div></div>
    <div><div class="meta">Totalt inkl. moms</div><div id="tot1"></div></div></div>
   <div class="meta" id="giltig" style="margin-top:8px"></div>
-  <div class="btns no-print"><a class="s" href="#" id="pdf" style="text-decoration:none;display:inline-block">Ladda ner PDF</a><button class="s" type="button" onclick="window.print()">Skriv ut</button></div>
+  <div class="btns no-print"><a class="s" href="#" id="pdf" style="text-decoration:none;display:inline-block">Ladda ner PDF</a><a class="s" href="#" id="xlsx" style="text-decoration:none;display:inline-block">Ladda ner Excel</a><button class="s" type="button" onclick="window.print()">Skriv ut</button></div>
  </div>
  <div class="card"><h2>Offertrader</h2>
   <table><thead><tr><th>Nr</th><th>Beskrivning</th><th class="r">Antal</th><th>Enhet</th><th class="r">Pris</th></tr></thead><tbody id="rows"></tbody></table>
@@ -242,6 +242,7 @@ async function load(){
   if(data.ny_version_nummer){ const b = document.getElementById("banner"); b.style.display = "block"; b.textContent = "En nyare version (v" + data.ny_version_nummer + ") finns. Be säljaren om den nya länken."; }
   renderLines(s); renderOptions(s); totals(s);
   document.getElementById("pdf").href = "/o/" + TOKEN + "/pdf";
+  document.getElementById("xlsx").href = "/o/" + TOKEN + "/excel";
   if(data.status !== "skickad"){ document.getElementById("decide").innerHTML = "<p>Offerten är " + esc(data.status) + ".</p>"; }
   loadThread(); drawScene(); laddaPositioner();
 }
@@ -400,6 +401,47 @@ def customer_pdf(token: str, db: Session = Depends(get_db)):
                     headers={"content-disposition": f'attachment; filename="offert-v{v.number}.pdf"'})
 
 
+def offer_xlsx_bytes(snapshot: dict) -> bytes:
+    """Steg 15: offerten som Excel. Samma kundsäkra fält som PDF:en - inköp och marginal finns inte i snapshoten."""
+    import io
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Offert"
+    for label, key in (("Offert", "titel"), ("Kund", "kund"), ("Projekt", "projekt"), ("Giltig till", "giltig_till")):
+        ws.append([label, snapshot.get(key, "")])
+    ws["A1"].font = Font(bold=True)
+    ws.append([])
+    ws.append(["Pos", "RSK", "Beskrivning", "Antal", "Enhet", "Pris (kr)"])
+    for c in ws[ws.max_row]:
+        c.font = Font(bold=True)
+    for r in snapshot.get("rader", []):
+        ws.append([r.get("post", ""), r.get("rsk", ""), r.get("beskrivning", ""), r.get("antal", ""), r.get("enhet", ""),
+                   r.get("pris_sek", 0)])
+    ws.append([])
+    for label, key in (("Summa exkl. moms", "total_sek"), ("Moms 25 %", "moms_sek"), ("Totalt inkl. moms", "totalt_inkl_moms_sek")):
+        ws.append(["", "", "", "", label, snapshot.get(key, 0)])
+    if snapshot.get("villkor"):
+        ws.append([]); ws.append(["Villkor", snapshot["villkor"]])
+    for col, w in zip("ABCDEF", (8, 11, 48, 9, 18, 14)):
+        ws.column_dimensions[col].width = w
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@page.get("/o/{token}/excel")
+def customer_xlsx(token: str, db: Session = Depends(get_db)):
+    link = svc.resolve_link(db, token)
+    v = db.get(CrmOfferVersion, link.offer_version_id)
+    return Response(offer_xlsx_bytes(v.snapshot_json), media_type=_XLSX,
+                    headers={"content-disposition": f'attachment; filename="offert-v{v.number}.xlsx"'})
+
+
 class CommentIn(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
 
@@ -413,6 +455,18 @@ def internal_pdf(version_id: str, db: Session = Depends(get_db), user: User = De
     if (user.role or "member") != "admin" and deal.owner_id != user.id:
         raise HTTPException(status_code=404, detail="Offerten finns inte")
     return Response(offer_pdf_bytes(v.snapshot_json), media_type="application/pdf")
+
+
+@page.get("/api/crm/offers/{version_id}/excel")
+def internal_xlsx(version_id: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    v = db.get(CrmOfferVersion, version_id)
+    if v is None:
+        raise HTTPException(status_code=404, detail="Offerten finns inte")
+    deal = db.get(CrmDeal, v.deal_id)
+    if (user.role or "member") != "admin" and deal.owner_id != user.id:
+        raise HTTPException(status_code=404, detail="Offerten finns inte")
+    return Response(offer_xlsx_bytes(v.snapshot_json), media_type=_XLSX,
+                    headers={"content-disposition": f'attachment; filename="offert-v{v.number}.xlsx"'})
 
 
 class MotorPdfIn(BaseModel):

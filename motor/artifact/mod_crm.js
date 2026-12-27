@@ -219,7 +219,7 @@ async function tabOfferter(body, d, el) {
   body.innerHTML = vs.map(o => `<div class="card" style="margin:8px 0"><b>Version ${o.number}</b> · ${esc(o.status)} · ${fmt(o.snapshot.total_sek)} exkl. moms
       ${o.snapshot.optioner && o.snapshot.optioner.length ? '<div class="mute">Optioner: ' + o.snapshot.optioner.map(x => esc(x.namn) + ' ' + fmt(x.pris_sek)).join(', ') + '</div>' : ''}
       ${o.internal ? '<div class="mute">Internt: TB ' + fmt(o.internal.tb_sek) + ' (visas bara här)</div>' : ''}
-      <div class="btns" style="margin-top:6px"><button data-pdf="${esc(o.id)}">PDF</button><button data-links="${esc(o.id)}">Länkar</button></div>
+      <div class="btns" style="margin-top:6px"><button data-pdf="${esc(o.id)}">PDF</button><button data-xlsx="${esc(o.id)}">Excel</button><button data-links="${esc(o.id)}">Länkar</button></div>
       <div data-linkbox="${esc(o.id)}"></div></div>`).join('')
     + (vs.length > 1 ? `<div class="card"><h3>Jämför två versioner</h3><div class="row" style="gap:8px">
         <select id="cmpA">${vs.map(o => `<option value="${esc(o.id)}">v${o.number}</option>`).join('')}</select>
@@ -229,6 +229,12 @@ async function tabOfferter(body, d, el) {
     try { const r = await fetch('/api/crm/offers/' + b.dataset.pdf + '/pdf', { headers: { Authorization: 'Bearer ' + APP.token } });
       if (!r.ok) throw new Error('Kunde inte hämta PDF:en');
       const u = URL.createObjectURL(await r.blob()); const a = document.createElement('a'); a.href = u; a.download = 'offert.pdf'; a.click(); URL.revokeObjectURL(u);
+    } catch (e) { toastErr(e); }
+  });
+  body.querySelectorAll('[data-xlsx]').forEach(b => b.onclick = async () => {
+    try { const r = await fetch('/api/crm/offers/' + b.dataset.xlsx + '/excel', { headers: { Authorization: 'Bearer ' + APP.token } });
+      if (!r.ok) throw new Error('Kunde inte hämta Excel-filen');
+      const u = URL.createObjectURL(await r.blob()); const a = document.createElement('a'); a.href = u; a.download = 'offert.xlsx'; a.click(); URL.revokeObjectURL(u);
     } catch (e) { toastErr(e); }
   });
   body.querySelectorAll('[data-links]').forEach(b => b.onclick = async () => {
@@ -809,7 +815,7 @@ async function laddaOrsaker() {
   try { const r = await api('GET', '/hitrate/orsaker');
     (r.orsaker || []).forEach(o => { if (!ORSAKER.find(x => x[0] === o)) ORSAKER.push([o, orsakNamn(o)]); }); } catch (e) { /* grundlistan räcker */ }
 }
-const GRUPPNAMN = { global: 'Global brand', prioriterad: 'Prioriterat varumärke', ovrig: 'Övrigt' };
+const GRUPPNAMN = { global: 'Global brand', prioriterad: 'Prioriterat varumärke', ovrig: 'Övrigt', prefab: 'Prefab (Knappens)' };
 
 async function tabPositioner(body, d, el) {
   if (!d.offers.length) { body.innerHTML = '<p class="mute">Ingen offertversion ännu. Spara en från Mängdning &amp; offert.</p>'; return; }
@@ -911,7 +917,7 @@ async function tabPositioner(body, d, el) {
       { k: 'beskrivning', l: 'Vad erbjuds i stället', req: true },
       { k: 'fabrikat', l: 'Fabrikat', ph: 'Purmo, LK, Geberit …' },
       { k: 'grupp', l: 'Varumärkesgrupp', t: 'select', v: 'ovrig',
-        opt: [['global', 'Global brand'], ['prioriterad', 'Prioriterat varumärke'], ['ovrig', 'Övrigt']] },
+        opt: [['global', 'Global brand'], ['prioriterad', 'Prioriterat varumärke'], ['ovrig', 'Övrigt'], ['prefab', 'Prefab (Knappens)']] },
       { k: 'rsk', l: 'RSK-nummer' },
       { k: 'pris_sek', l: 'Pris (kr)', t: 'number', req: true },
     ], { spara: 'Lägg till', text: 'Alternativet ärver mängden från den föreskrivna positionen — samma behov, annan vara.' });
@@ -945,7 +951,7 @@ async function tabPositioner(body, d, el) {
       $('#regBest', body).onclick = async () => {
         try {
           const o = await api('POST', '/offers/' + v.id + '/bestallning', {});
-          $('#regUt', body).textContent = o.redan_registrerad ? 'Redan registrerad ' + (o.created_at || '').slice(0, 10) + ' – ingen ny beställning skapades.' : 'Registrerad. Kunden har fått orderbekräftelsen.';
+          $('#regUt', body).textContent = o.redan_registrerad ? 'Redan registrerad ' + (o.created_at || '').slice(0, 10) + ' – ingen ny beställning skapades.' : 'Registrerad. Kunden har fått orderbekräftelsen.' + (o.prefab && o.prefab.length ? ' Order till Knappens: ' + o.prefab.length + ' prefab-positioner.' : '');
         } catch (e) { toastErr(e); }
       };
     } catch (e) { toastErr(e); }

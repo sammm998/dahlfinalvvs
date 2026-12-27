@@ -135,9 +135,7 @@ AV.render = (el) => {
   el.innerHTML = `
   <div class="head"><div><h1>Prefab Avlopp</h1>
     <p>Kundens ritning → prefabricerad avloppsgroda: mängdning, stycklista, svetsar och kalkyl i samma flöde som Smart Hangers. Referensfall <b>typ 1 och typ 3</b> mot Knappens facit.${AV.typerLaddade ? '' : ' <span class="mute">Knappens stycklistor (data/avlopp_typer.json) är inte inlästa – ladda upp Dahls datapaket under Data &amp; antaganden.</span>'} Tillverkas och godkänns av Knappens Prefab AB.</p></div>
-    <div class="row"><span class="badge">prototyp</span></div></div>
-
-  <div class="note"><div><b>Arbetsmaterial, teknisk hypotes.</b> Inte produktionsklar geometri eller fastställd kravspec. Underlag och artiklar tillhör Knappens Prefab AB – sprids ej externt utan skriftligt godkännande. Fyll i nettopriser i stycklistan för rad-för-rad-kalkyl; tills dess används Knappens verifierade materialtotal.</div></div>
+</div>
 
   <div class="grid g4" style="margin:14px 0">
     <div class="card kpi"><div class="v">${nf0.format(grodor)}</div><div class="l">grodor i projektet (${types.map(t => t.antal + '× ' + t.namn.replace(/^\S+ (?=Typ)/, '')).join(', ')})</div></div>
@@ -388,6 +386,7 @@ function typView(T, t, el) {
     <div class="card kpi"><div class="v">${k.pris == null ? '–' : kr(k.pris)}</div><div class="l">pris per groda${AV.P ? ' vid TG ' + nf0.format(AV.P.tg) + ' %' : ''}</div></div>
     <div class="card kpi"><div class="v">${k.pris == null ? '–' : kr(k.pris * t.antal)}</div><div class="l">${t.antal} grodor i projektet</div></div>
   </div>
+  ${k.pris != null ? '<div class="btns" style="margin:-4px 0 14px"><button class="pri" id="avOffert" title="Knappens pris läggs in som alternativ under en föreskriven position i en CRM-offert (flödesbildens G2). Kunden väljer det som övriga positioner.">Lägg in i offert som alternativ</button></div>' : ''}
 
   <div class="grid g2">
     <div class="card">
@@ -441,6 +440,9 @@ function typView(T, t, el) {
   T.querySelectorAll('[data-val]').forEach(s => s.onchange = e => { (S.val[t.key] = S.val[t.key] || {})[e.target.dataset.val] = e.target.value; persist(); });
   const ub = $('#useBer', T); if (ub) ub.onclick = () => { S.prissrc = 'ber'; persist(); AV.render(el); };
   $('#reset', T).onclick = () => { S.ovr[t.key] = { pos: {}, svets: null }; persist(); AV.render(el); };
+  const ao = $('#avOffert', T); if (ao) ao.onclick = () => APP.tillOffert({
+    beskrivning: 'Prefab avloppsgroda ' + t.namn + (t.grod ? ' (' + t.grod + ')' : '') + ', färdigsvetsad från Knappens',
+    antal: t.antal, enhet: 'st', pris_sek: k.pris * t.antal, fabrikat: 'Knappens Prefab' });
   $('#csvStyck', T).onclick = () => dl(t.namn.replace(/\s+/g, '_') + '_stycklista.csv',
     [['Pos', 'Antal', 'Art.nr', 'Beskrivning', 'Dim', 'Kapmått (mm)', 'Netto', 'Summa']].concat(
       t.pos.map(r => [r.p, getAnt(t, r), r.art, r.besk, r.dim ? 'ø' + r.dim : '', r.dim ? getMm(t, r) : r.kap, PRIS[r.art] ?? '', r.dim ? '' : (PRIS[r.art] != null ? (PRIS[r.art] * getAnt(t, r)).toFixed(2) : '')])));
@@ -485,7 +487,6 @@ function grodView(T) {
   <div class="card scroll"><h3>Grodtyper (knappens.com/avloppsgrodor)</h3>
     <table><thead><tr><th>Typ</th><th class="n">Andel</th><th>Byggmetod</th><th class="n">Prio</th><th>Konsekvens för modulen</th></tr></thead><tbody>${rows}</tbody></table>
   </div>
-  <div class="note" style="margin-top:12px"><div>Filigran stöds först (störst volym). Fotgroda är nästa steg med IFC till betongfabriken. Modulen låter användaren välja grodtyp innan förslaget räknas fram.</div></div>
   <div class="card" style="margin-top:14px"><h3>Konstruktionsregler (bekräftade av Knappens)</h3>
     <ul class="small" style="margin:0;padding-left:20px;line-height:1.9">
       <li>Grodan dras fram till centrum stam</li>
@@ -513,7 +514,6 @@ function paramView(T, el) {
       <label class="small"><input type="radio" name="psrc" value="facit" ${S.prissrc === 'facit' ? 'checked' : ''}> Knappens verifierade materialtotal</label>
       <label class="small"><input type="radio" name="psrc" value="ber" ${S.prissrc === 'ber' ? 'checked' : ''}> Beräknat rad-för-rad ur prislistan</label>
     </div>
-    <p class="small mute" style="margin-top:8px">Fyll i nettopriser i stycklistan (Typ1/Typ3) för rad-för-rad-kalkyl. När Σ stämmer mot Knappens facit kan priskällan växlas hit.</p>
   </div>` : ''}
   ${admin ? `<div class="card" style="margin-top:14px"><h3>Vilka konton är tillverkare</h3>
     <p class="small mute">En e-postadress per rad. En rad som börjar med @ gäller en hel e-postdomän. Administratörer räknas alltid som tillverkare.</p>
