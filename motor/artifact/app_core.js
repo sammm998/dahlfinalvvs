@@ -79,6 +79,12 @@ APP.crm = async (method, path, body, bas) => {
   };
   APP.tema = satt;
   const start = () => {
+    // Inbäddad i plattformen: plattformen är ljus, så portalen och dess verktyg är det också (sparas inte som val).
+    if (document.documentElement.classList.contains('embed')) {
+      document.documentElement.dataset.theme = 'light';
+      document.querySelectorAll('iframe').forEach(f => { try { f.contentWindow.postMessage({ dahlTema: 'light' }, '*'); } catch (e) {} });
+      return;
+    }
     satt(las());
     const b = document.getElementById('temavxl');
     if (b) b.onclick = () => { const i = LAGEN.findIndex(l => l[0] === las()); satt(LAGEN[(i + 1) % LAGEN.length][0]); };

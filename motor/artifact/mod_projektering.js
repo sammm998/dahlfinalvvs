@@ -59,7 +59,9 @@
         '.pri,button.pri,#empty .emptybox button,.v3find button{background:linear-gradient(180deg,#0a5a8f,#004976)!important;color:#fff!important;border-color:#004976!important}' +
         '.seg button[aria-pressed=true],.v3bar .seg button[aria-pressed=true],#v3tour[aria-pressed=true]{background:#0d0d0d!important;color:#fff!important;box-shadow:none!important}' +
         'button:focus-visible,select:focus-visible,input:focus-visible{outline-color:#0d0d0d!important}' +
-        '#empty .emptybox{background:#fff;border-color:#ececec}' : '');
+        '#empty .emptybox{background:#fff;border-color:#ececec}' +
+        'button,.btn{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:500}' +
+        'h1,h2,h3{font-weight:500}' : '');
     d.head.appendChild(st);
     // Vision-läget saknar stabil selektor – dölj via text medan 3D-baren byggs
     const hideVision = () => { try { d.querySelectorAll('.v3bar button,.seg button').forEach(b => { if ((b.textContent || '').trim() === 'Vision') b.style.display = 'none'; }); } catch (e) {} };
