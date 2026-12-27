@@ -22,6 +22,8 @@ const CATS = [
   { k: 'Kommod', re: /kommod/i, need: ['KMD'], pref: ['AQU', 'TS1'] },
   { k: 'Handdukstork', re: /handd?u?k?s?tork|handukstork/i, need: ['TORK'], pref: ['ELTORK', '4K'] },
   { k: 'Krok', re: /krok/i, need: ['KROK'], pref: [] },
+  // reservhållaren är en egen artikel och ska inte bli en vanlig rullhållare (Alterna skriver RESERVPAPPH., RESV.PAPPHÅLL, RESERVHÅLL)
+  { k: 'Reservpappershållare', re: /reserv\w*(papp|rull|håll)/i, needRe: /RES(ERV|V\.)\S*(PAPP|HÅLL)/, not: ['DEL', 'KBN'], pref: [] },
   { k: 'Toalettrullehållare', re: /toalettrull|wc-?papp|pappershåll/i, need: ['PAPPHÅL'], not: ['RESERV', ' ML '], pref: [] },
   { k: 'Duschvägg', re: /dusch(vägg|hörna)/i, need: ['DHÖRN'], pref: ['KLAR', 'RAK'] },
   // fler delar av en våtrumsuppställning som Alternas register har (WC-stolar och blandare har det inte: manuell hantering)
@@ -31,7 +33,7 @@ const CATS = [
   { k: 'Duschslang', num: true, re: /duschslang/i, need: ['DUSCHSLANG'], pref: [] },
   { k: 'Duschstång', num: true, re: /duschstång|glidstång/i, need: ['DUSCHSTÅNG'], pref: ['BASIC'] },
   { k: 'Handduksstång', num: true, re: /handduks?stång|hd-stång/i, need: ['STÅNG'], not: ['DUSCH'], pref: [] },
-  { k: 'WC-borste', num: true, re: /wc-?borste|toalettborste/i, need: ['BORSTE'], not: ['UTBYTES'], pref: [] },
+  { k: 'WC-borste', num: true, re: /wc-?borst|toalettborst/i, need: ['BORSTE'], not: ['UTBYTES'], pref: [] },
   { k: 'Tvålkopp', num: true, re: /tvål(kopp|korg|hållare|fat)/i, need: ['TVÅL'], pref: [] },
   { k: 'Hylla', num: true, re: /\bhylla\b|glashylla|duschhylla/i, need: ['HYLL'], not: ['FÄSTE', 'BESLAG', 'SPSK', 'KMD', 'BYGEL'], pref: [] }
 ];
@@ -69,7 +71,7 @@ function attrs(t) {
 function match(req) {
   const cat = CATS.find(c => c.re.test(req.krav)); if (!cat) return { cat: null, cands: [], why: 'Okänd produktkategori – manuell hantering' };
   const A = attrs(req.krav);
-  const pool = APP.data.alterna.filter(a => cat.need.every(n => a[1].includes(n)) && !(cat.not || []).some(n => a[1].includes(n)));
+  const pool = APP.data.alterna.filter(a => (cat.need || []).every(n => a[1].includes(n)) && (!cat.needRe || cat.needRe.test(a[1])) && !(cat.not || []).some(n => a[1].includes(n)));
   const scored = pool.map(a => {
     const n = a[1]; let s = 0; const why = [];
     for (const p of cat.pref) if (n.includes(p)) { s += 2; why.push(p); }
@@ -93,7 +95,7 @@ function match(req) {
 B.match = match;
 // stämmer facit-artikeln själv med kravet? (kategori och bredd) – annars är det troligen fel RSK i facit
 B.facitCheck = (r, m) => { const f = APP.art(r.facit); if (!f) return 'RSK finns inte i Alterna-registret'; const cat = CATS.find(c => c.k === m.cat);
-  if (cat && !cat.need.every(n => f[1].includes(n))) return 'artikeln är inte en ' + m.cat.toLowerCase() + ' (' + f[1] + ')';
+  if (cat && (!(cat.need || []).every(n => f[1].includes(n)) || (cat.needRe && !cat.needRe.test(f[1])))) return 'artikeln är inte en ' + m.cat.toLowerCase() + ' (' + f[1] + ')';
   if (m.attrs && m.attrs.b && !new RegExp('\\b' + m.attrs.b + '(?!\\d)').test(f[1])) return 'fel bredd – artikeln är ' + ((/\b(\d{2})(?!\d)/.exec(f[1]) || [])[1] || '?') + ' cm, kravet ' + m.attrs.b + ' cm';
   return null; };
 // en rad som motorn (API) svarar med: förslag, kandidater och jämförelse mot facit

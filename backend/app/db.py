@@ -1013,6 +1013,10 @@ _ADDED_COLUMNS = (
     ("crm_customers", "anteckning", "TEXT DEFAULT ''"),
     ("crm_customers", "extern_id", "VARCHAR(64) DEFAULT ''"),
     ("crm_customers", "exempel", "BOOLEAN DEFAULT FALSE"),
+    ("kp_projects", "model_key", "VARCHAR(255) DEFAULT ''"),
+    ("kp_projects", "model_name", "VARCHAR(255) DEFAULT ''"),
+    ("kp_projects", "model_bytes", "INTEGER DEFAULT 0"),
+    ("kp_projects", "model_at", "TIMESTAMP"),
 )
 
 

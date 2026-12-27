@@ -147,3 +147,48 @@ def test_spart_konto_och_fel_losenord():
     assert client.patch(f"/api/kundportal/accounts/{aid}", json={"aktiv": False}, headers=h).status_code == 200
     assert client.get("/api/kund/overview", headers=kh).status_code == 401
     assert client.post("/api/kund/login", json={"email": email, "password": "Ett-bra-losen-1"}).status_code == 401
+
+
+def _glb(payload: bytes = b"{}") -> bytes:
+    js = payload + b" " * (-len(payload) % 4)
+    body = len(js).to_bytes(4, "little") + b"JSON" + js
+    return b"glTF" + (2).to_bytes(4, "little") + (12 + len(body)).to_bytes(4, "little") + body
+
+
+def test_3d_modellen_syns_bara_hos_ratt_kund():
+    uid, h = _user()
+    cid, did, vid = _kund_med_offert(uid)
+    kh = _bjud_in_och_logga_in(h, cid, f"modell{uuid.uuid4().hex[:5]}@example.com")
+    p = client.post(f"/api/kundportal/customers/{cid}/projects", json={"title": "Exempelhuset", "deal_id": did}, headers=h).json()
+    # utan modell: inget att hämta
+    assert client.get(f"/api/kund/projects/{p['id']}", headers=kh).json()["modell"] is None
+    assert client.get(f"/api/kund/projects/{p['id']}/modell", headers=kh).status_code == 404
+    # en fil som inte är glTF tas inte emot
+    r = client.post(f"/api/kundportal/projects/{p['id']}/modell", files={"file": ("x.glb", b"inte en modell" * 3)}, headers=h)
+    assert r.status_code == 422
+    glb = _glb(b'{"asset":{"version":"2.0"}}')
+    r = client.post(f"/api/kundportal/projects/{p['id']}/modell", files={"file": ("Exempelhuset.glb", glb)}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["modell"]["bytes"] == len(glb)
+    assert any("3D" in u["text"] for u in r.json()["uppdateringar"])
+    # personalens lista visar modellen
+    rad = [x for x in client.get("/api/kundportal/projects", headers=h).json()["projekt"] if x["id"] == p["id"]][0]
+    assert rad["modell"]["namn"] == "Exempelhuset.glb"
+    # kunden hämtar exakt samma bytes, och offerten vet att det finns en modell
+    m = client.get(f"/api/kund/projects/{p['id']}/modell", headers=kh)
+    assert m.status_code == 200 and m.content == glb and m.headers["content-type"] == "model/gltf-binary"
+    assert client.get(f"/api/kund/offers/{vid}", headers=kh).json()["modell"] is True
+    # en annan kund når den inte, och utan inloggning går det inte heller
+    cid2, _, _ = _kund_med_offert(uid)
+    kh2 = _bjud_in_och_logga_in(h, cid2, f"annan{uuid.uuid4().hex[:5]}@example.com")
+    assert client.get(f"/api/kund/projects/{p['id']}/modell", headers=kh2).status_code == 404
+    assert client.get(f"/api/kund/projects/{p['id']}/modell").status_code == 401
+    # en kalkylator får inte lägga upp, och personalbeviset gäller inte på kundens väg
+    _, hk = _user("kalkylator")
+    assert client.post(f"/api/kundportal/projects/{p['id']}/modell", files={"file": ("a.glb", glb)}, headers=hk).status_code == 403
+    assert client.get(f"/api/kund/projects/{p['id']}/modell", headers=h).status_code == 401
+    # borttagen modell: filen är borta
+    r = client.delete(f"/api/kundportal/projects/{p['id']}/modell", headers=h)
+    assert r.status_code == 200 and r.json()["modell"] is None
+    assert client.get(f"/api/kund/projects/{p['id']}/modell", headers=kh).status_code == 404
+    assert not os.path.exists(os.path.join(os.environ["VVS_STORAGE_ROOT"], "kundportal", p["id"]))

@@ -17,6 +17,59 @@ async function agentDo(method: string, path: string, data?: any): Promise<any> {
   return r.json();
 }
 
+const mb = (n: number) => `${Math.max(0.1, n / 1048576).toLocaleString(locale(), { maximumFractionDigits: 1 })} MB`;
+
+/* Byggnaden i 3D: kunden ser den i projektet och flyger in över den när offerten öppnas. Modellen görs i
+ * 3D-modellen (knappen Till kunden), eller laddas upp här som en färdig .glb. */
+function Modell3D({ p, onAndrad }: { p: any; onAndrad: () => void }) {
+  const [busy, setBusy] = useState(false); const [fel, setFel] = useState("");
+  const ladda = async (f: File | undefined) => {
+    if (!f) return; setBusy(true); setFel("");
+    try {
+      const fd = new FormData(); fd.append("file", f, f.name);
+      const r = await fetch(`/api/kundportal/projects/${p.id}/modell`, { method: "POST", body: fd, headers: { Authorization: `Bearer ${getToken()}` } });
+      if (!r.ok) { let m = `${r.status}`; try { const j = await r.json(); if (typeof j.detail === "string") m = j.detail; } catch { /* */ } throw new Error(m); }
+      onAndrad();
+    } catch (e: any) { setFel(e.message); } finally { setBusy(false); }
+  };
+  const tabort = async () => {
+    if (!window.confirm(tr("Ta bort 3D-modellen? Kunden ser den inte längre."))) return;
+    await agentDo("DELETE", `/api/kundportal/projects/${p.id}/modell`); onAndrad();
+  };
+  return (
+    <div className="kpa-modell">
+      <div><b>{tr("Byggnaden i 3D")}</b>
+        <span className="muted small">{p.modell ? trf("{0} · {1} · upplagd {2}", p.modell.namn, mb(p.modell.bytes), sedan(p.modell.at))
+          : tr("Ingen modell ännu. Öppna 3D-modellen, ladda IFC-filerna, visa det kunden ska se och tryck Till kunden – eller ladda upp en .glb här.")}</span></div>
+      <div className="kpa-knappar">
+        <Link className="kpa-lankknapp" to="/portal#ifc3d">{tr("Öppna 3D-modellen")}</Link>
+        <label className="kpa-lankknapp">{busy ? tr("Laddar upp…") : p.modell ? tr("Byt modell (.glb)") : tr("Ladda upp .glb")}
+          <input type="file" accept=".glb,model/gltf-binary" hidden disabled={busy} onChange={(e) => { ladda(e.target.files?.[0]); e.target.value = ""; }} /></label>
+        {p.modell && <button className="ghost small" onClick={tabort}>{tr("Ta bort modellen")}</button>}
+      </div>
+      {fel && <span className="kpa-st fel">{fel}</span>}
+    </div>
+  );
+}
+
+/* Länken till en skickad offert: kunden loggar in och kommer direkt till offerten, med byggnaden först. */
+function Offertlankar({ p }: { p: any }) {
+  const [kopierad, setKopierad] = useState("");
+  if (!p.offerter.length) return null;
+  const kopiera = async (id: string) => {
+    const url = `${window.location.origin}/kund/offert/${id}`;
+    try { await navigator.clipboard.writeText(url); setKopierad(id); setTimeout(() => setKopierad(""), 1800); } catch { window.prompt(tr("Kopiera länken"), url); }
+  };
+  return (
+    <div className="kpa-offlankar">
+      {p.offerter.map((o: any) => (
+        <div key={o.id} className="kpa-rad"><span><b>{o.titel}</b> <span className="muted small">{tr(o.status)}</span></span>
+          <button className="ghost small" onClick={() => kopiera(o.id)}>{kopierad === o.id ? tr("Kopierad") : tr("Kopiera offertlänk")}</button></div>
+      ))}
+    </div>
+  );
+}
+
 const sedan = (s?: string | null) => (s ? new Date(s).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 
 export default function KundportalAdmin() {
@@ -183,7 +236,7 @@ function ProjektRad({ p, faser, onAndrad }: { p: any; faser: string[]; onAndrad:
   return (
     <div className="kpa-proj">
       <div className="kpa-proj-huvud" onClick={() => setOpen(!open)}>
-        <div><b>{p.title}</b><span className="muted small">{[tr(p.fas), `${p.progress} %`, p.offerter.length === 1 ? tr("1 offert") : p.offerter.length ? trf("{0} offerter", p.offerter.length) : "", p.ritningslista.length === 1 ? tr("1 ritning") : p.ritningslista.length ? trf("{0} ritningar", p.ritningslista.length) : ""].filter(Boolean).join(" · ")}</span></div>
+        <div><b>{p.title}</b><span className="muted small">{[tr(p.fas), `${p.progress} %`, p.offerter.length === 1 ? tr("1 offert") : p.offerter.length ? trf("{0} offerter", p.offerter.length) : "", p.ritningslista.length === 1 ? tr("1 ritning") : p.ritningslista.length ? trf("{0} ritningar", p.ritningslista.length) : "", p.modell ? tr("3D") : ""].filter(Boolean).join(" · ")}</span></div>
         <div className="kpa-mini"><i style={{ width: `${p.progress}%` }} /></div>
         <span className="muted">{open ? "▴" : "▾"}</span>
       </div>
@@ -203,6 +256,8 @@ function ProjektRad({ p, faser, onAndrad }: { p: any; faser: string[]; onAndrad:
             <select value={kind} onChange={(e) => setKind(e.target.value)}><option value="uppdatering">{tr("Uppdatering")}</option><option value="milstolpe">{tr("Milstolpe")}</option></select>
             <button onClick={posta} disabled={!upd.trim()}>{tr("Publicera")}</button>
           </div>
+          <Modell3D p={p} onAndrad={onAndrad} />
+          <Offertlankar p={p} />
           {p.uppdateringar.length > 0 && (
             <ol className="kpa-tl">{p.uppdateringar.slice(0, 6).map((u: any) => <li key={u.id} className={u.kind}><span className="muted small">{sedan(u.at)} · {u.av}</span> {u.text}</li>)}</ol>
           )}

@@ -26,6 +26,7 @@ const IK = {
   dolj: '<path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4z"/><path d="M3 13 13 3"/>',
   visa: '<path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4z"/><circle cx="8" cy="8" r="1.8"/>',
   zoom: '<circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3.3 3.3"/>',
+  dela: '<circle cx="4" cy="8" r="1.8"/><circle cx="12" cy="3.8" r="1.8"/><circle cx="12" cy="12.2" r="1.8"/><path d="m5.6 7.1 4.8-2.4M5.6 8.9l4.8 2.4"/>',
 };
 const ik = k => `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IK[k]}</svg>`;
 
@@ -487,7 +488,7 @@ function verktyg() {
   const b = (id, ikon, txt, tips, on, kbd) => `<button id="${id}" class="${on ? 'on' : ''}" title="${esc(tips)}">${ik(ikon)}${txt}${kbd ? `<kbd>${kbd}</kbd>` : ''}</button>`;
   tb.innerHTML = `<div class="grp">${b('i3ga', 'ga', S.ga ? 'Lämna' : 'Gå in', 'Gå in i byggnaden: titta med musen, gå med W/A/S/D, byt våning med Q/E (G)', S.ga, 'G')}</div><div class="grp">${b('i3mat', 'mat', 'Mät', 'Mät avstånd mellan två punkter. Fångar hörn och mittpunkter (M)', S.mat, 'M')}${M && M.list.length ? b('i3rensa', 'rensa', 'Rensa mått', 'Ta bort alla mått', false) : ''}</div>
     <div class="grp">${b('i3x', 'rontgen', 'Röntgen', 'Byggdelar genomskinliga, installationer hela (X)', S.xray, 'X')}${b('i3k', 'kanter', 'Kanter', 'Visa kantlinjer (K)', S.kanter, 'K')}${b('i3sys', 'farg', 'Systemfärg', 'Färg per system i stället för material (S)', S.farg === 'system', 'S')}</div>
-    <div class="grp">${b('i3add', 'lagg', 'IFC', 'Lägg till fler IFC-filer, t.ex. VS, V och K', false)}${b('i3shot', 'bild', 'Bild', 'Spara bilden som PNG', false)}${b('i3full', 'full', '', 'Helskärm', false)}</div>`;
+    <div class="grp">${b('i3add', 'lagg', 'IFC', 'Lägg till fler IFC-filer, t.ex. VS, V och K', false)}${b('i3shot', 'bild', 'Bild', 'Spara bilden som PNG', false)}${b('i3dela', 'dela', 'Till kunden', 'Visa byggnaden i kundportalen: kunden ser den i 3D i projektet och när offerten öppnas. Det som är dolt nu följer inte med.', false)}${b('i3full', 'full', '', 'Helskärm', false)}</div>`;
   const inp = S.wrap.querySelector('#i3fil');
   tb.querySelector('#i3ga').onclick = () => galage(!S.ga);
   tb.querySelector('#i3mat').onclick = () => matlage(!S.mat);
@@ -497,7 +498,60 @@ function verktyg() {
   tb.querySelector('#i3sys').onclick = () => { S.farg = S.farg === 'system' ? 'material' : 'system'; utseende(); panel(); verktyg(); };
   tb.querySelector('#i3add').onclick = () => inp.click();
   tb.querySelector('#i3shot').onclick = () => S.V && S.V.shot((S.modeller[0] && S.modeller[0].name.replace(/\.ifc$/i, '')) || 'modell');
+  tb.querySelector('#i3dela').onclick = () => tillKunden();
   tb.querySelector('#i3full').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else S.wrap.requestFullscreen && S.wrap.requestFullscreen(); };
+}
+// ---------------------------------------------------------------- till kundportalen
+// Det som syns i vyn just nu skrivs som en GLB och läggs upp på ett projekt i kundportalen. Dolda kategorier,
+// dolda element och isolering följer, så säljaren bestämmer vad kunden ser. Materialet är modellens eget,
+// inte röntgen eller systemfärg.
+function natForKunden() {
+  const ut = []; const THREE = S.V.THREE; const nm = new THREE.Matrix3(); const v = new THREE.Vector3();
+  S.modeller.forEach(md => {
+    if (!md.on || !md.grp.visible) return;
+    md.grp.updateMatrixWorld(true);
+    md.grp.children.forEach(m => {
+      if (!m.isMesh || !m.visible || m.userData.allHid || !m.geometry || !m.geometry.index) return;
+      const g = m.geometry, P = g.attributes.position, N = g.attributes.normal;
+      const pos = new Float32Array(P.count * 3), nor = N ? new Float32Array(P.count * 3) : null;
+      nm.getNormalMatrix(m.matrixWorld);
+      for (let i = 0; i < P.count; i++) {
+        v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z;
+        if (nor) { v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); nor[i * 3] = v.x; nor[i * 3 + 1] = v.y; nor[i * 3 + 2] = v.z; }
+      }
+      const k = m.userData.mat || ''; const mat = k.startsWith('c') ? S.V.mats.color(+k.slice(1)) : S.V.mats(k);
+      const c = mat.color || new THREE.Color(0xcccccc);
+      ut.push({ pos, nor, idx: g.index.array, mat: { name: k || 'material', color: [c.r, c.g, c.b], opacity: mat.transparent ? (mat.opacity ?? 1) : 1, roughness: mat.roughness ?? .8, metalness: mat.metalness ?? 0 } });
+    });
+  });
+  return ut;
+}
+async function tillKunden() {
+  if (!S.V || !S.modeller.length) { APP.toast('Ladda en IFC-modell först.'); return; }
+  if (!window.GLBEXPORT) { APP.toast('Exporten kunde inte läsas in. Ladda om sidan.'); return; }
+  let lista;
+  try { lista = (await APP.crm('GET', '/projects', null, '/api/kundportal')).projekt || []; }
+  catch (e) { APP.toast(e.message); return; }
+  if (!lista.length) { APP.toast('Dela först ett projekt med kunden under Kundportal, så kan modellen läggas där.'); return; }
+  const svar = await APP.form('Visa byggnaden för kunden', [
+    { k: 'kp', l: 'Projekt i kundportalen', t: 'select', req: true, opt: lista.map(p => [p.id, p.kund + ' · ' + p.title + (p.modell ? ' (har redan en modell)' : '')]) },
+  ], { spara: 'Lägg upp', text: 'Det som syns i vyn nu blir kundens 3D-modell, i verkliga material. Dölj eller isolera först det som inte ska med. En tidigare modell på projektet ersätts.' });
+  if (!svar) return;
+  const ovl = S.wrap.querySelector('.ovl'); ovl.style.display = 'flex'; ovl.querySelector('.t').textContent = 'Skriver modellen …';
+  try {
+    await new Promise(r => setTimeout(r, 30));
+    const namn = (S.modeller.filter(m => m.on).map(m => m.name.replace(/\.ifc$/i, '')).join(' + ') || 'modell').slice(0, 120);
+    const r = GLBEXPORT.write(natForKunden(), { name: namn, extras: { kalla: S.modeller.filter(m => m.on).map(m => m.name) } });
+    if (!r.trianglar) throw new Error('Inget syns i vyn – visa något först.');
+    if (r.bytes.length > 150 * 1024 * 1024) throw new Error('Modellen blir ' + Math.round(r.bytes.length / 1048576) + ' MB. Dölj delar som kunden inte behöver, t.ex. installationer eller inredning, och försök igen.');
+    ovl.querySelector('.t').textContent = 'Laddar upp ' + Math.max(1, Math.round(r.bytes.length / 1048576)) + ' MB …';
+    const fd = new FormData(); fd.append('file', new Blob([r.bytes], { type: 'model/gltf-binary' }), namn + '.glb');
+    const res = await fetch('/api/kundportal/projects/' + encodeURIComponent(svar.kp) + '/modell', { method: 'POST', headers: APP.token ? { Authorization: 'Bearer ' + APP.token } : {}, body: fd });
+    if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(typeof j.detail === 'string' ? j.detail : 'Uppladdningen gick inte (' + res.status + ').'); }
+    const p = lista.find(x => x.id === svar.kp);
+    APP.toast('Klart: ' + p.kund + ' ser nu byggnaden i 3D (' + nf(r.trianglar) + ' trianglar).', 5200);
+  } catch (e) { APP.toast(e.message, 6000); }
+  finally { ovl.style.display = 'none'; }
 }
 function matlage(on) { if (on && S.ga) galage(false); S.mat = on; if (S.V) S.V.measure(on); if (on) valj(null); verktyg(); tipsrad(); }
 // Gå in i modellen: förstapersonsvy i ögonhöjd. Dubbelklick på golvet går dit, Q/E byter våning, Esc lämnar.

@@ -163,6 +163,14 @@ def test_bestallning_en_gang_per_version_med_andrat_antal():
     # efter registreringen ändras inte antalet
     assert client.patch(f"/api/crm/offers/{v['id']}/lines/{poster[1]['id']}/antal", json={"antal": 1},
                         headers=h).status_code == 409
+    # 09.02: det beställda är sålt, resten är öppet
+    efter = {p["id"]: p for p in _poster(h, v["id"])}
+    assert [efter[p["id"]]["status"] for p in poster[:2]] == ["sald", "sald"]
+    assert all(efter[p["id"]]["status"] == "oppen" for p in poster[2:])
+    # 08.18: orderfilen bär projektmärkningen på varje rad
+    fil = client.get(f"/api/crm/orders/{r1.json()['id']}/orderfil", headers=h).text.splitlines()
+    assert fil[0].endswith("Kundnummer;Projektmärkning;Leveransadress;Leveransdatum")
+    assert len(fil) == 3 and all(rad.split(";")[8] == d["title"] for rad in fil[1:])
 
 
 def test_leveranskostnad_datumflytt_och_kundanpassad_logistik():

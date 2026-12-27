@@ -142,6 +142,12 @@ function analyze(proj) {
   tb.positions.filter(p => p.option).forEach(p => flags.push({ typ: 'Option', key: p.code + '|' + p.id, text: p.id + ' är en option – särredovisas i offerten.' }));
   // funktion utan artikel (t.ex. automatisk toppavluftare)
   for (const s of (tb.sections || [])) if (/toppavluft|avluftare|minikulventil/i.test(s.title || '')) flags.push({ typ: 'Funktion utan artikel', key: s.code, text: s.code + ' ' + s.title + ': handlingen beskriver en funktion – artikelval kräver verifiering.' });
+  // 02.22 / 02.25: ritningar utan teknisk beskrivning ger bara det som går att räkna på bladen. Det sägs högt,
+  // och när mängderna saknas helt föreslås projektering ur IFC i stället för att något gissas fram.
+  if (!tb.positions.length && sheets.length) flags.unshift({ typ: 'Beskrivning saknas', key: 'tb|saknas',
+    text: 'Ritningarna mängdas utan teknisk beskrivning: artiklar, material och krav som bara står i beskrivningen kommer inte med. Lägg till beskrivningen innan offerten lämnas.' });
+  if (!rows.some(r => r.qty) && (sheets.length || tb.positions.length)) flags.unshift({ typ: 'Mängder saknas', key: 'mangd|saknas',
+    text: 'Inga mängder kunde läsas ur underlaget. Finns en IFC-modell: projektera ur den först (Projektering från IFC) och för över rören till mängdningen.' });
   return { rows, flags, ef, legend: leg, labels: labels.length };
 }
 M.analyze = analyze;

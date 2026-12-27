@@ -4,11 +4,13 @@
  * in med en länk, och ser bara det som delats: projekten med fas och nästa steg, ritningsbladen, offerterna
  * (som går att godkänna här), leveranserna och meddelanden med teamet. Beviset ligger under en egen nyckel i
  * webbläsaren och gäller bara här. */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, NavLink, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { t as tr, trf, locale } from "../i18n";
 import { DahlLogo } from "../components/DahlLogo";
 import "../kundportal.css";
+
+const KundModell3D = lazy(() => import("../components/KundModell3D"));
 
 const KEY = "vvs_kund_token";
 const kTok = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
@@ -149,16 +151,22 @@ function Ram({ children }: { children: React.ReactNode }) {
   );
 }
 
+// dit kunden var på väg innan inloggningen, t.ex. en offertlänk; bara sidor i portalen
+function tillEfter(): string {
+  const t = new URLSearchParams(window.location.search).get("till") || "";
+  return /^\/kund\/[\w\-/]+$/.test(t) ? t : "/kund/oversikt";
+}
+
 export function KundLogin() {
   const nav = useNavigate();
   const [email, setEmail] = useState(""); const [pw, setPw] = useState("");
   const [fel, setFel] = useState(""); const [busy, setBusy] = useState(false);
-  if (kTok()) return <Navigate to="/kund/oversikt" replace />;
+  if (kTok()) return <Navigate to={tillEfter()} replace />;
   const go = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true); setFel("");
     try {
       const r = await kp("/login", { method: "POST", body: JSON.stringify({ email, password: pw }) });
-      setKTok(r.access_token); nav("/kund/oversikt");
+      setKTok(r.access_token); nav(tillEfter());
     } catch (x: any) { setFel(x.message); } finally { setBusy(false); }
   };
   return (
@@ -226,19 +234,19 @@ export function KundWelcome() {
 type Me = { namn: string; email: string; kund: string; team: { namn: string; email: string } | null };
 
 export function KundApp() {
-  const nav = useNavigate();
+  const nav = useNavigate(); const plats = useLocation();
   const [me, setMe] = useState<Me | null>(null);
   const [olasta, setOlasta] = useState(0);
   const ut = useCallback(() => { setKTok(null); nav("/kund", { replace: true }); }, [nav]);
   const kall = useCallback(async (p: string, init?: RequestInit) => {
     try { return await kp(p, init); } catch (e) { if (e instanceof Utloggad) ut(); throw e; }
   }, [ut]);
-  useEffect(() => { kall("/me").then(setMe, () => undefined); }, [kall]);
+  useEffect(() => { if (kTok()) kall("/me").then(setMe, () => undefined); }, [kall]);
   useEffect(() => {
-    const t = setInterval(() => { kall("/overview").then((o) => setOlasta(o.olasta), () => undefined); }, 30000);
+    const t = setInterval(() => { if (kTok()) kall("/overview").then((o) => setOlasta(o.olasta), () => undefined); }, 30000);
     return () => clearInterval(t);
   }, [kall]);
-  if (!kTok()) return <Navigate to="/kund" replace />;
+  if (!kTok()) return <Navigate to={`/kund?till=${encodeURIComponent(plats.pathname)}`} replace />;
   const initialer = (me?.namn || me?.email || "?").split(/[\s@.]/).filter(Boolean).slice(0, 2).map((s) => s[0]?.toUpperCase()).join("");
   return (
     <div className="kp kp-app">
@@ -260,6 +268,7 @@ export function KundApp() {
           <Route path="oversikt" element={<Oversikt me={me} kall={kall} onOlasta={setOlasta} />} />
           <Route path="projekt/:id" element={<Projekt kall={kall} me={me} />} />
           <Route path="offerter" element={<Offerter kall={kall} />} />
+          <Route path="offert/:vid" element={<OffertDirekt kall={kall} me={me} />} />
           <Route path="meddelanden" element={<Meddelanden kall={kall} me={me} onRead={() => setOlasta(0)} />} />
           <Route path="konto" element={<Konto kall={kall} me={me} onUt={ut} />} />
           <Route path="*" element={<Navigate to="/kund/oversikt" replace />} />
@@ -390,11 +399,15 @@ function Projekt({ kall, me }: { kall: Kall; me: Me | null }) {
   const [p, setP] = useState<any>(null); const [fel, setFel] = useState("");
   const [flik, setFlik] = useState("tidslinje"); const [stor, setStor] = useState<any>(null);
   const [offert, setOffert] = useState<string | null>(null);
-  const ladda = useCallback(() => kall(`/projects/${id}`).then(setP, (e) => setFel(e.message)), [kall, id]);
+  const forsta = useRef(true);
+  const ladda = useCallback(() => kall(`/projects/${id}`).then((x) => {
+    setP(x); if (forsta.current && x.modell) setFlik("byggnad"); forsta.current = false;
+  }, (e) => setFel(e.message)), [kall, id]);
   useEffect(() => { ladda(); }, [ladda]);
+  const hamtaModell = useCallback(() => kall(`/projects/${id}/modell`) as Promise<Blob>, [kall, id]);
   if (fel) return <div className="kp-tom">{fel}<br /><Link to="/kund/oversikt">{tr("Tillbaka")}</Link></div>;
   if (!p) return <div className="kp-laddar stor" />;
-  const flikar = [["tidslinje", tr("Tidslinje")], ["ritningar", trf("Ritningar ({0})", p.ritningslista.length)],
+  const flikar = [...(p.modell ? [["byggnad", tr("Byggnaden i 3D")]] : []), ["tidslinje", tr("Tidslinje")], ["ritningar", trf("Ritningar ({0})", p.ritningslista.length)],
                   ["offerter", trf("Offerter ({0})", p.offerter.length)], ["leveranser", trf("Leveranser ({0})", p.leveranser.length)],
                   ["meddelanden", tr("Meddelanden")]];
   return (
@@ -414,6 +427,15 @@ function Projekt({ kall, me }: { kall: Kall; me: Me | null }) {
       <div className="kp-flikar">
         {flikar.map(([k, l]) => <button key={k} className={flik === k ? "on" : ""} onClick={() => setFlik(k)}>{l}</button>)}
       </div>
+
+      {flik === "byggnad" && p.modell && (
+        <div className="kp-kort kp-3dkort">
+          <Suspense fallback={<div className="kp-3d"><div className="kp-3d-status"><span className="kp-laddar" /></div></div>}>
+            <KundModell3D hamta={hamtaModell} intro introMs={5200} />
+          </Suspense>
+          <div className="kp-3d-text"><b>{p.title}</b><span className="kp-mut">{tr("Byggnaden som den ser ut i projekteringen. Dra för att snurra, scrolla för att zooma.")}</span></div>
+        </div>
+      )}
 
       {flik === "tidslinje" && (
         <div className="kp-kort kp-tidslinje">
@@ -471,8 +493,38 @@ function Projekt({ kall, me }: { kall: Kall; me: Me | null }) {
           </div>
         </div>
       )}
-      {offert && <OffertModal kall={kall} id={offert} onClose={(andrad) => { setOffert(null); if (andrad) ladda(); }} />}
+      {offert && <OffertModal kall={kall} id={offert} namn={me?.namn} onClose={(andrad) => { setOffert(null); if (andrad) ladda(); }} />}
     </>
+  );
+}
+
+/* En offertlänk som teamet skickat: offerten öppnas direkt, med byggnaden först om den finns. */
+function OffertDirekt({ kall, me }: { kall: Kall; me: Me | null }) {
+  const { vid = "" } = useParams(); const nav = useNavigate();
+  return <OffertModal kall={kall} id={vid} namn={me?.namn} onClose={() => nav("/kund/offerter")} />;
+}
+
+/* Öppningen av en offert med byggnad: kameran flyger in över huset, sedan kommer summan. */
+function OffertIntro({ kall, o, namn, onVidare }: { kall: Kall; o: any; namn?: string; onVidare: () => void }) {
+  const [klar, setKlar] = useState(false);
+  const hamta = useCallback(() => kall(`/projects/${o.kp_project_id}/modell`) as Promise<Blob>, [kall, o.kp_project_id]);
+  const s = o.snapshot || {};
+  const summa = useCount(klar ? s.total_sek || o.total_sek || 0 : 0, 1600);
+  const fornamn = (namn || "").split(" ")[0];
+  return (
+    <div className={`kp-ointro${klar ? " klar" : ""}`}>
+      <Suspense fallback={<div className="kp-3d" />}>
+        <KundModell3D hamta={hamta} intro introMs={7000} hoppa={klar} onIntroKlar={() => setKlar(true)} />
+      </Suspense>
+      <div className="kp-ointro-text">
+        <span className="kp-ointro-chip">{tr("Offert från Dahl")}</span>
+        <h2>{fornamn ? trf("Välkommen, {0}", fornamn) : tr("Välkommen")}</h2>
+        <p>{trf("Det här är vår offert för {0}.", [o.projekt, o.ort].filter(Boolean).join(", "))}</p>
+        <div className="kp-ointro-summa"><b>{kr(summa)}</b><span>{tr("exkl. moms")}</span></div>
+        <button className="kp-knapp" onClick={onVidare}>{tr("Se hela offerten")}<span>↓</span></button>
+      </div>
+      {!klar && <button className="kp-ointro-hoppa" onClick={() => setKlar(true)}>{tr("Hoppa över")}</button>}
+    </div>
   );
 }
 
@@ -496,7 +548,8 @@ function OffertLista({ lista, onOpen }: { lista: any[]; onOpen: (id: string) => 
   );
 }
 
-function OffertModal({ kall, id, onClose }: { kall: Kall; id: string; onClose: (andrad: boolean) => void }) {
+function OffertModal({ kall, id, namn, onClose }: { kall: Kall; id: string; namn?: string; onClose: (andrad: boolean) => void }) {
+  const detaljer = useRef<HTMLDivElement>(null);
   const [o, setO] = useState<any>(null); const [fel, setFel] = useState("");
   const [lage, setLage] = useState<"" | "ja" | "nej" | "klar">(""); const [orsak, setOrsak] = useState("");
   const [busy, setBusy] = useState(false); const andrad = useRef(false);
@@ -516,12 +569,14 @@ function OffertModal({ kall, id, onClose }: { kall: Kall; id: string; onClose: (
   const s = o?.snapshot || {};
   return (
     <div className="kp-lightbox" onClick={() => onClose(andrad.current)}>
-      <div className="kp-modal" onClick={(e) => e.stopPropagation()}>
+      <div className={`kp-modal${o?.modell ? " med3d" : ""}`} onClick={(e) => e.stopPropagation()}>
         <button className="kp-modal-x" onClick={() => onClose(andrad.current)} aria-label={tr("Stäng")}>×</button>
         {!o && !fel && <div className="kp-laddar" />}
         {fel && !o && <p className="kp-fel">{fel}</p>}
+        {o?.modell && <OffertIntro kall={kall} o={o} namn={namn} onVidare={() => detaljer.current?.scrollIntoView({ behavior: "smooth", block: "start" })} />}
         {o && (
           <>
+            <div ref={detaljer} />
             <span className={`kp-tagg ${o.status === "skickad" ? "varm" : o.status === "godkand" ? "gron" : ""}`}>{tr(STATUS[o.status] || o.status)}</span>
             <h2>{o.titel}</h2>
             <p className="kp-mut">{[o.projekt, s.giltig_till && trf("Giltig till {0}", s.giltig_till)].filter(Boolean).join(" · ")}</p>

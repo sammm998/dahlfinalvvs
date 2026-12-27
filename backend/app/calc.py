@@ -54,7 +54,7 @@ DEFAULTS = {
     "supplements": ["pressfog"],  # normtidens tillägg: skarvmetod, höjd, ombyggnad
     "factors": {},               # avvikelseanalysen: faktor-id -> -4..+4
     "valid_days": 30,
-    "regelverk": "ABT 06",       # avtalsvillkoren anbudet lämnas under: ABT 06, AB 04, ABS 18, Hantverkarformuläret 17, eller inget
+    "regelverk": "AB 04",        # avtalsvillkoren anbudet lämnas under: ABT 06, AB 04, ABS 18, Hantverkarformuläret 17, eller inget
     "betalning": "30 dagar netto mot faktura, enligt betalningsplan",
     "company": "", "customer": "", "reference": "", "intro": "",
 }
