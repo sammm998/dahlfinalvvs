@@ -120,6 +120,8 @@ async function pipeline(el) {
 
 // ---------- Affär ----------
 async function affarView(el) {
+  const fraAdress = APP.hashParams ? APP.hashParams().get('id') : null;   // länk direkt till en affär
+  if (fraAdress && fraAdress !== S.open) { S.open = fraAdress; S.tab = 'tidslinje'; }
   if (!S.open) { el.innerHTML = '<div class="card"><p class="mute">Välj en affär i Pipeline eller Min dag.</p></div>'; return; }
   let d, poang = null;
   try { d = await api('GET', '/deals/' + S.open); } catch (e) { return fail(el, e); }
@@ -479,8 +481,37 @@ async function rapporter(el) {
     ${prognos && prognos['månader'] ? `<div class="card"><h3>Prognos per månad</h3><table><thead><tr><th>Månad</th><th class="r">Viktat</th></tr></thead><tbody>${prognos['månader'].map(m => `<tr><td>${esc(m['månad'] || m.manad || '')}</td><td class="r">${fmt(m.viktat_sek || m['viktat_sek'] || 0)}</td></tr>`).join('')}</tbody></table></div>` : ''}
     ${saljare && saljare.length ? `<div class="card scroll" style="padding:0"><table><thead><tr><th>Säljare</th><th>Månad</th><th class="r">Vunnet</th><th class="r">Förlorat</th><th class="r">Viktad pipeline</th></tr></thead><tbody>
       ${saljare.map(s => `<tr><td>${esc(s.saljare)}</td><td>${esc(s.manad)}</td><td class="r">${fmt(s.vunnet_sek)}</td><td class="r">${fmt(s.forlorat_sek)}</td><td class="r">${fmt(s.viktad_pipeline_sek)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    <div class="card" id="hitKort"><div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><h3>Hitrate per position</h3>
+      <div class="row small" style="gap:6px"><label>Per <select id="hitPer">${[['saljare', 'säljare'], ['kund', 'kund'], ['handlaggare', 'offerthandläggare'], ['varugrupp', 'varugrupp'], ['varumarke', 'varumärke'], ['distrikt', 'distrikt'], ['period', 'månad']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+      <label>Från <input type="date" id="hitFran"></label><label>Till <input type="date" id="hitTill"></label></div></div>
+      <div id="hitUt" class="small mute">Läser …</div></div>
     <div class="card"><h3>Förlustorsaker</h3><table>${forl}</table>
       ${forluster && forluster.per_omrade && Object.keys(forluster.per_omrade).length ? '<h4>Per område</h4><table>' + Object.entries(forluster.per_omrade).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r">${v.antal} st · ${fmt(v['värde_sek'] || 0)}</td></tr>`).join('') + '</table>' : ''}</div>`;
+  const pct = x => x == null ? '–' : x + ' %';
+  const visaHit = async () => {
+    const q = new URLSearchParams({ per: $('#hitPer', el).value }); const f = $('#hitFran', el).value, t = $('#hitTill', el).value;
+    if (f) q.set('fran', f); if (t) q.set('till', t);
+    try {
+      const h = await api('GET', '/hitrate?' + q.toString()); const T = h.totalt;
+      $('#hitUt', el).classList.remove('mute');
+      $('#hitUt', el).innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:8px 0">
+          <div class="kpi"><span class="v">${pct(T.hitrate_varde_procent)}</span><span class="l">i värde</span></div>
+          <div class="kpi"><span class="v">${pct(T.hitrate_antal_procent)}</span><span class="l">i antal positioner</span></div>
+          <div class="kpi"><span class="v">${pct(T.hitrate_varde_exkl_kunden_procent)}</span><span class="l">utan "kunden fick inte projektet"</span></div>
+          <div class="kpi"><span class="v">${fmt(T.belopp_sek.oppen)}</span><span class="l">öppet (${T.antal.oppen} pos)</span></div></div>
+        <div class="scroll"><table><thead><tr><th></th><th class="r">Sålt</th><th class="r">Förlorat</th><th class="r">Öppet</th><th class="r">Hitrate värde</th><th class="r">Hitrate antal</th><th>Främsta orsak</th></tr></thead><tbody>
+        ${h.grupper.map(g => { const o = Object.entries(g.orsaker).sort((a, b) => b[1].belopp_sek - a[1].belopp_sek)[0];
+          return `<tr><td>${esc(g.grupp)}</td><td class="r">${fmt(g.belopp_sek.sald)}</td><td class="r">${fmt(g.belopp_sek.forlorad)}</td><td class="r">${fmt(g.belopp_sek.oppen)}</td><td class="r">${pct(g.hitrate_varde_procent)}</td><td class="r">${pct(g.hitrate_antal_procent)}</td><td>${o ? esc(orsakNamn(o[0])) + ' · ' + fmt(o[1].belopp_sek) : '–'}</td></tr>`; }).join('') || '<tr><td colspan="7" class="mute">Inga positioner med utfall ännu</td></tr>'}
+        </tbody></table></div>
+        <p class="small mute">${esc(h.berakning)}</p>
+        <div class="row small" style="gap:6px;margin-top:6px">Orsaker: ${h.orsaker.map(o => `<span class="tag">${esc(orsakNamn(o))}</span>`).join(' ')}
+          <input id="nyOrsak" placeholder="Ny orsak" style="width:10em"><button id="laggOrsak" class="small">Lägg till</button></div>`;
+      $('#laggOrsak', el).onclick = async () => { const o = $('#nyOrsak', el).value.trim(); if (!o) return;
+        try { await api('POST', '/hitrate/orsaker', { orsak: o }); visaHit(); } catch (e) { toastErr(e); } };
+    } catch (e) { $('#hitUt', el).textContent = e.message; }
+  };
+  ['#hitPer', '#hitFran', '#hitTill'].forEach(k => { $(k, el).onchange = visaHit; });
+  visaHit();
   $('#bXlsx', el).onclick = async () => {
     try {
       const res = await fetch('/api/crm/reports/custom?format=xlsx', { headers: { Authorization: 'Bearer ' + APP.token } });
@@ -716,8 +747,15 @@ async function leads(el) {
 }
 
 // ---------- Positioner: alternativ, kryss och hitrate (Dahls steg 9, 10, 16B, 17, 22, 23) ----------
+// Grundorsakerna (09.08). Listan är utökbar (09.09): säljchef och admin lägger till fler under Rapporter,
+// och positionsvyn hämtar den aktuella listan från servern.
 const ORSAKER = [['pris', 'Pris'], ['konkurrent', 'Konkurrent'], ['leveranstid', 'Leveranstid'],
                  ['kunden fick inte projektet', 'Kunden fick inte projektet']];
+const orsakNamn = k => (ORSAKER.find(x => x[0] === k) || [k, k.charAt(0).toUpperCase() + k.slice(1)])[1];
+async function laddaOrsaker() {
+  try { const r = await api('GET', '/hitrate/orsaker');
+    (r.orsaker || []).forEach(o => { if (!ORSAKER.find(x => x[0] === o)) ORSAKER.push([o, orsakNamn(o)]); }); } catch (e) { /* grundlistan räcker */ }
+}
 const GRUPPNAMN = { global: 'Global brand', prioriterad: 'Prioriterat varumärke', ovrig: 'Övrigt' };
 
 async function tabPositioner(body, d, el) {
@@ -725,12 +763,14 @@ async function tabPositioner(body, d, el) {
   const v = d.offers[d.offers.length - 1];
   let j, jf;
   try {
+    await laddaOrsaker();
     j = await api('GET', '/offers/' + v.id + '/lines');
     jf = await api('GET', '/offers/' + v.id + '/jamfor');
   } catch (e) { body.innerHTML = `<p class="mute">${esc(e.message)}</p>`; return; }
 
   const rad = (p, aa) => `<tr class="${aa ? 'altrad' : ''}${p.vald ? ' vald' : ''}">
-    <td><input type="checkbox" data-val="${esc(p.id)}"${p.vald ? ' checked' : ''}></td>
+    <td><input type="checkbox" data-mark="${esc(p.id)}" title="Markera för utfall på flera positioner"></td>
+    <td><input type="checkbox" data-val="${esc(p.id)}"${p.vald ? ' checked' : ''} title="Vald i beställningsunderlaget"></td>
     <td class="mono">${esc(p.pos)}</td>
     <td>${aa ? '<span class="altpil">↳</span> ' : ''}${esc(p.beskrivning)}
       ${p.fabrikat ? `<span class="tag">${esc(p.fabrikat)}</span>` : ''}
@@ -744,7 +784,9 @@ async function tabPositioner(body, d, el) {
         <option value="sald"${p.status === 'sald' ? ' selected' : ''}>Sålt</option>
         <option value="forlorad"${p.status === 'forlorad' ? ' selected' : ''}>Förlorat</option></select>
       ${p.status === 'forlorad' ? `<select data-orsak="${esc(p.id)}" style="margin-top:4px">
-        ${ORSAKER.map(([k, l]) => `<option value="${esc(k)}"${p.forlust_orsak === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>` : ''}</td>
+        ${ORSAKER.map(([k, l]) => `<option value="${esc(k)}"${p.forlust_orsak === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>
+        ${p.konkurrent ? `<div class="small mute">${esc(p.konkurrent)}${p.prisskillnad_sek != null ? ' · ' + fmt(p.prisskillnad_sek) : ''}</div>` : ''}` : ''}
+      ${p.antal > 1 && p.status !== 'sald' ? `<button data-dela="${esc(p.id)}" data-antal="${p.antal}" class="small" style="margin-top:4px" title="En del av antalet såldes (09.03)">Delvis såld</button>` : ''}</td>
     <td>${aa ? `<button data-bortalt="${esc(p.id)}" class="small">Ta bort</button>`
              : `<button data-nyalt="${esc(p.pos)}" class="small">+ Alternativ</button>`}</td></tr>`;
 
@@ -757,10 +799,16 @@ async function tabPositioner(body, d, el) {
         : jf.skillnad_sek > 0 ? 'dyrare med ' + fmt(jf.skillnad_sek) : 'ingen skillnad'}.
       Alternativ finns på ${jf.poster_med_alternativ} av ${jf.poster_totalt} poster.</div>` : ''}
     <div class="tblwrap"><table class="postbl"><thead><tr>
-      <th></th><th>Pos</th><th>Beskrivning</th><th class="num">RSK</th><th class="num">Mängd</th>
+      <th title="Markera">◻</th><th title="Vald">✓</th><th>Pos</th><th>Beskrivning</th><th class="num">RSK</th><th class="num">Mängd</th>
       <th class="num">Pris</th><th>Hitrate</th><th></th></tr></thead><tbody>
       ${j.poster.map(p => rad(p, false) + (p.alternativ || []).map(a => rad(a, true)).join('')).join('')}
     </tbody></table></div>
+    <div class="row small" id="massa" style="gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
+      <b>Markerade:</b>
+      <select id="mStatus"><option value="sald">Sålt</option><option value="forlorad">Förlorat</option><option value="oppen">Öppet</option></select>
+      <select id="mOrsak">${ORSAKER.map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join('')}</select>
+      <input id="mKonk" placeholder="Konkurrent" style="width:10em"><input id="mDiff" type="number" placeholder="Prisskillnad kr" style="width:9em">
+      <button id="mSatt">Sätt utfall</button><button id="mAlla" class="small">Markera alla</button></div>
     <div class="btns" style="margin-top:10px">
       <button class="pri" id="bestall">Beställningsunderlag</button>
       <button id="hitrate">Visa hitrate</button>
@@ -781,6 +829,27 @@ async function tabPositioner(body, d, el) {
   body.querySelectorAll('[data-orsak]').forEach(sel => sel.onchange = async () => {
     try { await api('PATCH', '/offers/' + v.id + '/lines/' + sel.dataset.orsak + '/status',
       { status: 'forlorad', forlust_orsak: sel.value }); om(); } catch (e) { toastErr(e); }
+  });
+  $('#mAlla', body).onclick = () => body.querySelectorAll('[data-mark]').forEach(c => { c.checked = true; });
+  $('#mSatt', body).onclick = async () => {
+    const ids = [...body.querySelectorAll('[data-mark]:checked')].map(c => c.dataset.mark);
+    if (!ids.length) { APP.toast('Markera positionerna först'); return; }
+    const st = $('#mStatus', body).value, diff = $('#mDiff', body).value;
+    try { await api('PATCH', '/offers/' + v.id + '/lines/status', { line_ids: ids, status: st,
+      forlust_orsak: st === 'forlorad' ? $('#mOrsak', body).value : '', konkurrent: $('#mKonk', body).value.trim(),
+      prisskillnad_sek: diff === '' ? null : Math.round(+diff) }); APP.toast(ids.length + ' positioner uppdaterade'); om(); }
+    catch (e) { toastErr(e); }
+  };
+  body.querySelectorAll('[data-dela]').forEach(b => b.onclick = async () => {
+    const f = await APP.form('Delvis såld position', [
+      { k: 'sald_antal', l: 'Sålt antal (av ' + b.dataset.antal + ')', t: 'number', req: true },
+      { k: 'rest_status', l: 'Resten', t: 'select', v: 'forlorad', opt: [['forlorad', 'Förlorad'], ['oppen', 'Fortfarande öppen']] },
+      { k: 'forlust_orsak', l: 'Orsak för resten', t: 'select', v: 'pris', opt: ORSAKER },
+      { k: 'konkurrent', l: 'Konkurrent' },
+    ], { spara: 'Dela', text: 'Positionen delas i en såld del och en rest med samma positionsnummer. Summan ändras inte.' });
+    if (!f) return;
+    try { await api('POST', '/offers/' + v.id + '/lines/' + b.dataset.dela + '/dela', { ...f, sald_antal: +f.sald_antal }); om(); }
+    catch (e) { toastErr(e); }
   });
   body.querySelectorAll('[data-nyalt]').forEach(b => b.onclick = async () => {
     const f = await APP.form('Alternativ till position ' + b.dataset.nyalt, [
@@ -817,13 +886,16 @@ async function tabPositioner(body, d, el) {
       const hr = await api('GET', '/deals/' + d.id + '/hitrate');
       const orsaker = Object.entries(hr.orsaker || {});
       $('#posUt', body).innerHTML = `<div class="card" style="margin-top:10px"><h3>Hitrate</h3>
-        <div class="grid"><div class="kpi"><div class="v">${hr.hitrate_procent == null ? '–' : hr.hitrate_procent + ' %'}</div><div class="l">av det avgjorda</div></div>
+        <div class="grid"><div class="kpi"><div class="v">${hr.hitrate_procent == null ? '–' : hr.hitrate_procent + ' %'}</div><div class="l">i värde, av det avgjorda</div></div>
+        <div class="kpi"><div class="v">${hr.hitrate_antal_procent == null ? '–' : hr.hitrate_antal_procent + ' %'}</div><div class="l">i antal (${hr.antal ? hr.antal.sald + ' sålda, ' + hr.antal.forlorad + ' förlorade, ' + hr.antal.oppen + ' öppna' : ''})</div></div>
         <div class="kpi"><div class="v">${fmt(hr.sald_sek)}</div><div class="l">sålt</div></div>
         <div class="kpi"><div class="v">${fmt(hr.oppen_sek)}</div><div class="l">öppet</div></div>
         <div class="kpi"><div class="v">${fmt(hr.forlorad_sek)}</div><div class="l">förlorat</div></div></div>
         ${orsaker.length ? '<h4 style="margin-top:12px">Varför inte resten</h4><ul class="small">'
-          + orsaker.map(([k, o]) => `<li>${esc(ORSAKER.find(x => x[0] === k) ? ORSAKER.find(x => x[0] === k)[1] : k)}: ${o.antal} st · ${fmt(o.belopp_sek)}</li>`).join('')
-          + '</ul>' : '<p class="small mute" style="margin-top:10px">Inget är förlorat än.</p>'}</div>`;
+          + orsaker.map(([k, o]) => `<li>${esc(orsakNamn(k))}: ${o.antal} st · ${fmt(o.belopp_sek)}</li>`).join('')
+          + '</ul>' : '<p class="small mute" style="margin-top:10px">Inget är förlorat än.</p>'}
+        ${hr.kunden_fick_inte && hr.kunden_fick_inte.antal ? `<p class="small">Utan "kunden fick inte projektet" (räknas separat): ${hr.hitrate_exkl_kunden_procent == null ? '–' : hr.hitrate_exkl_kunden_procent + ' %'}</p>` : ''}
+        ${hr.sald_sek ? `<p class="small mute">Sålt föreskrivet ${fmt(hr.sald_foreskrivet_sek || 0)} · sålt alternativ ${fmt(hr.sald_alternativ_sek || 0)}</p>` : ''}</div>`;
     } catch (e) { toastErr(e); }
   };
 }

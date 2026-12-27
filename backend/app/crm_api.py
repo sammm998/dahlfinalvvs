@@ -62,6 +62,8 @@ class OfferLine(BaseModel):
     inkop_sek: float = 0          # internt
     marginal_procent: float = 0   # internt
     timmar: float = 0             # internt
+    kalkylgrupp: str = ""        # varugrupp för hitrate per varugrupp (internt)
+    fabrikat: str = ""           # varumärke för hitrate per varumärke
 
 
 class OfferIn(BaseModel):
@@ -380,7 +382,8 @@ def create_offer(deal_id: str, body: OfferIn, db: Session = Depends(get_db), use
         raise HTTPException(status_code=500, detail=f"Vitlistekontrollen stoppade sparandet: {exc}")
     number = svc.next_version_number(db, deal.id)
     v = CrmOfferVersion(deal_id=deal.id, number=number, status="utkast", snapshot_json=snapshot,
-                        internal_json=internal, snapshot_sha256=svc.sha256_of(snapshot))
+                        internal_json=internal, snapshot_sha256=svc.sha256_of(snapshot),
+                        handlaggare=user.email or "")
     db.add(v)
     db.flush()
     # Positionerna speglas till egna poster: snapshotet är fruset, men vad som händer med

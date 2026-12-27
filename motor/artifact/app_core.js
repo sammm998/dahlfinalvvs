@@ -238,7 +238,7 @@ APP.tabs = (el, names, cur, on) => { el.innerHTML = names.map(([k, l]) => `<butt
 
 // ---------- router ----------
 APP.route = () => {
-  const r = (location.hash || '#mangd').slice(1); const mod = APP.mods[r] || APP.mods.mangd;
+  const r = (location.hash || '#mangd').slice(1).split('?')[0]; const mod = APP.mods[r] || APP.mods.mangd;
   // Moduler som håller något öppet (en ström, en timer) får städa innan nästa ritas.
   if (APP._vy && APP._vy !== mod && typeof APP._vy.lamna === 'function') {
     try { APP._vy.lamna(); } catch (e) { console.warn('Modulen kunde inte städa:', e); }
@@ -260,7 +260,9 @@ APP.route = () => {
 };
 // inbäddad i Dahls plattform (Lovable): ?embed=1 döljer portalens egen meny – plattformen har sin egen
 APP.embed = /[?&]embed=1\b/.test(location.search); if (APP.embed) document.documentElement.classList.add('embed');
-APP.start = () => { APP.devbar(); window.addEventListener('hashchange', APP.route); APP.route(); document.addEventListener('dahl-data', () => { const r = (location.hash || '#mangd').slice(1); const m = APP.mods[r] || APP.mods.mangd; if (m.onData) m.onData(); }); };
+// Parametrar efter vyns namn i adressen, t.ex. #crm-affar?id=… (vyn själv är det som står före ?).
+APP.hashParams = () => new URLSearchParams((location.hash.split('?')[1]) || '');
+APP.start = () => { APP.devbar(); window.addEventListener('hashchange', APP.route); APP.route(); document.addEventListener('dahl-data', () => { const r = (location.hash || '#mangd').slice(1).split('?')[0]; const m = APP.mods[r] || APP.mods.mangd; if (m.onData) m.onData(); }); };
 APP.waitData = (el) => { if (APP.data.arts) return true; el.innerHTML = '<div class="card"><h3>Läser in Dahls artikelregister …</h3><p class="mute">104 089 artiklar och 3 090 rabattgrupper ur prisfilen 261120.</p></div>'; return false; };
 }
 

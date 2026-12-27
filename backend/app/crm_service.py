@@ -193,7 +193,8 @@ def build_snapshot_and_internal(payload: dict) -> tuple[dict, dict]:
             "pris_sek": sell,
             "nyckel": str(r.get("key", ""))[:160],
         })
-        int_lines.append({"post": i, "inkop_sek": inkop, "marginal_procent": marg, "timmar": float(r.get("timmar", 0) or 0)})
+        int_lines.append({"post": i, "inkop_sek": inkop, "marginal_procent": marg, "timmar": float(r.get("timmar", 0) or 0),
+                          "kalkylgrupp": str(r.get("kalkylgrupp", "") or "")[:64], "fabrikat": str(r.get("fabrikat", "") or "")[:120]})
     moms = int(round(total * 0.25))
     snapshot = {
         "titel": str(payload.get("titel", ""))[:255],

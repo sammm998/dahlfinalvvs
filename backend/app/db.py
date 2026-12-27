@@ -863,6 +863,11 @@ class ContactMessage(Base):
 # Listan står här hellre än i ett migreringsverktyg därför att den är kort och läses en gång per uppstart.
 _ADDED_COLUMNS = (
     ("crm_offer_lines", "timmar", "FLOAT DEFAULT 0"),
+    ("crm_offer_lines", "konkurrent", "VARCHAR(120) DEFAULT ''"),
+    ("crm_offer_lines", "prisskillnad_sek", "INTEGER"),
+    ("crm_offer_lines", "varugrupp", "VARCHAR(64) DEFAULT ''"),
+    ("crm_customers", "distrikt", "VARCHAR(64) DEFAULT ''"),
+    ("crm_offer_versions", "handlaggare", "VARCHAR(255) DEFAULT ''"),
     ("users", "role", "VARCHAR(16) DEFAULT 'member'"),
     ("users", "account_id", "VARCHAR(32)"),
     ("users", "name", "VARCHAR(255) DEFAULT ''"),

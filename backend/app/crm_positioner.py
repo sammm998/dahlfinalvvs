@@ -35,6 +35,8 @@ class ValIn(BaseModel):
 class StatusIn(BaseModel):
     status: str
     forlust_orsak: str = ""
+    konkurrent: str = Field(default="", max_length=120)
+    prisskillnad_sek: int | None = None
 
     @field_validator("status")
     @classmethod
@@ -68,8 +70,12 @@ class AlternativIn(BaseModel):
 def skapa_rader(db: Session, version: CrmOfferVersion) -> list[CrmOfferLine]:
     """Speglar snapshotets rader till egna poster. Körs när versionen skapas."""
     rader = []
+    intern = {str(r.get("post")): r for r in (version.internal_json or {}).get("rader") or []}
     for i, rad in enumerate((version.snapshot_json or {}).get("rader") or [], start=1):
+        ir = intern.get(str(rad.get("post") or i)) or {}
         rader.append(CrmOfferLine(
+            varugrupp=str(ir.get("kalkylgrupp") or "")[:64],
+            fabrikat=str(ir.get("fabrikat") or "")[:120],
             version_id=version.id,
             pos=str(rad.get("post") or i),
             nyckel=str(rad.get("nyckel") or ""),
@@ -96,7 +102,8 @@ def _rad_dict(r: CrmOfferLine) -> dict:
             "antal": r.antal, "enhet": r.enhet, "pris_sek": r.pris_sek,
             "alternativ_till": r.alternativ_till, "fabrikat": r.fabrikat,
             "grupp": r.alternativgrupp, "vald": r.vald, "vald_av": r.vald_av,
-            "status": r.status, "forlust_orsak": r.forlust_orsak}
+            "status": r.status, "forlust_orsak": r.forlust_orsak, "varugrupp": r.varugrupp,
+            "konkurrent": r.konkurrent, "prisskillnad_sek": r.prisskillnad_sek}
 
 
 def _trad(rader: list[CrmOfferLine]) -> list[dict]:
@@ -177,15 +184,8 @@ def satt_status(version_id: str, line_id: str, body: StatusIn,
            .filter(CrmOfferLine.version_id == v.id, CrmOfferLine.id == line_id).one_or_none())
     if rad is None:
         raise HTTPException(status_code=404, detail="Positionen finns inte")
-    orsak = body.forlust_orsak.strip().lower()
-    if body.status == "forlorad":
-        if orsak not in FORLUST_ORSAKER:
-            raise HTTPException(status_code=422,
-                                detail=f"Orsaken måste vara en av: {', '.join(FORLUST_ORSAKER)}")
-    else:
-        orsak = ""
-    rad.status = body.status
-    rad.forlust_orsak = orsak
+    from .crm_hitrate import _satt            # samma regler som för många positioner, med den utökbara listan
+    _satt(db, rad, body.status, body.forlust_orsak, body.konkurrent, body.prisskillnad_sek)
     db.commit()
     return _rad_dict(rad)
 
@@ -296,6 +296,11 @@ def hitrate(deal_id: str, db: Session = Depends(get_db), user: User = Depends(cu
                 "sald_sek": 0, "oppen_sek": 0, "forlorad_sek": 0, "hitrate_procent": None,
                 "orsaker": {}}
     rader = db.query(CrmOfferLine).filter(CrmOfferLine.version_id == v.id).all()
+    from .crm_hitrate import _avsluta, _lagg, _tom
+    g = _tom()
+    for r in rader:
+        _lagg(g, r)
+    g = _avsluta(g)
     belopp = {s: sum(r.pris_sek for r in rader if r.status == s) for s in STATUS}
     avgjort = belopp["sald"] + belopp["forlorad"]
     orsaker: dict[str, dict] = {}
@@ -308,4 +313,8 @@ def hitrate(deal_id: str, db: Session = Depends(get_db), user: User = Depends(cu
             "sald_sek": belopp["sald"], "oppen_sek": belopp["oppen"],
             "forlorad_sek": belopp["forlorad"],
             "hitrate_procent": round(100 * belopp["sald"] / avgjort, 1) if avgjort else None,
+            "hitrate_antal_procent": g["hitrate_antal_procent"],
+            "hitrate_exkl_kunden_procent": g["hitrate_varde_exkl_kunden_procent"],
+            "antal": g["antal"], "kunden_fick_inte": g["kunden_fick_inte"],
+            "sald_foreskrivet_sek": g["sald_foreskrivet_sek"], "sald_alternativ_sek": g["sald_alternativ_sek"],
             "orsaker": orsaker}

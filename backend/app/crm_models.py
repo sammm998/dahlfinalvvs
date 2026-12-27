@@ -20,6 +20,7 @@ class CrmCustomer(Base):
     name: Mapped[str] = mapped_column(String(255))
     org_no: Mapped[str] = mapped_column(String(32), default="")
     motor_customer_id: Mapped[str] = mapped_column(String(64), default="")     # kundnummer i motorn (rabattmatrisen i KAM)
+    distrikt: Mapped[str] = mapped_column(String(64), default="")              # säljdistrikt, för hitrate per distrikt
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -91,6 +92,7 @@ class CrmOfferVersion(Base):
     sent_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     decided_by: Mapped[str] = mapped_column(String(255), default="")
+    handlaggare: Mapped[str] = mapped_column(String(255), default="")      # offerthandläggaren som byggde versionen
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -416,3 +418,6 @@ class CrmOfferLine(Base):
     vald_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="oppen")       # oppen | sald | forlorad
     forlust_orsak: Mapped[str] = mapped_column(String(64), default="")
+    konkurrent: Mapped[str] = mapped_column(String(120), default="")                # 09.11, vem vann
+    prisskillnad_sek: Mapped[int | None] = mapped_column(Integer, nullable=True)    # 09.11, mot konkurrenten
+    varugrupp: Mapped[str] = mapped_column(String(64), default="")                  # kalkylgrupp, 09.05

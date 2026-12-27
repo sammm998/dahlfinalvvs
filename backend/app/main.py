@@ -242,6 +242,9 @@ app.include_router(crm_prisanpassning.router)
 from . import crm_leverans  # noqa: E402
 app.include_router(crm_leverans.router)
 
+from . import crm_hitrate  # noqa: E402
+app.include_router(crm_hitrate.router)
+
 from . import crm_forfragan  # noqa: E402
 app.include_router(crm_forfragan.router)
 app.include_router(crm_forfragan.public)

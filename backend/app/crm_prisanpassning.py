@@ -148,7 +148,7 @@ def _ny_version(db: Session, v: CrmOfferVersion, rader: list[dict], anteckning: 
     svc.assert_snapshot_clean(snapshot)
     ny = CrmOfferVersion(deal_id=v.deal_id, number=svc.next_version_number(db, v.deal_id),
                          status="utkast", snapshot_json=snapshot, internal_json=internal,
-                         snapshot_sha256=svc.sha256_of(snapshot))
+                         snapshot_sha256=svc.sha256_of(snapshot), handlaggare=v.handlaggare or "")
     db.add(ny)
     db.flush()
     from . import crm_positioner
