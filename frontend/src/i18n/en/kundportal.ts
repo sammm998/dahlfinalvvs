@@ -183,4 +183,9 @@ export const kundportal: Record<string, string> = {
   "Underlagstak först, sedan takpannorna.": "Underlay first, then the roof tiles.",
   "Färdigt hus": "Finished house",
   "Fönster och dörr sätts in och ställningen tas ner.": "Windows and door go in and the scaffolding comes down.",
+  "1 verktygsanrop": "1 tool call",
+  "{0} verktygsanrop": "{0} tool calls",
+  "Enter skickar, Shift+Enter ny rad. Du kan be den": "Enter sends, Shift+Enter adds a line. You can ask it to",
+  "Jämför {0} med {1}": "Compare {0} with {1}",
+  "Enter skickar, Shift+Enter ny rad. Agentens svar tas ur den gemensamma AI-budgeten.": "Enter sends, Shift+Enter adds a line. The agent's answers are drawn from the shared AI budget.",
 };

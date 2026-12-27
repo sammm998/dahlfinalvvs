@@ -86,3 +86,54 @@ def test_the_stream_sends_each_step_and_then_the_answer(monkeypatch):
     step = next(x for x in rows if x["typ"] == "verktyg")
     assert step["visa"] == "/portal#crm-pipeline"
     assert rows[-1]["svar"] == "Klart."
+
+
+def test_the_agent_finds_what_lives_behind_the_motor_and_the_customer_portal():
+    from app.agent_system import _sok, _visa, _page_for
+    for ord_, want in (("mängdning offert", "/api/motor/mangd"), ("altech korsning", "/api/motor/radiator"),
+                       ("badrum alterna", "/api/motor/badrum"), ("besparing", "/api/motor/besparing"),
+                       ("krav", "/api/motor/krav"), ("artikel pris", "/api/motor/artiklar"),
+                       ("förfrågan", "/api/crm/forfragningar"), ("kundportal", "/api/kundportal")):
+        top = [f["sokvag"] for f in _sok(None, ord_)["funktioner"][:6]]
+        assert any(t.startswith(want) for t in top), (ord_, top)
+    assert not any(f["sokvag"].startswith("/api/motor/{") for f in _sok(None, "motor")["funktioner"])
+    assert _visa(None, "/kundportal") == {"visa": "/kundportal"}
+    assert _page_for("/api/kundportal/customers", "GET", {}) == "/kundportal"
+    assert _page_for("/api/motor/radiator", "POST", {}) == "/portal#radiator"
+
+
+def test_the_agent_falls_back_to_claude_when_the_first_model_says_no(monkeypatch):
+    import tools.astra_transport as astra
+    import tools.claude_transport as claude
+    monkeypatch.setattr(astra, "available", lambda: (True, "x"))
+    monkeypatch.setattr(claude, "available", lambda: (True, "x"))
+    monkeypatch.delenv("VVS_AGENT_MODEL", raising=False)
+
+    def broken(**k):
+        def ask(items, tools, prev=None):
+            raise RuntimeError("Incorrect API key provided")
+        return ask
+    monkeypatch.setattr(astra, "agent_transport", broken)
+    monkeypatch.setattr(claude, "agent_transport", lambda **k: _scripted([[("visa_sida", {"sida": "/kundportal"})]]))
+    t = desk_mod._agent_transport()
+    first = t([{"role": "user", "content": "visa kundportalen"}], [{"name": n} for n in ("sok_funktion", "utfor", "visa_sida", "visa_bild")])
+    assert first["calls"][0]["name"] == "visa_sida"
+
+
+def test_claude_keeps_the_whole_conversation_itself(monkeypatch):
+    import tools.claude_transport as claude
+    sent = []
+    replies = iter([{"content": [{"type": "tool_use", "id": "t1", "name": "visa_sida", "input": {"sida": "/cad"}},
+                                 {"type": "tool_use", "id": "t2", "name": "visa_sida", "input": {"sida": "/kam"}}]},
+                    {"content": [{"type": "text", "text": "Klart."}], "stop_reason": "end_turn"}])
+    monkeypatch.setattr(claude, "_call", lambda body, src: (sent.append(json.loads(json.dumps(body))), next(replies))[1])
+    ask = claude.agent_transport(extra_instructions="EXTRA")
+    out = ask([{"role": "user", "content": "visa cad och kam"}], [{"name": "visa_sida", "parameters": {}}])
+    assert [c["name"] for c in out["calls"]] == ["visa_sida", "visa_sida"]
+    out = ask([{"type": "function_call_output", "call_id": "t1", "output": "{}"},
+               {"type": "function_call_output", "call_id": "t2", "output": "{}"}], [{"name": "visa_sida", "parameters": {}}], "x")
+    assert out["text"] == "Klart."
+    msgs = sent[1]["messages"]
+    assert [m["role"] for m in msgs] == ["user", "assistant", "user"]
+    assert [b["tool_use_id"] for b in msgs[2]["content"]] == ["t1", "t2"]
+    assert "EXTRA" in sent[0]["system"]

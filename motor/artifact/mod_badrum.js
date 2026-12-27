@@ -23,7 +23,17 @@ const CATS = [
   { k: 'Handdukstork', re: /handd?u?k?s?tork|handukstork/i, need: ['TORK'], pref: ['ELTORK', '4K'] },
   { k: 'Krok', re: /krok/i, need: ['KROK'], pref: [] },
   { k: 'Toalettrullehållare', re: /toalettrull|wc-?papp|pappershåll/i, need: ['PAPPHÅL'], not: ['RESERV', ' ML '], pref: [] },
-  { k: 'Duschvägg', re: /dusch(vägg|hörna)/i, need: ['DHÖRN'], pref: ['KLAR', 'RAK'] }
+  { k: 'Duschvägg', re: /dusch(vägg|hörna)/i, need: ['DHÖRN'], pref: ['KLAR', 'RAK'] },
+  // fler delar av en våtrumsuppställning som Alternas register har (WC-stolar och blandare har det inte: manuell hantering)
+  { k: 'Duschset', num: true, re: /duschset|duschsystem|duschpaket/i, need: ['DUSCHSET'], not: ['FÄSTE', 'VASKA'], pref: [] },
+  { k: 'Takdusch', num: true, re: /takdusch|huvuddusch|regndusch/i, need: ['TAKDUSCH'], not: ['SLANG', 'FÄSTE', 'ANSL'], pref: [] },
+  { k: 'Handdusch', num: true, re: /handdusch|duschhandtag/i, need: ['HANDDUSCH'], not: ['FÄSTE', 'HÅLLARE', 'SLANG'], pref: [] },
+  { k: 'Duschslang', num: true, re: /duschslang/i, need: ['DUSCHSLANG'], pref: [] },
+  { k: 'Duschstång', num: true, re: /duschstång|glidstång/i, need: ['DUSCHSTÅNG'], pref: ['BASIC'] },
+  { k: 'Handduksstång', num: true, re: /handduks?stång|hd-stång/i, need: ['STÅNG'], not: ['DUSCH'], pref: [] },
+  { k: 'WC-borste', num: true, re: /wc-?borste|toalettborste/i, need: ['BORSTE'], not: ['UTBYTES'], pref: [] },
+  { k: 'Tvålkopp', num: true, re: /tvål(kopp|korg|hållare|fat)/i, need: ['TVÅL'], pref: [] },
+  { k: 'Hylla', num: true, re: /\bhylla\b|glashylla|duschhylla/i, need: ['HYLL'], not: ['FÄSTE', 'BESLAG', 'SPSK', 'KMD', 'BYGEL'], pref: [] }
 ];
 // Utrustningsförteckningen på en ritning: "nr  benämning, typ …" med fortsättningsrader under. Raderna läses som
 // textsegment (en rad i PDF:en delas där det är långt mellanrum), så att måttsiffror och rumsbeteckningar som råkar stå
@@ -73,6 +83,8 @@ function match(req) {
     if (cat.k === 'Spegel' && /900\s?X\s?450/.test(n)) { s += 1; why.push('standardmått 900×450'); }
     if (cat.k === 'Duschvägg' && /80X80/.test(n)) { s += 1; why.push('80×80'); }
     if (/MVIT|VIT/.test(n) && /vit/i.test(req.krav)) { s += 1; why.push('vit'); }
+    if (cat.num) for (const t of new Set((req.krav.match(/\b\d{2,4}\b/g) || []))) if (new RegExp('(^|\\D)' + t + '(?!\\d)').test(n)) { s += 3; why.push('mått ' + t); }
+    if (cat.num) { if (/krom/i.test(req.krav) && /KROM|KRO\b/.test(n)) { s += 1; why.push('krom'); } if (/borstad|rostfri/i.test(req.krav) && /BRF|BORST|RFR/.test(n)) { s += 2; why.push('borstat'); } }
     const ser = S.serie.find(t => new RegExp('(^|\\s)(AL |ALTERNA |A )?' + t + '\\d?(\\s|$)').test(n)); if (ser) { s += 1.5 - S.serie.indexOf(ser) * 0.1; why.push('föredragen serie ' + ser); }
     return { a, s, why };
   }).sort((x, y) => y.s - x.s || x.a[4] - y.a[4]);

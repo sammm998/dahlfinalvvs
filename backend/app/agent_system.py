@@ -36,7 +36,28 @@ CONFIRM = re.compile(r"/(send|mail|sla-ihop|revoke|role|members|godkann|avsla|gr
                      r"|^/api/kundportal/(customers/[^/]+/(accounts|messages)|accounts/)")
 APP_PAGES = ("/start", "/guide", "/projekt", "/projects/", "/drawings/", "/jobs/", "/mangda", "/cad", "/kam",
              "/radiatorer", "/material", "/lar", "/academy", "/portal", "/granska", "/credits", "/installningar",
-             "/dokumentation", "/plattformen", "/agent")
+             "/dokumentation", "/plattformen", "/agent", "/kundportal")
+
+# Kalkylportalens motor svarar bakom en enda vidarekoppling (/api/motor/{path}), så tjänstens egen API-karta ser
+# bara den. Här står vad som finns bakom den, med samma fält som resten av kartan, så att agenten hittar mängdning,
+# Altech-korsning, badrum, besparing, KAM-kalkylen och kravspårningen precis som allt annat.
+MOTOR_FUNCS = [
+    ("GET", "/api/motor/meta", "Kalkylportalens motor: vilka moduler som finns, antal artiklar i prisfilen, kunder och inställningar", [], None, ["motor"]),
+    ("GET", "/api/motor/kunder", "Kunderna i kalkylportalen med prisavtal (kundnummer, rabattsystem)", [], None, ["motor", "kund"]),
+    ("GET", "/api/motor/artiklar", "Sök artikel i Dahls prisfil på benämning eller RSK; med kund=kundnummer räknas kundens nettopris", ["q", "limit", "kund"], None, ["motor", "artikel", "pris"]),
+    ("GET", "/api/motor/artiklar/{rsk}", "En artikel i prisfilen på RSK-nummer", [], None, ["motor", "artikel"]),
+    ("GET", "/api/motor/mangd/demo", "Mängdning och materialoffert för demoprojektet: teknisk beskrivning och ritningar lästa tillsammans, positioner, flaggor, gränsdragning och offert", [], None, ["motor", "mängdning", "offert", "teknisk beskrivning"]),
+    ("POST", "/api/motor/mangd", "Mängdning och materialoffert: teknisk beskrivning (tb) och ritningar (ritning) som filer ger mängdlista, flaggor och offert", ["kund"], "formulär/fil", ["motor", "mängdning", "offert"]),
+    ("POST", "/api/motor/radiator", "Radiatorkorsning mot Altech enligt Golden Standard (H200 till Altech Konvektor, närmaste kortare längd): rader som text i rader, eller en radiatorlista som fil", [], ["rader"], ["motor", "radiator", "altech", "korsning", "prixel"]),
+    ("GET", "/api/motor/badrum/demo", "Badrum till Alterna, demo: byggbeskrivningens krav tolkade och matchade mot Alternas sortiment", [], None, ["motor", "badrum", "alterna"]),
+    ("POST", "/api/motor/badrum", "Badrum till Alterna: krav ur byggbeskrivningen (rader: krav, antal) matchas mot Alternas sortiment med likvärdighet", [], ["rader"], ["motor", "badrum", "alterna", "likvärdig"]),
+    ("GET", "/api/motor/besparing", "Besparingskalkyl för färdiga upphängningar (Dahl Prefab) mot traditionell montering: n upphängningar, meter stråk", ["n", "meter"], None, ["motor", "besparing", "prefab", "upphängning", "smart hangers"]),
+    ("POST", "/api/motor/hangare", "SmartHangers: upphängningar ur IFC-modeller (VS + konstruktion), eller demo true för testmodellen", [], ["demo", "uk"], ["motor", "smart hangers", "upphängning", "ifc"]),
+    ("GET", "/api/motor/kam", "KAM-kalkylen: kundens totaler för den årliga prisförhandlingen", [], None, ["motor", "kam", "förhandling"]),
+    ("GET", "/api/motor/kam/grupper", "KAM: kalkylgrupper med rabatt nu och ny, månadspris och kundens volym", ["q", "limit"], None, ["motor", "kam", "kalkylgrupp", "rabatt"]),
+    ("POST", "/api/motor/kam/berakna", "KAM: räkna om med nya rabatter per kalkylgrupp (rabattNy) utan att spara", [], ["rabattNy"], ["motor", "kam", "simulera", "rabatt"]),
+    ("GET", "/api/motor/krav", "Kravspårningen: varje krav ur Dahls underlag, var det är löst och vad som återstår", [], None, ["motor", "krav", "status"]),
+]
 
 _MAP: list[dict] | None = None
 
@@ -68,6 +89,9 @@ def _api_map() -> list[dict]:
                 body = "formulär/fil"
             out.append({"metod": method.upper(), "sokvag": path, "beskrivning": " ".join(desc.split())[:220],
                         "fragor": params[:20], "kropp": body, "taggar": op.get("tags") or []})
+    out = [r for r in out if not r["sokvag"].startswith("/api/motor/{")]
+    out += [{"metod": m, "sokvag": p, "beskrivning": d, "fragor": q, "kropp": b, "taggar": t}
+            for m, p, d, q, b, t in MOTOR_FUNCS]
     _MAP = out
     return out
 
@@ -92,7 +116,14 @@ def _page_for(path: str, method: str, resp: Any) -> str | None:
                            ("/api/crm/customers", "/portal#crm-kund?id={}"), ("/api/crm/deals", "/portal#crm-affar?id={}")):
             if path.rstrip("/") == pref:
                 return page.format(rid)
-    for pref, page in (("/api/crm", "/portal#crm-pipeline"), ("/api/radiators", "/radiatorer"), ("/api/materials", "/material"),
+    for pref, page in (("/api/kundportal", "/kundportal"), ("/api/motor/mangd", "/portal#mangd"),
+                       ("/api/motor/radiator", "/portal#radiator"), ("/api/motor/badrum", "/portal#badrum"),
+                       ("/api/motor/besparing", "/portal#besparing"), ("/api/motor/hangare", "/portal#hangers"),
+                       ("/api/motor/kam", "/portal#kam"), ("/api/motor/krav", "/portal#krav"),
+                       ("/api/crm/forfragningar", "/portal#crm-forfragningar"), ("/api/crm/leads", "/portal#crm-leads"),
+                       ("/api/crm/tasks", "/portal#crm-uppgifter"), ("/api/chat", "/portal#chatt"),
+                       ("/api/avlopp", "/portal#avlopp"), ("/api/hanger-sets", "/portal#hangers"),
+                       ("/api/crm", "/portal#crm-pipeline"), ("/api/radiators", "/radiatorer"), ("/api/materials", "/material"),
                        ("/api/kam", "/kam"), ("/api/cad", "/cad"), ("/api/academy", "/lar")):
         if path.startswith(pref):
             return page
@@ -111,7 +142,12 @@ def _sok(desk: Desk, ord: str) -> dict:
            "uppgifter": "task", "aktivitet": "activit", "offert": "offer", "förfrågan": "inquir", "kontakt": "contact",
            "mängd": "quantit", "mängder": "quantit", "analys": "analy", "analysera": "analyze", "radiator": "radiator",
            "radiatorer": "radiator", "jobb": "job", "förhandling": "negotiation", "upphängning": "hanger",
-           "hängare": "hanger", "lektion": "academy", "kurs": "academy", "pris": "price", "katalog": "material"}
+           "hängare": "hanger", "lektion": "academy", "förfrågan": "forfragning",
+           "förfrågningar": "forfragning", "forfragan": "forfragning", "kundportal": "kundportal", "kundportalen": "kundportal",
+           "besparing": "besparing", "besparingskalkyl": "besparing", "krav": "krav", "kravspårning": "krav",
+           "altech": "radiator", "korsning": "radiator", "badrum": "badrum", "alterna": "badrum", "artikel": "artik",
+           "artiklar": "artik", "mängdning": "mangd", "mängda": "mangd", "normtid": "normtid", "normtider": "normtid",
+           "chatt": "chat", "kanal": "chat", "prefab": "prefab", "avlopp": "avlopp", "lead": "lead", "leads": "lead", "kurs": "academy", "pris": "price", "katalog": "material"}
     verb = {"skapa": "POST", "ny": "POST", "nytt": "POST", "lägg": "POST", "starta": "POST", "kör": "POST",
             "ändra": "PUT", "uppdatera": "PUT", "byt": "PUT", "flytta": "PUT", "lista": "GET", "visa": "GET",
             "hämta": "GET", "sök": "GET", "läs": "GET", "ta": "DELETE", "radera": "DELETE"}

@@ -112,23 +112,45 @@ def vision_transport(effort: str = "low") -> Callable:
     return ask
 
 
-def agent_transport(effort: str = "low") -> Callable:
+def agent_transport(effort: str = "low", extra_instructions: str = "") -> Callable:
     """En tur i ett verktygsanropande samtal. Anroparen kör slingan och äger varje verktyg.
 
     Verktygskontraktet kommer in i OpenAI-form, eftersom det är den form agenten redan talar. Det översätts
     här och svaret översätts tillbaka, så att en anropare kan byta läsare utan att skriva om sina verktyg.
+
+    Slingan skickar bara det nya efter första rundan (OpenAI håller resten via previous_response_id).
+    Messages-API:t minns ingenting mellan anropen, så samtalet byggs upp här: det som kom in och det modellen
+    själv svarade, i ordning, och hela skickas varje runda.
     """
     from .astra_transport import AGENT_SYSTEM
+    system = AGENT_SYSTEM + (("\n\n" + extra_instructions) if extra_instructions else "")
+    convo: list[dict] = []
 
     def ask(items: list[dict], tools: list[dict], previous_response_id: str | None = None) -> dict:
-        msgs = _to_messages(items)
-        body = {"model": MODEL, "system": AGENT_SYSTEM, "max_tokens": 6000, "messages": msgs,
+        convo.extend(_to_messages(items, empty_ok=True))
+        body = {"model": MODEL, "system": system, "max_tokens": 6000, "messages": _merged(convo),
                 "tools": [_to_tool(t) for t in tools]}
         d = _call(body, "agent")
+        content = d.get("content") or []
+        if content:
+            convo.append({"role": "assistant", "content": content})
         calls = [{"call_id": b.get("id"), "name": b.get("name"), "arguments": json.dumps(b.get("input") or {})}
-                 for b in (d.get("content") or []) if b.get("type") == "tool_use"]
+                 for b in content if b.get("type") == "tool_use"]
         return {"calls": calls, "text": _text_of(d), "status": d.get("stop_reason"), "id": d.get("id")}
     return ask
+
+
+def _merged(msgs: list[dict]) -> list[dict]:
+    """Turer av samma roll i följd slås ihop: alla svar på en rundas verktygsanrop ska stå i ett och samma
+    användarmeddelande direkt efter anropen."""
+    out: list[dict] = []
+    for m in msgs:
+        c = m["content"] if isinstance(m["content"], list) else [{"type": "text", "text": m["content"]}]
+        if out and out[-1]["role"] == m["role"]:
+            out[-1]["content"] = out[-1]["content"] + c
+        else:
+            out.append({"role": m["role"], "content": list(c)})
+    return out or [{"role": "user", "content": [{"type": "text", "text": ""}]}]
 
 
 def _to_tool(t: dict) -> dict:
@@ -138,7 +160,7 @@ def _to_tool(t: dict) -> dict:
             "input_schema": fn.get("parameters") or {"type": "object", "properties": {}}}
 
 
-def _to_messages(items: list[dict]) -> list[dict]:
+def _to_messages(items: list[dict], empty_ok: bool = False) -> list[dict]:
     """Samtalet så långt, översatt från Responses-formen till turer av roller."""
     out: list[dict] = []
     for it in items:
@@ -159,4 +181,4 @@ def _to_messages(items: list[dict]) -> list[dict]:
                 text = str(content or "")
             if text:
                 out.append({"role": "assistant" if role == "assistant" else "user", "content": text})
-    return out or [{"role": "user", "content": ""}]
+    return out if (out or empty_ok) else [{"role": "user", "content": ""}]

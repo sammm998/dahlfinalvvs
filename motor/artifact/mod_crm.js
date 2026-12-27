@@ -491,9 +491,9 @@ async function rapporter(el) {
   const forl = Object.entries(r.forlustorsaker).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r">${v}</td></tr>`).join('') || '<tr><td colspan="2" class="mute">Inga förluster ännu</td></tr>';
   el.innerHTML = `<div class="head"><h2>Rapporter</h2><div class="btns"><button id="bXlsx">Ladda ner Excel</button></div></div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
-      <div class="card kpi">${kv(r.vinstandel_antal_pct == null ? '–' : r.vinstandel_antal_pct + ' %')}<span class="l">vinstandel (antal)</span></div>
-      <div class="card kpi">${kv(r.vinstandel_varde_pct == null ? '–' : r.vinstandel_varde_pct + ' %')}<span class="l">vinstandel (värde)</span></div>
-      <div class="card kpi">${kv(r.dagar_till_beslut_snitt == null ? '–' : r.dagar_till_beslut_snitt + ' d')}<span class="l">snitt till beslut</span></div>
+      <div class="card kpi">${kv(r.vinstandel_antal_pct == null ? '–' : String(r.vinstandel_antal_pct).replace('.', ',') + ' %')}<span class="l">vinstandel (antal)</span></div>
+      <div class="card kpi">${kv(r.vinstandel_varde_pct == null ? '–' : String(r.vinstandel_varde_pct).replace('.', ',') + ' %')}<span class="l">vinstandel (värde)</span></div>
+      <div class="card kpi">${kv(r.dagar_till_beslut_snitt == null ? '–' : String(r.dagar_till_beslut_snitt).replace('.', ',') + ' d')}<span class="l">snitt till beslut</span></div>
       ${kvoter && kvoter.kvot_sek != null ? `<div class="card kpi">${kv(fmt(kvoter.vunnet_sek || 0))}<span class="l">av kvot ${fmt(kvoter.kvot_sek)}</span></div>` : ''}
     </div>
     <div class="card"><h3>Pipelinevärde per steg</h3><table>${r.pipeline_per_steg.map(p => `<tr><td>${esc(p.stage)}</td><td class="r">${fmt(p.value_sek)}</td></tr>`).join('')}</table></div>
@@ -543,7 +543,9 @@ async function rapporter(el) {
 
 // ---------- Inställningar: regler och sannolikhet per steg ----------
 async function admin(el) {
-  const [regler, steg] = await Promise.all([api('GET', '/rules').catch(e => ({ fel: e.message })), api('GET', '/stages').catch(e => ({ fel: e.message }))]);
+  const [raa, steg] = await Promise.all([api('GET', '/rules').catch(e => ({ fel: e.message })), api('GET', '/stages').catch(e => ({ fel: e.message }))]);
+  // Tjänsten ger reglerna som ett objekt per nyckel; vyn listar dem i en ordning.
+  const regler = Array.isArray(raa) ? raa : raa && !raa.fel ? Object.entries(raa).map(([key, r]) => ({ key, ...r })) : raa;
   el.innerHTML = `<div class="head"><h2>CRM-inställningar</h2></div>
     <div class="card"><h3>Sannolikhet per steg</h3>${Array.isArray(steg) ? `<table><thead><tr><th>Steg</th><th class="r">Sannolikhet</th><th class="r">Standard</th></tr></thead><tbody>
       ${steg.map(s => `<tr><td>${esc(s.stage)}</td><td class="r"><input type="number" min="0" max="100" value="${s.probability}" data-stage="${esc(s.stage)}" style="width:80px"> %</td><td class="r mute">${s.standard} %</td></tr>`).join('')}

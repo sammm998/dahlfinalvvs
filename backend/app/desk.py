@@ -377,7 +377,7 @@ def ask(body: Ask, user: User = Depends(current_user), db: Session = Depends(get
     api_budget.require()
     desk = Desk(db, user, body.filer)
     try:
-        from tools.astra_transport import agent_transport
+        transport = _agent_transport()
     except Exception as e:                                       # noqa: BLE001
         raise HTTPException(503, f"agenttransporten kunde inte laddas: {type(e).__name__}")
     files = desk.files()
@@ -385,12 +385,50 @@ def ask(body: Ask, user: User = Depends(current_user), db: Session = Depends(get
         named = ", ".join(f"{d.filename} ({d.id})" for d in files[:12])
         q = f"{q}\n\n[Filer i samtalet] {named}"
     try:
-        out = run_turn(desk, agent_transport(extra_instructions=EXTRA_INSTRUCTIONS), q, history=body.historik or [],
+        out = run_turn(desk, transport, q, history=body.historik or [],
                        tools=_Registry, max_rounds=AGENT_ROUNDS)
     except Exception as e:                                       # noqa: BLE001
         raise HTTPException(502, f"Agenten nådde inte modellen: {type(e).__name__}: {str(e)[:200]}")
     return {**out, **_extras(desk), "startade_lasningar": desk.opened,
             "filer": [_file_out(d) for d in desk.files()]}
+
+
+def _agent_transport():
+    """Modellen som driver agenten: OpenAI:s i första hand, Claude om den inte svarar.
+
+    Agenten stod still så fort en av leverantörerna sa nej (fel nyckel, slut på kvot, modellen nere), fast tjänsten
+    har nyckel till båda. Byter bara i första rundan: ett samtal som redan är igång hos den ena kan inte flyttas
+    mitt i, eftersom OpenAI håller sin del av samtalet hos sig. VVS_AGENT_MODEL=claude ger Claude från början.
+    """
+    import os
+    from tools import astra_transport as astra
+    try:
+        from tools import claude_transport as claude
+        claude_ok = claude.available()[0]
+    except Exception:                                            # noqa: BLE001
+        claude, claude_ok = None, False
+    first = (os.environ.get("VVS_AGENT_MODEL") or "").strip().lower()
+    openai_ok = astra.available()[0] if hasattr(astra, "available") else True
+    if claude_ok and (first == "claude" or not openai_ok):
+        return claude.agent_transport(extra_instructions=EXTRA_INSTRUCTIONS)
+    primary = astra.agent_transport(extra_instructions=EXTRA_INSTRUCTIONS)
+    if not claude_ok:
+        return primary
+    state = {"rounds": 0, "use": None}
+
+    def ask(items, tools, prev=None):
+        rnd = state["rounds"]
+        state["rounds"] += 1
+        if state["use"] is not None:
+            return state["use"](items, tools, prev)
+        try:
+            return primary(items, tools, prev)
+        except Exception:                                        # noqa: BLE001
+            if rnd:
+                raise
+            state["use"] = claude.agent_transport(extra_instructions=EXTRA_INSTRUCTIONS)
+            return state["use"](items, tools, None)
+    return ask
 
 
 AGENT_ROUNDS = 14                   # att göra något i systemet tar fler steg än att svara på en fråga
@@ -435,7 +473,7 @@ def ask_stream(body: Ask, user: User = Depends(current_user)):
     from . import api_budget
     api_budget.require()
     try:
-        from tools.astra_transport import agent_transport
+        transport = _agent_transport()
     except Exception as e:                                       # noqa: BLE001
         raise HTTPException(503, f"agenttransporten kunde inte laddas: {type(e).__name__}")
     events: "queue.Queue[dict | None]" = queue.Queue()
@@ -450,7 +488,7 @@ def ask_stream(body: Ask, user: User = Depends(current_user)):
             fq = q
             if files:
                 fq = f"{q}\n\n[Filer i samtalet] " + ", ".join(f"{d.filename} ({d.id})" for d in files[:12])
-            out = run_turn(desk, agent_transport(extra_instructions=EXTRA_INSTRUCTIONS), fq,
+            out = run_turn(desk, transport, fq,
                            history=body.historik or [], tools=_Registry, max_rounds=AGENT_ROUNDS,
                            on_event=lambda ev: events.put(_visible(ev)))
             events.put({"typ": "klart", **out, **_extras(desk), "startade_lasningar": desk.opened,
