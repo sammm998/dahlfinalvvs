@@ -5,6 +5,7 @@ import gsap from "gsap";
 import Nav from "./Nav";
 import Preloader from "./Preloader";
 import Demos from "./Demos";
+import BuildSection from "./BuildSection";
 import Blueprint, { RUNS, SYS } from "./Blueprint";
 import {
   AppLink, ChapterIndicator, CountUp, CustomCursor, HorizontalGallery, LineReveal, MagneticButton,
@@ -472,6 +473,7 @@ export default function Home() {
       <SystemScreens />
       <Demos />
       <StickyStatement />
+      <BuildSection />
 
       <ChapterOpener n="II" id="kap-2" title={tr("From drawing to quantity")}
         sub="Ritningen in, mängdförteckningen ut — med varje meter spårbar tillbaka till det bläck den kom ur." />

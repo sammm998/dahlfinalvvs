@@ -402,3 +402,41 @@
 
 /* Den stora logotypen i foten: ordbilden i ytans egen ton, snedstrecken i Dahl-cyan. */
 .fc-foot-logo { margin: 0 auto; height: 0.78em; max-width: 100%; }
+
+/* ---------------------------------------------------------------- bygget: från grund till tak */
+.fc-bygg { position: relative; height: 560vh; background: var(--fc-black); color: var(--fc-paper); }
+.fc-bygg-pin { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
+.fc-bygg-canvas { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1.2s ease; }
+.fc-bygg-canvas[data-ready] { opacity: 1; }
+.fc-bygg-shade { position: absolute; inset: 0; pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(0, 24, 42, 0.62) 0%, rgba(0, 24, 42, 0.18) 38%, rgba(0, 24, 42, 0) 60%),
+    linear-gradient(0deg, rgba(0, 24, 42, 0.72) 0%, rgba(0, 24, 42, 0) 32%),
+    linear-gradient(180deg, rgba(0, 24, 42, 0.45) 0%, rgba(0, 24, 42, 0) 22%),
+    radial-gradient(120% 90% at 55% 55%, rgba(0, 0, 0, 0) 55%, rgba(0, 10, 20, 0.45) 100%); }
+.fc-bygg-laddar { position: absolute; inset: 0; display: grid; place-items: center; color: var(--fc-ink-60); margin: 0; }
+.fc-bygg-in { position: relative; height: 100%; max-width: 1440px; margin: 0 auto; padding: 112px clamp(24px, 4vw, 48px) 48px;
+  display: flex; flex-direction: column; justify-content: space-between; box-sizing: border-box; }
+.fc-bygg-kicker { display: flex; align-items: center; gap: 12px; margin: 0 0 20px; color: rgba(242, 241, 237, 0.75); }
+.fc-bygg-kicker span { width: 6px; height: 6px; border-radius: 50%; background: var(--fc-accent); }
+.fc-bygg-h { margin: 0; font-size: clamp(40px, 5.6vw, 76px); line-height: 1.02; font-weight: 700; letter-spacing: -0.045em; color: var(--fc-paper); }
+.fc-bygg-h .fc-italic { color: var(--fc-accent); letter-spacing: -0.02em; }
+.fc-bygg-bottom { display: grid; grid-template-columns: minmax(0, 26rem) 1fr; align-items: end; gap: 24px; }
+.fc-bygg-steg { animation: fc-bygg-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes fc-bygg-in { from { opacity: 0; transform: translateY(14px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+.fc-bygg-nr { color: var(--fc-accent); margin: 0; }
+.fc-bygg-namn { margin: 8px 0 0; font-size: clamp(30px, 3vw, 40px); font-weight: 700; letter-spacing: -0.03em; }
+.fc-bygg-text { margin: 8px 0 0; max-width: 24rem; font-size: 16px; line-height: 1.55; color: rgba(242, 241, 237, 0.8); }
+.fc-bygg-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 24px; }
+.fc-bygg-lista li { color: rgba(242, 241, 237, 0.45); transition: color 0.4s ease; }
+.fc-bygg-lista li.on { color: var(--fc-paper); }
+.fc-bygg-lista li span { color: var(--fc-accent); margin-right: 8px; }
+.fc-bygg-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(242, 241, 237, 0.15); }
+.fc-bygg-bar div { height: 100%; background: var(--fc-accent); transform-origin: left; transform: scaleX(0); }
+@media (max-width: 760px) {
+  .fc-bygg { height: 460vh; }
+  .fc-bygg-bottom { grid-template-columns: 1fr; }
+  .fc-bygg-lista { display: none; }
+  .fc-bygg-in { padding: 96px 22px 32px; }
+}
+@media (prefers-reduced-motion: reduce) { .fc-bygg-steg { animation: none; } }
