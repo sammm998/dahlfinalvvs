@@ -41,7 +41,21 @@
       // Dahls färger och typsnitt i verktyget
       ':root{--bg:light-dark(#ffffff,#08131c);--ink:light-dark(#0b1b28,#e7f0f6);--mute:light-dark(#53636f,#93a9b8);--panel:light-dark(#eef3f7,#0d1e2b);--line:light-dark(#0b1b28,#2a4558);--edge:light-dark(#d3dee6,#1f3647);--none:light-dark(#f4f7fa,#0b1924)}' +
       'body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}' +
-      'button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #00AEEF!important;outline-offset:2px}'; d.head.appendChild(st);
+      'button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #00AEEF!important;outline-offset:2px}' +
+      '.pri,button.pri{background:linear-gradient(180deg,#2ec8ff,#00AEEF)!important;color:#042636!important;border-color:transparent!important;font-weight:600}' +
+      '.seg button[aria-pressed=true]{background:#00182a!important;color:#fff!important}' +
+      // Dahl-identitet (inte Kalkyo): blå markering i stället för gul, lugnare 3D
+      ':root{--sel:#00AEEF}' +
+      '.v3help{display:none!important}' +
+      '.v3bar{border-color:rgba(0,174,239,.3)!important}' +
+      '.v3bar .seg button[aria-pressed=true]{background:#00AEEF!important;color:#00182a!important;box-shadow:0 0 12px -2px rgba(0,174,239,.7)!important}' +
+      '.v3find button{background:#00AEEF!important;color:#00182a!important}' +
+      '#v3tour[aria-pressed=true]{background:#00AEEF!important;color:#00182a!important}' +
+      // trimma 3D till det relevanta: dölj minikarta, navigeringsknappar, förklaring och Sektion
+      '.v3map,.v3pad,.legend,#bsec{display:none!important}'; d.head.appendChild(st);
+    // Vision-läget saknar stabil selektor – dölj via text medan 3D-baren byggs
+    const hideVision = () => { try { d.querySelectorAll('.v3bar button,.seg button').forEach(b => { if ((b.textContent || '').trim() === 'Vision') b.style.display = 'none'; }); } catch (e) {} };
+    [150, 600, 1500, 3000, 6000].forEach(ms => setTimeout(hideVision, ms));
     // uppladdning av IFC: byggnationsanimeringen startar när användaren kör "Räkna fram allt"
     d.addEventListener('click', e => { if (!e.target.closest || !e.target.closest('#nrun') || !window.BUILDANIM) return;
       const nm = (d.querySelector('#nname') || {}).value || 'modellen'; pending = true; lastId = (win().VVSAPP && win().VVSAPP.P && win().VVSAPP.P.id) || lastId;

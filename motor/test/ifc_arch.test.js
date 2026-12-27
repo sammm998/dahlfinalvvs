@@ -1,0 +1,37 @@
+// Planunderlaget i Smart Hangers montageläge: väggar och pelare ur en A-modell läses med fotavtryck och höjd.
+const test = require('node:test'); const assert = require('node:assert');
+const path = require('path');
+globalThis.self = globalThis;
+require(path.join(__dirname, '..', 'artifact', 'lib', 'ifc_parse.js'));
+const IFC = `ISO-10303-21;
+HEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('A-test.ifc','',(''),(''),'','','');FILE_SCHEMA(('IFC2X3'));ENDSEC;
+DATA;
+#1=IFCCARTESIANPOINT((0.,0.,0.));
+#2=IFCDIRECTION((0.,0.,1.));
+#3=IFCDIRECTION((1.,0.,0.));
+#4=IFCAXIS2PLACEMENT3D(#1,#2,#3);
+#5=IFCLOCALPLACEMENT($,#4);
+#6=IFCCARTESIANPOINT((2000.,500.,3000.));
+#7=IFCAXIS2PLACEMENT3D(#6,#2,#3);
+#8=IFCLOCALPLACEMENT(#5,#7);
+#9=IFCCARTESIANPOINT((0.,0.));
+#10=IFCAXIS2PLACEMENT2D(#9,$);
+#11=IFCRECTANGLEPROFILEDEF(.AREA.,$,#10,4000.,200.);
+#12=IFCEXTRUDEDAREASOLID(#11,#4,#2,2700.);
+#13=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#12));
+#14=IFCPRODUCTDEFINITIONSHAPE($,$,(#13));
+#15=IFCWALLSTANDARDCASE('0abc',$,'Vägg 200',$,$,#8,#14,$);
+#16=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+ENDSEC;
+END-ISO-10303-21;`;
+test('väggen blir planunderlag med fotavtryck och höjd', () => {
+  const m = self.IFCP.parseIfc(IFC, 'A-test.ifc');
+  assert.ok(Array.isArray(m.arch), 'modellen har arch');
+  assert.strictEqual(m.arch.length, 1);
+  const w = m.arch[0];
+  assert.strictEqual(w.t, 'WALL');
+  assert.ok(Math.abs(w.bb[0] - 0) < 1 && Math.abs(w.bb[3] - 4000) < 1, 'x-utbredning ' + w.bb);
+  assert.ok(Math.abs(w.bb[1] - 400) < 1 && Math.abs(w.bb[4] - 600) < 1, 'y-utbredning ' + w.bb);
+  assert.ok(Math.abs(w.bb[2] - 3000) < 1 && Math.abs(w.bb[5] - 5700) < 1, 'höjd ' + w.bb);
+  assert.strictEqual(m.elems.length, 0, 'väggen räknas inte som bärande stöd för hängare');
+});

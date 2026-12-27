@@ -582,8 +582,9 @@ def _xlsx(o: dict[str, Any], internal: bool) -> bytes:
     if o["kind"] == "kalkyloffert":
         ws.append(["", f"Arbete ({t['timmar']} h)", "", "", "", "", "", "", t["arbete"]])
     ws.append(["", "Totalt exkl. moms", "", "", "", "", "", "", t["total"]])
-    if t.get("bonus_kr"):
-        ws.append(["", f"Bonus enligt avtal ({t['bonus_pct']} %)", "", "", "", "", "", "", t["bonus_kr"]])
+    # 01.24, 07.19: bonus visas aldrig i något kunden får, bara i den interna versionen
+    if internal and t.get("bonus_kr"):
+        ws.append(["", f"INTERNT: bonus enligt avtal ({t['bonus_pct']} %)", "", "", "", "", "", "", t["bonus_kr"]])
     if internal:
         ws.append(["", "INTERNT: inköp", "", "", "", "", "", "", t.get("inkop")])
         ws.append(["", "INTERNT: marginal", "", "", "", "", "", "", t.get("marginal_kr"), t.get("marginal_pct")])
@@ -602,7 +603,7 @@ def _customer_html(o: dict[str, Any]) -> str:
         for r in o["rows"])
     t = o["totals"]
     extra = (f"<tr><td colspan=5>Arbete, {t['timmar']} h</td><td class=n>{_kr(t['arbete'])}</td></tr>" if kalk else "")
-    bonus = (f"<p>Bonus enligt avtal: {t['bonus_pct']} % ({_kr(t['bonus_kr'])} kr)</p>" if t.get("bonus_kr") else "")
+    bonus = ""   # 01.24, 07.19: kundens version visar aldrig bonus
     return (f"<html><head><meta charset='utf-8'><style>body{{font-family:Arial,sans-serif;font-size:10pt;color:#1d2a33}}"
             f"h1{{color:#004976;font-size:16pt}}table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid "
             f"#dde3e8;padding:4px 6px;text-align:left;vertical-align:top}}th{{color:#004976}}.n{{text-align:right}}"

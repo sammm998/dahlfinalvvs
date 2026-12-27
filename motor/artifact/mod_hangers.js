@@ -1,4 +1,4 @@
-/* mod_hangers.js – Smart Hangers (Dahl Prefab) enligt kravspecifikation v0.2 (Sebastian 2026-12) och fynden från testkörningen 2026-12-07.
+/* mod_hangers.js – Smart Hangers (Dahl Prefab) enligt kravspecifikation v0.2 (2026-12) och fynden från testkörningen 2026-12-07.
    Grundprincip: Novipro-takjärn (U 30×30×3) i taket med färdiga hål och fasta kapmått, nitmutter M8 och EN gängstång (pendel) per rör
    kapad i unik längd, med klammer eller svep nertill. Inte trapets. Varje systemfamilj har egna hangers; samordning mellan familjer
    föreslås bara där beräkningen visar besparing, och beslutas av användaren. Alla gränsvärden ligger i tabeller Dahl förvaltar. */
@@ -49,7 +49,7 @@ const PARAM0 = {
 const SVEPNAMN = { trad: 'Traditionellt svep (gummiklammer)', kyl: 'Kylsvep', isol: 'Isolersvep' };
 const clone = o => JSON.parse(JSON.stringify(o));
 const S = H.st = {
-  models: [], demo: true, view: 'over', sel: null,
+  models: [], demo: false, view: 'over', sel: null,
   par: Object.assign(clone(PARAM0), APP.load('shPar', {})),
   sys: APP.load('shSys', {}),            // per system: { fam, ent, etapp, vis, scope, svep, undantag }
   ukMan: APP.load('shUK', {}),           // per plan (nyckel '17') eller per stråk ('17-S03'): { uk, hang, av, godkand }
@@ -105,7 +105,7 @@ function parseIfc(text, name) {
   const contain = new Map(); for (const [id, e] of E) if (e.t === 'IFCRELCONTAINEDINSPATIALSTRUCTURE') { const a = A(id); const st = ref(a[5]); list(a[4]).forEach(r => contain.set(ref(r), st)); }
   // property sets (bara för rör): systemnamn, BSABe, ytterdiameter, isolering
   const psetOf = new Map();
-  const PIPE_T = /^IFC(PIPESEGMENT|FLOWSEGMENT)$/; const STRUCT_T = /^IFC(SLAB|BEAM|MEMBER|BUILDINGELEMENTPROXY|PLATE|ROOF|DUCTSEGMENT|CABLECARRIERSEGMENT)$/;
+  const PIPE_T = /^IFC(PIPESEGMENT|FLOWSEGMENT)$/; const STRUCT_T = /^IFC(SLAB|BEAM|MEMBER|BUILDINGELEMENTPROXY|PLATE|ROOF|DUCTSEGMENT|CABLECARRIERSEGMENT)$/; const ARCH_T = /^IFC(WALL|WALLSTANDARDCASE|WALLELEMENTEDCASE|COLUMN|COLUMNSTANDARDCASE|CURTAINWALL)$/;
   for (const [id, e] of E) if (e.t === 'IFCRELDEFINESBYPROPERTIES') { const a = A(id); const ps = E.get(ref(a[5])); if (!ps || ps.t !== 'IFCPROPERTYSET') continue;
     const objs = list(a[4]).map(ref).filter(o => { const t = E.get(o); return t && PIPE_T.test(t.t); }); if (!objs.length) continue;
     const props = {}; for (const pr of list(A(ref(a[5]))[4])) { const pe = E.get(ref(pr)); if (!pe || pe.t !== 'IFCPROPERTYSINGLEVALUE') continue; const pa = A(ref(pr)); const v = /\(\s*'?(.*?)'?\s*\)$/.exec(pa[2] || ''); const k = str(pa[0]).toLowerCase().replace(/[\s_]/g, ''); (props[k] = props[k] || []).push(v ? v[1].replace(/\\X\\([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))) : ''); }
@@ -169,15 +169,58 @@ function parseIfc(text, name) {
     const foot = g.length === 1 && g[0].foot ? g[0].foot.map(p => [p[0] * unit, p[1] * unit]) : null;
     elems.push({ id, t: e.t.replace(/^IFC/, '').replace('STANDARDCASE', ''), name: str(a[2]), bb: [x0 * unit, y0 * unit, z0 * unit, x1 * unit, y1 * unit, z1 * unit], foot, storey: contain.get(id) || null }); }
   // axelnät (IfcGrid) för måttkedjor
+  // Väggar och pelare ur A- och K-modellen: planunderlag i montageläget när inget planblad är inläst.
+  const arch = [];
+  for (const [id, e] of E) { if (!ARCH_T.test(e.t) || arch.length >= 20000) continue; const a = A(id); const T = placement(ref(a[5])); let g = []; try { if (ref(a[6])) g = geom(ref(a[6]), T, true); } catch (er) { continue; }
+    const pts = g.flatMap(x => x.solid || x.axis || []); if (!pts.length) continue;
+    let x0 = 1e18, y0 = 1e18, z0 = 1e18, x1 = -1e18, y1 = -1e18, z1 = -1e18; for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); z0 = Math.min(z0, p[2]); z1 = Math.max(z1, p[2]); }
+    const foot = g.length === 1 && g[0].foot ? g[0].foot.map(p => [p[0] * unit, p[1] * unit]) : null;
+    arch.push({ t: e.t.replace(/^IFC/, '').replace('STANDARDCASE', ''), bb: [x0 * unit, y0 * unit, z0 * unit, x1 * unit, y1 * unit, z1 * unit], foot }); }
   const grid = []; for (const [id, e] of E) if (e.t === 'IFCGRID') { const a = A(id); const T = placement(ref(a[5])); for (const k of [7, 8, 9]) for (const ga of list(a[k])) { const gaa = A(ref(ga)); const c = E.get(ref(gaa[1])); if (!c || c.t !== 'IFCPOLYLINE') continue; const P = list(A(ref(gaa[1]))[0]).map(p => apply(T, pt(ref(p)).concat([0, 0, 0]).slice(0, 3)).map(v => v * unit)); grid.push({ tag: str(gaa[0]), a: P[0], b: P[P.length - 1] }); } }
   // redan modellerade stöd (t.ex. MagiCAD Supports) ska läsas eller ersättas, aldrig dubbleras; ventilationskanaler för fri väg
   let supports = 0, ducts = 0, proxies = 0; for (const [id, e] of E) { if (/^IFC(DISCRETEACCESSORY|MECHANICALFASTENER)$/.test(e.t) || (e.t === 'IFCBUILDINGELEMENTPROXY' && /support|hanger|upphäng|pendel|takjärn/i.test(str(A(id)[2]) + str(A(id)[4])))) supports++; if (e.t === 'IFCDUCTSEGMENT') ducts++; if (e.t === 'IFCBUILDINGELEMENTPROXY') proxies++; }
   const dupGuid = (() => { const seen = new Map(), d = []; for (const p of pipes) { if (seen.has(p.guid)) d.push(p.guid); else seen.set(p.guid, 1); } return [...new Set(d)]; })();
   const storeys = []; for (const [id, e] of E) if (e.t === 'IFCBUILDINGSTOREY') { const a = A(id); storeys.push({ id, name: str(a[2]) || str(a[7]), elev: num(a[9]) * unit, z: placement(ref(a[5])).o[2] * unit }); }
   storeys.sort((a, b) => a.elev - b.elev);
-  return { name, schema, hdr: hdr.split(',').slice(0, 6).map(s => s.replace(/'/g, '').trim()), unit, storeys, pipes, pipeCount, noGeom, elems, grid, slabs: elems.filter(x => x.t === 'SLAB'), supports, ducts, proxies, dupGuid, kind: ducts > 20 && pipes.length < ducts ? 'VENT' : kindOf(name, pipes.length, elems.length) };
+  return { name, schema, hdr: hdr.split(',').slice(0, 6).map(s => s.replace(/'/g, '').trim()), unit, storeys, pipes, pipeCount, noGeom, elems, grid, arch, slabs: elems.filter(x => x.t === 'SLAB'), supports, ducts, proxies, dupGuid, kind: ducts > 20 && pipes.length < ducts ? 'VENT' : kindOf(name, pipes.length, elems.length) };
 }
 H.parseIfc = parseIfc;
+
+// Parsar i en web worker så stora filer inte fryser gränssnittet. Säker fallback till huvudtråden
+// om workern saknas eller fallerar; riktigt stora filer som kraschar workern rapporteras tydligt.
+function parseIfcWorker(file, onStage) {
+  return new Promise((resolve) => {
+    const big = file.size > 120 * 1024 * 1024;
+    const fallback = async () => { try { resolve(parseIfc(await file.text(), file.name)); } catch (e) { resolve({ __err: String((e && e.message) || e), name: file.name }); } };
+    const tooBig = () => resolve({ __err: 'för stor för webbläsaren', tooBig: true, name: file.name });
+    let w;
+    try { w = new Worker(new URL('lib/ifc_worker.js', location.href)); }
+    catch (e) { return big ? tooBig() : fallback(); }
+    let done = false;
+    const fin = (fn) => { if (done) return; done = true; try { w.terminate(); } catch (_) {} fn(); };
+    w.onmessage = (ev) => {
+      const d = ev.data || {};
+      if (d.stage) { if (onStage) onStage(d.stage); return; }
+      if (d.ok) fin(() => resolve(d.model));
+      else fin(() => resolve({ __err: d.error || 'okänt fel', name: file.name }));
+    };
+    w.onerror = () => fin(() => big ? tooBig() : fallback());   // t.ex. slut på minne
+    try { w.postMessage({ file, name: file.name }); } catch (e) { fin(() => big ? tooBig() : fallback()); }
+  });
+}
+H.parseIfcWorker = parseIfcWorker;
+async function ingestIfc(files, after) {
+  for (const f of files) {
+    const mb = Math.round(f.size / 1048576);
+    APP.toast('Läser ' + f.name + (mb ? ' (' + mb + ' MB)' : '') + ' …');
+    const m = await parseIfcWorker(f, stage => APP.toast(f.name + (stage === 'parse' ? ': tolkar modellen …' : ': läser filen …')));
+    if (m && m.__err) { APP.toast(f.name + ': ' + (m.tooBig ? 'för stor för webbläsaren – exportera en lättare IFC (t.ex. per våning eller coordination view).' : 'kunde inte läsas (' + m.__err + ')')); continue; }
+    S.models = S.models.filter(x => x.name !== m.name).concat([m]);
+    APP.toast(f.name + ': ' + m.kind + ', ' + m.pipes.length + ' rör, ' + m.elems.length + ' bärande element');
+  }
+  dirty(); if (after) after();
+}
+H.ingestIfc = ingestIfc;
 
 // ---------------- testmodell: Marievik plan 16–17 (pilotens korridorstråk, simulerad) ----------------
 function demoModels() {
@@ -203,7 +246,10 @@ function demoModels() {
   // x > 20 m saknar bjälklag i K → manuellt UK (stråk) eller flagga
   const K = { name: 'Marievik-K-20.ifc (simulerad)', schema: 'IFC2X3', hdr: ['Tekla (sim)'], unit: 1, storeys: stor, pipes: [], pipeCount: 0, noGeom: 0, elems, slabs: elems.filter(e => e.t === 'SLAB'), grid: [], kind: 'K', sim: true };
   const grid = []; for (let k = 0; k <= 4; k++) grid.push({ tag: String(k + 1), a: [k * 6000, -6000, 0], b: [k * 6000, 4000, 0] }); grid.push({ tag: 'A', a: [-2000, 0, 0], b: [26000, 0, 0] }); grid.push({ tag: 'B', a: [-2000, 3200, 0], b: [26000, 3200, 0] });
-  const A = { name: 'Marievik-A3-40.ifc (nivåer, axlar – simulerad)', schema: 'IFC2X3', hdr: ['ArchiCAD (sim)'], unit: 1, storeys: stor, pipes: [], pipeCount: 0, noGeom: 0, elems: [], slabs: [], grid, kind: 'A', sim: true };
+  // väggar per våning: korridorväggar längs stråket och rumsväggar var 6:e meter (planunderlag i montageläget)
+  const arch = []; lv.forEach(([n, z], i) => { const top = lv[i + 1] ? lv[i + 1][1] - 265 : z + 2900; const W = (x0, y0, x1, y1) => arch.push({ t: 'WALL', bb: [x0, y0, z, x1, y1, top], foot: null });
+    W(-2000, -200, 26000, 0); W(-2000, 3200, 26000, 3400); for (let x = 0; x <= 24000; x += 6000) { W(x - 50, -6000, x + 50, -200); W(x - 50, 3400, x + 50, 7000); } arch.push({ t: 'COLUMN', bb: [11850, -150, z, 12150, 150, top], foot: null }); });
+  const A = { name: 'Marievik-A3-40.ifc (nivåer, axlar – simulerad)', schema: 'IFC2X3', hdr: ['ArchiCAD (sim)'], unit: 1, storeys: stor, pipes: [], pipeCount: 0, noGeom: 0, elems: [], slabs: [], grid, arch, kind: 'A', sim: true };
   return { models: [vs, K, A], uk: { '17-S01': { uk: null, hang: null, av: null } } };
 }
 
@@ -413,7 +459,7 @@ function compute(models, ukLegacy) {
   return res;
 }
 H.compute = compute;
-// ---------------- Dahl Prefab – besparing (samma formler som Sebastians kalkyl prefab/besparing.html) ----------------
+// ---------------- Dahl Prefab – besparing (samma formler som kalkylen i prefab/besparing.html) ----------------
 // Rörstråk VS + KB, fyra rör dim 54, en upphängning per 2,5 m. Fiktiva startvärden – kalibreras senare.
 const BES_P = { cc: 2.5, ror: 4 };
 const BES_D = { mp: 112, hm: 451, hl: 375, nt: 0.35, an: 0.35, am: 0.35, tp: 0.25, rp: 89.58, df: 2, lr: false };
@@ -463,6 +509,14 @@ const prodGodkand = () => !!(S.appr.prod && S.par.verifierad);
 
 H.render = (el) => {
   if (S.demo && !S.models.length) { const d = demoModels(); S.models = d.models; }
+  if (!S.models.length) {
+    el.innerHTML = `<div class="head"><div><h1>Smart Hangers</h1><p>Novipro-takjärn i taket och en pendel per rör, kapad i unik längd. Rören delas i gator per systemfamilj; samordning mellan familjer föreslås bara där det sparar pengar och tid, och du beslutar. Underlag: kravspecifikation v0.2.</p></div></div>
+    <div class="drop" id="dz"><b>Ladda upp IFC-modeller</b><div class="small mute" style="margin-top:6px">Släpp arkitekt- och installationsmodeller här (A, K, KP, VS). Rören läses ut automatiskt och delas i gator per systemfamilj.</div></div>
+    <div class="row" style="margin-top:14px;gap:10px"><button class="pri" id="demo">Visa testmodellen</button><span class="small mute">Testmodell: Marievik plan 16–17, simulerad efter pilotens korridorstråk (KB20, VS20, KV10, sprinkler, spillvatten).</span></div>`;
+    APP.dropzone($('#dz', el), '.ifc', async files => { await ingestIfc(files, () => H.render(el)); });
+    const dm = $('#demo', el); if (dm) dm.onclick = () => { S.demo = true; S.models = []; dirty(); H.render(el); };
+    return;
+  }
   const res = result(); const P = S.par; H.last = res;
   const hsAll = res.hangers.filter(h => !h.bort); const hs = filtered(res);
   const tjm = hs.reduce((s, h) => s + h.L, 0) / 1000, pendN = hs.reduce((s, h) => s + h.rr.filter(r => !r.bort).length, 0), pendM = hs.reduce((s, h) => s + h.rr.filter(r => !r.bort).reduce((t, r) => t + (r.pend || 0), 0), 0) / 1000;
@@ -492,11 +546,7 @@ H.render = (el) => {
   const setF = (k, v) => { S.filt[k] = v; if (k === 'plan') S.filt.strak = ''; rr(); };
   $('#fSys', el).onchange = e => setF('sys', e.target.value); $('#fPlan', el).onchange = e => setF('plan', e.target.value); $('#fStrak', el).onchange = e => setF('strak', e.target.value);
   $('#fQ', el).onkeydown = e => { if (e.key === 'Enter') { const q = e.target.value.trim(); S.filt.q = q; const hit = res.hangers.find(h => h.id.toUpperCase() === q.toUpperCase().replace(/^P(?=\d)/, '')); if (hit) go(hit.id); else { if (S.view === 'hanger') S.view = 'list'; rr(); } } };
-  APP.dropzone($('#dz', el), '.ifc', async files => {
-    if (S.demo) { S.demo = false; S.models = []; }
-    for (const f of files) { try { APP.toast('Läser ' + f.name + ' …'); const m = parseIfc(await f.text(), f.name); S.models = S.models.filter(x => x.name !== m.name).concat([m]); APP.toast(f.name + ': ' + m.kind + ', ' + m.pipes.length + ' rör, ' + m.elems.length + ' bärande element'); } catch (e) { console.error(e); APP.toast('Kunde inte läsa ' + f.name); } }
-    dirty(); rr();
-  });
+  APP.dropzone($('#dz', el), '.ifc', async files => { if (S.demo) { S.demo = false; S.models = []; } await ingestIfc(files, rr); });
   const dm = $('#demo', el); if (dm) dm.onclick = () => { S.demo = true; S.models = []; dirty(); rr(); };
 };
 
@@ -575,6 +625,13 @@ VIEWS.hanger = (T, res, { rr, go }) => {
 };
 const P_ = () => S.par;
 
+// Väggar och pelare (A- och K-modellen) som skär våningen där rören hänger: från 4,5 m under det lägsta röret
+// till strax över det högsta. Bara det som ligger inom rörens utbredning ritas.
+function archUnder(pipes, box) {
+  const arch = S.models.flatMap(m => m.arch || []); if (!arch.length || !pipes.length) return [];
+  let zl = 1e18, zh = -1e18; pipes.forEach(p => { zl = Math.min(zl, p.p0[2], p.p1[2]); zh = Math.max(zh, p.p0[2], p.p1[2]); });
+  return arch.filter(e => e.bb[5] > zl - 4500 && e.bb[2] < zh + 300 && e.bb[3] > box[0] && e.bb[0] < box[2] && e.bb[4] > box[1] && e.bb[1] < box[3]).slice(0, 6000);
+}
 function planSvg(res, plan, opt = {}) {
   const hs = res.hangers.filter(h => h.plan === plan && (opt.list ? opt.list.includes(h) : true)); const pipes = res.strak.filter(s => s.plan === plan).flatMap(s => s.pipes).filter(p => visSys(p.sys) && (!S.filt.sys || p.sys === S.filt.sys || opt.allSys));
   const grid = S.models.flatMap(m => m.grid || []); const bg = opt.bg;
@@ -586,6 +643,10 @@ function planSvg(res, plan, opt = {}) {
   const k = bg ? bg.scale : 1; const lw = Math.max(vb[2], vb[3]) / 700;
   let s = `<svg viewBox="${vb.join(' ')}" style="width:100%;height:${opt.h || 520}px;background:var(--card);touch-action:manipulation" font-family="Inter,system-ui">`;
   if (bg) s += `<image href="${bg.url}" x="0" y="0" width="${bg.w}" height="${bg.h}"/>`;
+  // Utan planblad: väggar och pelare ur modellerna på samma våning som rören, så att montören ser rummen.
+  if (!bg) archUnder(pipes, [x0 - pad, y0 - pad, x1 + pad, y1 + pad]).forEach(e => {
+    if (e.foot && e.foot.length > 2) s += `<path d="M${e.foot.map(q => tf(q[0], q[1]).join(' ')).join('L')}Z" fill="#c4cad0" fill-opacity=".55" stroke="#8a939b" stroke-width="${lw * .5}"/>`;
+    else { const a = tf(e.bb[0], e.bb[4]); s += `<rect x="${a[0]}" y="${a[1]}" width="${e.bb[3] - e.bb[0]}" height="${e.bb[4] - e.bb[1]}" fill="#c4cad0" fill-opacity=".55" stroke="#8a939b" stroke-width="${lw * .5}"/>`; } });
   if (!bg) grid.forEach(g => { const a = tf(g.a[0], g.a[1]), b = tf(g.b[0], g.b[1]); s += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#9aa3ab" stroke-dasharray="${lw * 6} ${lw * 3}" stroke-width="${lw * .7}"/><circle cx="${a[0]}" cy="${a[1]}" r="${lw * 9}" fill="var(--card)" stroke="#9aa3ab" stroke-width="${lw}"/><text x="${a[0]}" y="${a[1] + lw * 4}" font-size="${lw * 11}" text-anchor="middle" fill="var(--mute)">${esc(g.tag)}</text>`; });
   pipes.forEach(p => { const a = tf(p.p0[0], p.p0[1]), b = tf(p.p1[0], p.p1[1]); s += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${famC(p.fam)}" stroke-width="${bg ? lw * 1.2 : Math.max(lw * 1.5, p.od * k)}" opacity="${bg ? .9 : .55}"/>`; });
   hs.forEach(h => { if (!h.rr.some(r => visSys(r.sys))) return; const a = tf(h.u[0] * h.t + h.n[0] * h.start, h.u[1] * h.t + h.n[1] * h.start), b = tf(h.u[0] * h.t + h.n[0] * (h.start + h.L), h.u[1] * h.t + h.n[1] * (h.start + h.L));
@@ -730,7 +791,7 @@ VIEWS.mont = (T, res, { rr }) => {
   T.innerHTML = `<div class="note small">Montageläget visar inga priser. Välj stråk i filtret ovan. Status sparas lokalt i enheten och följer med i export. <b>Montagefil</b> = ett fristående HTML-blad per stråk som öppnas i mobilen utan inloggning och fungerar offline.</div>
   <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><b style="font-size:20px">${sk}</b> <span class="small mute">${esc(st.pipes[0].planNamn)}</span></div><div class="row small" style="gap:10px"><span><b>${done} av ${list.length}</b> i stråket</span><span>${planDone} av ${planAll.length} på planet</span>
    <input id="mName" placeholder="Montör" value="${esc(S.montor)}" style="max-width:140px"><button id="mFile">Montagefil (HTML)</button><button id="mStat">Exportera status</button></div></div>
-  <div class="grid g2" style="margin-top:8px;grid-template-columns:2fr 1fr"><div class="card fig" style="padding:4px"><div class="row small" style="gap:8px;padding:4px"><label><input type="checkbox" id="mWhole" ${S.mWhole ? 'checked' : ''}> Hela planen</label><button id="pdfBtn">${S.pdfBg ? 'Byt planblad' : 'Lägg till planblad (PDF)'}</button>${S.pdfBg && !S.pdfBg.tf ? '<span class="tag t-warn">Kalibrera: klicka två punkter</span>' : ''}<input type="file" id="pdfIn" accept=".pdf" hidden></div>
+  <div class="grid g2" style="margin-top:8px;grid-template-columns:2fr 1fr"><div class="card fig" style="padding:4px"><div class="row small" style="gap:8px;padding:4px"><label><input type="checkbox" id="mWhole" ${S.mWhole ? 'checked' : ''}> Hela planen</label><button id="pdfBtn">${S.pdfBg ? 'Byt planblad' : 'Lägg till planblad (PDF)'}</button>${S.pdfBg && !S.pdfBg.tf ? '<span class="tag t-warn">Kalibrera: klicka två punkter</span>' : ''}${!S.pdfBg ? (S.models.some(m => (m.arch || []).length) ? '<span class="tag">Planunderlag: väggar och pelare ur modellen</span>' : '<span class="tag t-warn">Ingen A- eller K-modell med väggar – lägg till planblad (PDF) som underlag</span>') : ''}<input type="file" id="pdfIn" accept=".pdf" hidden></div>
     <div id="mPlan">${cur ? planSvg(res, st.plan, { list: res.hangers.filter(h => h.plan === st.plan), mont: true, cur: cur.id, focus: S.mWhole ? null : cur, bg: S.pdfBg && S.pdfBg.tf ? S.pdfBg : null, h: 460 }) : ''}</div>
     ${S.pdfBg && !S.pdfBg.tf ? `<div class="small" style="padding:6px">Klicka på en känd punkt på bladet (t.ex. ett axelkors) och ange dess modellkoordinat. Punkt ${S.pdfBg.pts.length + 1} av 2.${S.pdfBg.pend ? ` <span class="row" style="gap:6px;display:inline-flex">X <input id="calX" type="number" style="width:100px"> Y <input id="calY" type="number" style="width:100px"> <button id="calOk">Spara punkt</button></span>` : ''}${S.models.flatMap(m => m.grid || []).length ? '<div class="mute">Axlar i modellen: ' + S.models.flatMap(m => m.grid || []).slice(0, 12).map(a => esc(a.tag) + ' (' + (Math.abs(a.a[0] - a.b[0]) < 1 ? 'X ' + nf0.format(a.a[0]) : 'Y ' + nf0.format(a.a[1])) + ')').join(', ') + '</div>' : ''}</div><div id="calib" style="position:relative"><img src="${S.pdfBg.url}" id="calImg" style="width:100%;cursor:crosshair">${S.pdfBg.pts.concat(S.pdfBg.pend ? [S.pdfBg.pend] : []).map(p => `<i style="position:absolute;left:${p.px / S.pdfBg.w * 100}%;top:${p.py / S.pdfBg.h * 100}%;width:14px;height:14px;margin:-7px;border:3px solid #e8251a;border-radius:50%"></i>`).join('')}</div>` : ''}
     ${S.pdfBg && S.pdfBg.tf ? `<div class="row small" style="gap:8px;padding:6px">Kontrollager: rören ur IFC ligger tunt ovanpå bladet. <button id="revOk">Rören ligger på ritningens rör</button><button id="revBad">Avviker – stoppa frisläppning</button><button id="recal">Kalibrera om</button></div>` : ''}</div>
@@ -765,10 +826,14 @@ function shrink(file) { return new Promise(res => { const img = new Image(); img
 function montageHtml(res, st, list) {
   const data = list.map(h => ({ id: h.id, x: Math.round(h.x), y: Math.round(h.y), a: [h.u[0] * h.t + h.n[0] * h.start, h.u[1] * h.t + h.n[1] * h.start].map(Math.round), b: [h.u[0] * h.t + h.n[0] * (h.start + h.L), h.u[1] * h.t + h.n[1] * (h.start + h.L)].map(Math.round), L: h.L, pall: h.pall, pos: h.pallPos, uk: h.uk, ax: nearestAxes(h.x, h.y).map(a => [a.tag, Math.round(a.d)]), r: h.rr.filter(r => !r.bort).map(r => [r.sys, r.od, r.hole, r.pend]) }));
   const pipes = st.pipes.filter(p => visSys(p.sys)).map(p => [Math.round(p.p0[0]), Math.round(p.p0[1]), Math.round(p.p1[0]), Math.round(p.p1[1]), famC(p.fam)]);
+  // planunderlaget (väggar och pelare) följer med som polygoner, så att filen visar rummen även offline
+  const planPipes = res.strak.filter(s => s.plan === st.plan).flatMap(s => s.pipes);
+  let bx0 = 1e18, by0 = 1e18, bx1 = -1e18, by1 = -1e18; planPipes.forEach(p => [p.p0, p.p1].forEach(q => { bx0 = Math.min(bx0, q[0]); bx1 = Math.max(bx1, q[0]); by0 = Math.min(by0, q[1]); by1 = Math.max(by1, q[1]); }));
+  const walls = archUnder(planPipes, [bx0 - 1500, by0 - 1500, bx1 + 1500, by1 + 1500]).map(e => (e.foot && e.foot.length > 2 ? e.foot : [[e.bb[0], e.bb[1]], [e.bb[3], e.bb[1]], [e.bb[3], e.bb[4]], [e.bb[0], e.bb[4]]]).map(q => [Math.round(q[0]), Math.round(q[1])]));
   return `<!DOCTYPE html><html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Montage ${st.key}</title><style>body{margin:0;font:16px system-ui;background:#f3f5f7;color:#0e1113}header{background:#00182a;color:#fff;padding:12px 16px}h1{margin:0;font-size:20px}svg{width:100%;height:46vh;background:#fff;display:block}.c{padding:12px 16px}.id{font:800 36px system-ui}table{width:100%;border-collapse:collapse}td{padding:6px 0;border-bottom:1px solid #d5dbe0}button{font:600 18px system-ui;min-height:56px;border-radius:10px;border:1px solid #c4ccd2;background:#fff;padding:0 16px}.pri{background:#1e9e5a;color:#fff;border-color:#1e9e5a;flex:1}.row{display:flex;gap:8px;margin-top:12px}.ok{color:#1d6b3a;font-weight:600}</style></head><body>
 <header><h1>Smart Hangers · montage ${st.key}</h1><div id="pr"></div></header><svg id="sv"></svg><div class="c"><div class="id" id="id"></div><div id="inf"></div><div class="row"><button id="pv">◀</button><button class="pri" id="kl">Klar → nästa</button><button id="nx">▶</button></div><div class="row"><button id="av" style="flex:1">Avvikelse</button><button id="ex">Exportera status</button></div><p style="font-size:12px;color:#5a646c">Inga priser visas. Status sparas i telefonen och fungerar utan uppkoppling. Exportera status och skicka till projektledaren.</p></div>
-<script>const H=${JSON.stringify(data)},P=${JSON.stringify(pipes)},K='sh_${st.key}';let st={};try{st=JSON.parse(localStorage.getItem(K)||'{}')}catch(e){}let i=Math.max(0,H.findIndex(h=>!(st[h.id]&&st[h.id].klar)));
-const sv=document.getElementById('sv');function draw(){const h=H[i];const s=9000;let o='<g>';P.forEach(p=>o+='<line x1="'+p[0]+'" y1="'+(-p[1])+'" x2="'+p[2]+'" y2="'+(-p[3])+'" stroke="'+p[4]+'" stroke-width="40" opacity=".6"/>');H.forEach(g=>o+='<line x1="'+g.a[0]+'" y1="'+(-g.a[1])+'" x2="'+g.b[0]+'" y2="'+(-g.b[1])+'" stroke="'+(g===h?'#ffd400':st[g.id]&&st[g.id].klar?'#1e9e5a':'#1a1f24')+'" stroke-width="'+(g===h?120:60)+'"/>');
+<script>const H=${JSON.stringify(data)},P=${JSON.stringify(pipes)},W=${JSON.stringify(walls)},K='sh_${st.key}';let st={};try{st=JSON.parse(localStorage.getItem(K)||'{}')}catch(e){}let i=Math.max(0,H.findIndex(h=>!(st[h.id]&&st[h.id].klar)));
+const sv=document.getElementById('sv');function draw(){const h=H[i];const s=9000;let o='<g>';W.forEach(w=>o+='<path d="M'+w.map(q=>q[0]+' '+(-q[1])).join('L')+'Z" fill="#c4cad0" fill-opacity=".55" stroke="#8a939b" stroke-width="12"/>');P.forEach(p=>o+='<line x1="'+p[0]+'" y1="'+(-p[1])+'" x2="'+p[2]+'" y2="'+(-p[3])+'" stroke="'+p[4]+'" stroke-width="40" opacity=".6"/>');H.forEach(g=>o+='<line x1="'+g.a[0]+'" y1="'+(-g.a[1])+'" x2="'+g.b[0]+'" y2="'+(-g.b[1])+'" stroke="'+(g===h?'#ffd400':st[g.id]&&st[g.id].klar?'#1e9e5a':'#1a1f24')+'" stroke-width="'+(g===h?120:60)+'"/>');
 o+='<text x="'+(h.x+150)+'" y="'+(-h.y-150)+'" font-size="260" font-weight="800">'+h.id+'</text></g>';sv.setAttribute('viewBox',(h.x-s/2)+' '+(-h.y-s*.35)+' '+s+' '+(s*.7));sv.innerHTML=o;
 document.getElementById('id').textContent=h.id;const d=st[h.id]||{};const pv=H[i-1];document.getElementById('inf').innerHTML='<div>Pall '+h.pall+' · pos '+h.pos+'</div><table>'+h.ax.map(a=>'<tr><td>Till axel '+a[0]+'</td><td><b>'+a[1]+' mm</b></td></tr>').join('')+'<tr><td>c/c föregående</td><td><b>'+(pv?Math.round(Math.hypot(h.x-pv.x,h.y-pv.y))+' mm':'–')+'</b></td></tr><tr><td>Takjärn</td><td>'+h.L+' mm</td></tr>'+h.r.map(r=>'<tr><td>'+r[0]+' Ø'+r[1]+' · hål '+r[2]+'</td><td>pendel '+r[3]+' mm</td></tr>').join('')+'</table>'+(d.klar?'<p class="ok">Klar '+(d.at||'')+'</p>':'');
 const n=H.filter(g=>st[g.id]&&st[g.id].klar).length;document.getElementById('pr').textContent=n+' av '+H.length+' klara';document.getElementById('kl').textContent=d.klar?'Ångra klar':'Klar → nästa';}
@@ -835,13 +900,40 @@ VIEWS.par = (T, res, { rr }) => {
   $('#pReset', T).onclick = e => { if (!e.target.dataset.arm) { e.target.dataset.arm = 1; e.target.textContent = 'Bekräfta återställning'; return; } S.par = clone(PARAM0); logg('Parametrar återställda'); saveAll(); dirty(); rr(); };
 };
 
-// ---------------- Dahl Prefab – besparingskalkyl (Sebastians kalkyl, prefab/besparing.html) ----------------
-APP.mods.besparing = { title: 'Besparingskalkyl', render(el) { const n = H.last ? H.last.hangers.filter(h => !h.bort).length : 0;
-  el.innerHTML = `<iframe title="Dahl Prefab – besparingskalkyl" src="prefab/besparing.html${n ? '#n=' + n : ''}" style="width:100%;height:calc(100vh - 80px);border:0;border-radius:12px;background:#fff"></iframe>`; } };
+// ---------------- Dahl Prefab – besparingskalkyl (kalkylen i prefab/besparing.html) ----------------
+APP.mods.besparing = { title: 'Besparingskalkyl', render(el) {
+  // Antalet upphängningar plockas från senaste körningen i Smart Hangers när det finns. H.last kan vara
+  // en körning utan hangers-lista, och då ska kalkylen öppna på sitt eget utgångsvärde i stället för att
+  // modulen faller på en filter() mot undefined.
+  const hl = H.last && Array.isArray(H.last.hangers) ? H.last.hangers : null;
+  const n = hl ? hl.filter(h => !h.bort).length : 0;
+
+  // Sidan ligger i samma mapp som portalen (prefab/besparing.html) och adresseras absolut utifrån var
+  // portalen själv ligger. En relativ adress blir fel så snart portalen öppnas utan index.html i vägen:
+  // basen blir då /api/motor/ i stället för /api/motor/app/, och ramen hämtar en sida som inte finns.
+  const bas = location.pathname.replace(/[^/]*$/, '');
+  const url = bas + 'prefab/besparing.html' + (n ? '#n=' + n : '');
+
+  el.innerHTML = `<div id="bkWrap" style="position:relative">
+    <iframe id="bkF" title="Dahl Prefab – besparingskalkyl" src="${url}"
+      style="width:100%;height:calc(100vh - 80px);min-height:620px;border:0;border-radius:12px;background:var(--bg2)"></iframe>
+    <div id="bkFel" class="note" hidden style="margin-top:12px"></div></div>`;
+
+  // Går ramen inte att visa ska det synas i portalen, inte bara som en tom yta.
+  const f = APP.$('#bkF', el), fel = APP.$('#bkFel', el);
+  let laddad = false;
+  f.addEventListener('load', () => { laddad = true; });
+  setTimeout(() => {
+    if (laddad) return;
+    fel.hidden = false;
+    fel.innerHTML = '<div>Besparingskalkylen kunde inte laddas från <code>' + APP.esc(url) + '</code>. '
+      + 'Ladda om sidan, och hör av dig om det står kvar – adressen eller inloggningen till ramen är då fel.</div>';
+  }, 6000);
+} };
 VIEWS.kalk = (T, res, { rr }) => {
   const nH = res.hangers.filter(h => !h.bort).length;
-    const top = `<div class="card" style="padding:0;overflow:hidden;margin-bottom:14px"><div class="row" style="justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)"><div><b>Dahl Prefab – besparing för kunden</b> <span class="small mute">Sebastians kalkyl, förifylld med projektets ${nH} upphängningar</span></div><a class="btn" href="#besparing">Öppna i helsida</a></div>
-    <iframe title="Dahl Prefab – besparingskalkyl" src="prefab/besparing.html#n=${nH}" style="width:100%;height:1500px;border:0;display:block;background:#fff"></iframe></div>
+    const top = `<div class="card" style="padding:0;overflow:hidden;margin-bottom:14px"><div class="row" style="justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)"><div><b>Dahl Prefab – besparing för kunden</b> <span class="small mute">Dahls kalkyl, förifylld med projektets ${nH} upphängningar</span></div><a class="btn" href="#besparing">Öppna i helsida</a></div>
+    <iframe title="Dahl Prefab – besparingskalkyl" src="${location.pathname.replace(/[^/]*$/, '')}prefab/besparing.html#n=${nH}" style="width:100%;height:1500px;border:0;display:block;background:var(--bg2)"></iframe></div>
     <h3 style="margin:18px 0 8px">Produktionstid hos Knappens</h3>`;
   const n0 = res.hangers.filter(h => !h.bort).length; const K = Object.assign({ n: n0 || 142, t30: 20, t250: 7.5, mal: 3.5, perPall: 60, pallbyte: 17, order: 15, nOrder: 1, timProd: 520, tradMin: 45, montMin: 12, timMont: S.par.timkostnad, matTrad: 160 }, APP.load('shKalk', {}));
   const b = Math.log(K.t250 / K.t30) / Math.log(250 / 30); const tAt = n => Math.max(K.mal, K.t30 * Math.pow(Math.max(1, n) / 30, b));

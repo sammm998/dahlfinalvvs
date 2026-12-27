@@ -862,6 +862,12 @@ class ContactMessage(Base):
 # saknas men rör aldrig en tabell som finns, så en ny kolumn på en gammal tabell måste läggas till för hand.
 # Listan står här hellre än i ett migreringsverktyg därför att den är kort och läses en gång per uppstart.
 _ADDED_COLUMNS = (
+    ("crm_offer_lines", "timmar", "FLOAT DEFAULT 0"),
+    ("crm_offer_lines", "konkurrent", "VARCHAR(120) DEFAULT ''"),
+    ("crm_offer_lines", "prisskillnad_sek", "INTEGER"),
+    ("crm_offer_lines", "varugrupp", "VARCHAR(64) DEFAULT ''"),
+    ("crm_customers", "distrikt", "VARCHAR(64) DEFAULT ''"),
+    ("crm_offer_versions", "handlaggare", "VARCHAR(255) DEFAULT ''"),
     ("users", "role", "VARCHAR(16) DEFAULT 'member'"),
     ("users", "account_id", "VARCHAR(32)"),
     ("users", "name", "VARCHAR(255) DEFAULT ''"),
@@ -897,9 +903,42 @@ def _add_missing_columns() -> None:
             cx.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
 
 
+# Kolumner som blev valfria efter att en databas redan var i drift. SQLite kan inte ändra
+# NOT NULL med ALTER, så tabellen byggs om och raderna flyttas med.
+_RELAXED_COLUMNS = (
+    ("crm_tasks", "deal_id"),       # en uppgift behöver inte höra till en affär
+)
+
+
+def _relax_columns() -> None:
+    from sqlalchemy import inspect, text
+    insp = inspect(engine)
+    have = set(insp.get_table_names())
+    for table, column in _RELAXED_COLUMNS:
+        if table not in have:
+            continue                       # create_all just made it, already nullable
+        cols = insp.get_columns(table)
+        col = next((c for c in cols if c["name"] == column), None)
+        if col is None or col["nullable"]:
+            continue
+        if engine.dialect.name != "sqlite":
+            with engine.begin() as cx:
+                cx.execute(text(f"ALTER TABLE {table} ALTER COLUMN {column} DROP NOT NULL"))
+            continue
+        names = ", ".join(c["name"] for c in cols)
+        with engine.begin() as cx:
+            cx.execute(text("PRAGMA foreign_keys=OFF"))
+            cx.execute(text(f"ALTER TABLE {table} RENAME TO {table}__gammal"))
+            Base.metadata.tables[table].create(bind=cx.connection)
+            cx.execute(text(f"INSERT INTO {table} ({names}) SELECT {names} FROM {table}__gammal"))
+            cx.execute(text(f"DROP TABLE {table}__gammal"))
+            cx.execute(text("PRAGMA foreign_keys=ON"))
+
+
 def init_db() -> None:
     Base.metadata.create_all(engine)
     _add_missing_columns()
+    _relax_columns()
 
 
 def get_db():

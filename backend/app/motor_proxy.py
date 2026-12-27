@@ -49,14 +49,31 @@ async def motor_health(request: Request):
 
 # ---------- portalen själv (artefakten) som webbapp, för inbäddning i Lovable ----------
 # Koden ligger i repot (motor/artifact). Dahls data och de privata delarna (Projektering, Prefab-kalkylen) ligger
-# i motorns datakatalog och laddas upp av en admin – de serveras bara till inloggade användare. Token kommer som
-# ?t=<token> första gången och sparas sedan i en kaka för sökvägen, så att sidans egna anrop (data, iframes) följer med.
+# i motorns datakatalog och laddas upp av en admin (motor-data.zip) – de checkas aldrig in i detta publika repo. Sidorna serveras bara till inloggade användare: token kommer som ?t=<token> första gången och sparas
+# sedan i en kaka för sökvägen, så att sidans egna anrop (data, iframes) följer med.
 APP_CODE = Path(os.environ.get("MOTOR_APP_DIR", str(Path(__file__).resolve().parents[2] / "motor" / "artifact")))
 DATA_DIR = Path(os.environ.get("MOTOR_DATA_DIR", "/data/motor-data"))
 PRIVATE = ("data/", "projektering/", "prefab/")
 COOKIE = "dahl_motor_app"
 mimetypes.add_type("application/wasm", ".wasm")
 mimetypes.add_type("text/javascript", ".js")
+
+
+def _resolve_app_file(path: str):
+    # Publik portalkod ligger i repot (APP_CODE = motor/artifact). Data och de privata delarna (Projektering, Prefab)
+    # ligger i den admin-uppladdade DATA_DIR. En lokal kopia under motor/artifact (gitignorerad) används annars.
+    if path.startswith("data/"):
+        name = Path(path).name
+        for c in (DATA_DIR / name, DATA_DIR / "app" / "data" / name, APP_CODE / "data" / name):
+            if c.is_file():
+                return c
+        return None
+    if path.startswith(("projektering/", "prefab/")):
+        for c in (DATA_DIR / "app" / path, APP_CODE / path):
+            if c.is_file():
+                return c
+        return None
+    return APP_CODE / path
 
 
 def _app_user(request: Request) -> str | None:
@@ -79,15 +96,19 @@ async def motor_app(path: str, request: Request):
     path = path or "index.html"
     if ".." in path.split("/"):
         raise HTTPException(400, "ogiltig sökväg")
-    if path.startswith(PRIVATE):
-        base = DATA_DIR / "app"
-        f = (DATA_DIR / Path(path).name) if path.startswith("data/") else (base / path)
-    else:
-        f = APP_CODE / path
-    if not f.is_file():
-        raise HTTPException(404, "saknas: " + path + ("" if not path.startswith(PRIVATE) else " – ladda upp motor-data.zip"))
+    f = _resolve_app_file(path)
+    if f is None or not f.is_file():
+        raise HTTPException(404, "saknas: " + path)
     resp = FileResponse(f, media_type=mimetypes.guess_type(str(f))[0] or "application/octet-stream")
-    resp.headers["Cache-Control"] = "no-cache" if path.endswith(".html") or path.startswith("mod_") or path == "app_core.js" else "public, max-age=3600"
+    # Portalens egen kod ligger i toppnivån (index.html, app_core.js, fx.css, fx.js, mod_*.js) och ändras ofta:
+    # den får aldrig cachas, annars ser användaren en gammal version. Tunga bibliotek under lib/ cachas en timme.
+    # Kod ändras vid varje driftsättning och får aldrig cachas: en timme gammal theme.js
+    # eller modul gör en ny version osynlig, och felet ser ut som att ändringen inte gjordes.
+    # Bibliotek med version i namnet och tunga, oföränderliga data cachas däremot.
+    kod = path.endswith((".html", ".js", ".css", ".mjs"))
+    bibliotek = "/lib/" in path or path.startswith("lib/")
+    resp.headers["Cache-Control"] = ("public, max-age=3600" if (bibliotek or not kod)
+                                     else "no-cache")
     if request.query_params.get("t"):
         resp.set_cookie(COOKIE, tok, max_age=12 * 3600, path="/api/motor/app", secure=True, httponly=True, samesite="none")
         # CHIPS: kakan fungerar även i en iframe på Lovables domän

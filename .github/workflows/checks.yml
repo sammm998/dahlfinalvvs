@@ -29,6 +29,8 @@ jobs:
         working-directory: frontend
       - run: node --experimental-strip-types tools/test_palette.mjs
         working-directory: frontend
+      # portalens rena moduler (grodgruppering i Prefab Avlopp, planunderlag ur IFC) - inga beroenden
+      - run: node --test motor/test/groda_grupp.test.js motor/test/ifc_arch.test.js
 
   engine:
     runs-on: ubuntu-latest
@@ -53,6 +55,9 @@ jobs:
       # the suite runs under pytest, which is not a dependency of the service and so is not in its requirements
       - run: pip install pytest
       - run: python -m pytest -q engine/tests
+      # CRM, säljportal, förfrågningar, prisanpassning, leverans och normtid: tjänstens egna prov
+      - run: python -m pytest -q tests
+        working-directory: backend
       # hela produkten som en person använder den - konto, projekt, uppladdning, analys, resultat, varför,
       # olösta fall, varje export - på provsvitens eget blad, utan webbläsare och utan verkliga ritningar
       - name: the whole product end to end on the synthetic sheet

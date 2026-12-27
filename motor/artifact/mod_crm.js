@@ -1,0 +1,1300 @@
+/* mod_crm.js – CRM efter offerten. Alla vyer läser och skriver mot serverns CRM-API (/api/crm/*) med samma
+   inloggning som resten av portalen. Inga påhittade siffror: tomma vyer visar det, och fel visas som fel.
+   Interna fält (inköp, marginal, TB) visas bara för inloggad personal och lämnar aldrig kundens snapshot. */
+{
+const { esc, $ } = APP;
+const fmt = n => Math.round(Number(n) || 0).toLocaleString('sv-SE') + ' kr';
+const S = { open: null, tab: 'tidslinje', links: {}, replyTo: null, pipeVy: 'kanban', filter: {}, cmp: null };
+const api = (m, p, b) => APP.crm(m, p, b);
+const fail = (el, e) => { el.innerHTML = '<div class="card"><h3>Kunde inte läsa CRM</h3><p class="mute">' + esc(e.message) + '</p></div>'; };
+const toastErr = e => APP.toast(e.message || 'Något gick fel');
+const ago = iso => { if (!iso) return '–'; const m = Math.round((Date.now() - new Date(iso)) / 6e4); return m < 60 ? m + ' min sedan' : m < 1440 ? Math.round(m / 60) + ' h sedan' : Math.round(m / 1440) + ' d sedan'; };
+const heatChip = h => ({ het: '<span class="tag t-warn">Het</span>', ljummen: '<span class="tag t-info">Ljummen</span>', kall: '<span class="tag">Kall</span>' })[h] || '';
+const tid = s => s >= 60 ? Math.floor(s / 60) + ' min ' + (s % 60) + ' s' : (s || 0) + ' s';
+
+// ---------- realtidsnotiser (SSE) ----------
+let es = null;
+function notiser() {
+  if (es || !APP.token) return;
+  try {
+    es = new EventSource('/api/crm/stream?token=' + encodeURIComponent(APP.token));
+    es.onmessage = ev => { try { const d = JSON.parse(ev.data); if (d && d.text) APP.toast(d.text, 6000); } catch (e) {} };
+    es.onerror = () => { es.close(); es = null; };           // tyst: strömmen återupptas nästa gång en vy öppnas
+  } catch (e) { es = null; }
+}
+
+// ---------- Min dag ----------
+async function dag(el) {
+  let d; try { d = await api('GET', '/my-day'); } catch (e) { return fail(el, e); }
+  const kort = (titel, arr, row, tom) => `<div class="card"><h3>${titel} <span class="badge">${arr.length}</span></h3>${arr.length ? arr.map(row).join('') : '<p class="mute">' + tom + '</p>'}</div>`;
+  el.innerHTML = `
+    <div class="head"><h2>Min dag</h2></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+      <div class="card kpi"><span class="v">${d.oppna_affarer}</span><span class="l">öppna affärer</span></div>
+      <div class="card kpi"><span class="v">${fmt(d.viktad_pipeline_sek)}</span><span class="l">viktad pipeline</span></div>
+      <div class="card kpi"><span class="v">${d.heta.length}</span><span class="l">heta offerter</span></div>
+      <div class="card kpi"><span class="v">${d.uppgifter.length}</span><span class="l">öppna uppgifter</span></div>
+    </div>
+    ${kort('Heta offerter', d.heta, a => `<div class="row" data-open="${esc(a.id)}" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--hair)"><b>${esc(a.title)}</b> ${heatChip(a.heat)} <span class="mute">${esc(a.customer)} · ${fmt(a.value_sek)}</span></div>`, 'Ingen offert är het just nu.')}
+    ${kort('Olästa kommentarer', d.olasta_kommentarer || [], c => `<div data-open="${esc(c.deal_id)}" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--hair)"><b>${esc(c.av || 'Kunden')}</b> om ${esc(c.affar)} <span class="mute">${ago(c.nar)}</span><div>${esc(c.text)}</div></div>`, 'Inga obesvarade kommentarer.')}
+    ${kort('Går ut inom 7 dagar', d.gar_ut_inom_7_dagar || [], g => `<div data-open="${esc(g.deal_id)}" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--hair)"><b>${esc(g.affar)}</b> <span class="mute">${esc(g.kund)} · v${g.version} · ${g.dagar_kvar} dagar kvar (${esc(g.giltig_till)})</span></div>`, 'Ingen offert går ut den närmaste veckan.')}
+    ${kort('Inte öppnade efter 3 arbetsdagar', d.ej_oppnade_efter_3_arbetsdagar || [], x => `<div data-open="${esc(x.deal_id)}" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--hair)"><b>${esc(x.affar)}</b> <span class="mute">${esc(x.kund)} · v${x.version} · skickad ${esc(x.skickad)}</span></div>`, 'Alla skickade offerter är öppnade.')}
+    ${kort('Uppgifter', d.uppgifter, t => `<div style="padding:6px 0"><label><input type="checkbox" data-task="${esc(t.id)}"> ${esc(t.title)}</label></div>`, 'Inga öppna uppgifter.')}`;
+  el.querySelectorAll('[data-open]').forEach(x => x.onclick = () => openAffar(x.dataset.open));
+  el.querySelectorAll('[data-task]').forEach(x => x.onchange = async () => { try { await api('PATCH', '/tasks/' + x.dataset.task, { done: true }); dag(el); } catch (e) { toastErr(e); } });
+}
+
+// ---------- Pipeline: kanban och listvy med filter ----------
+async function pipeline(el) {
+  let p, insp = null;
+  try { p = await api('GET', '/pipeline'); } catch (e) { return fail(el, e); }
+  try { insp = await api('GET', '/pipeline-inspection'); } catch (e) { insp = null; }
+  const alla = p.columns.flatMap(c => c.deals.map(d => ({ ...d, stage: c.stage })));
+  const f = S.filter;
+  const nyligen = d => (Date.now() - new Date(d.stage_changed_at || d.updated_at)) < 7 * 864e5;
+  const trad = alla.filter(d => (!f.q || (d.title + ' ' + (d.customer || '')).toLowerCase().includes(f.q.toLowerCase()))
+    && (!f.stage || d.stage === f.stage) && (!f.min || d.value_sek >= +f.min) && (!f.ny || nyligen(d)));
+  el.innerHTML = `
+    <div class="head"><h2>Pipeline</h2><div class="btns"><button id="vKan" class="${S.pipeVy === 'kanban' ? 'pri' : ''}">Kanban</button><button id="vLst" class="${S.pipeVy === 'lista' ? 'pri' : ''}">Lista</button><button id="nyAffar">Ny affär</button></div></div>
+    ${insp && insp.length ? `<div class="card"><h3>Behöver uppmärksamhet <span class="badge">${insp.length}</span></h3>${insp.map(i => `<div data-open="${esc(i.id || i.deal_id || '')}" style="cursor:pointer;padding:6px 0;border-bottom:1px solid var(--hair)"><b>${esc(i.title || i.affar || '')}</b> <span class="mute">${esc(i.skal || i.anledning || '')}</span></div>`).join('')}</div>` : ''}
+    <div class="card"><div class="row" style="gap:10px;flex-wrap:wrap">
+      <label>Sök <input id="fq" value="${esc(f.q || '')}" placeholder="affär eller kund"></label>
+      <label>Steg <select id="fs"><option value="">alla</option>${p.columns.map(c => `<option ${f.stage === c.stage ? 'selected' : ''}>${esc(c.stage)}</option>`).join('')}</select></label>
+      <label>Minst värde <input id="fm" type="number" value="${esc(f.min || '')}" style="width:120px"></label>
+      <label><input type="checkbox" id="fn" ${f.ny ? 'checked' : ''}> Ändrat senaste 7 dagarna</label>
+      <span class="mute">${trad.length} av ${alla.length}</span></div></div>
+    ${S.pipeVy === 'kanban' ? `<div style="display:grid;grid-template-columns:repeat(7,minmax(160px,1fr));gap:10px;overflow-x:auto">
+      ${p.columns.map(c => { const items = c.deals.filter(d => trad.some(t => t.id === d.id)); return `<div class="kol" data-stage="${esc(c.stage)}" style="background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;min-height:120px">
+        <div style="font-weight:700">${esc(c.stage)} <span class="mute">${c.probability} %</span></div>
+        <div class="mute" style="margin-bottom:8px">${items.length} st · ${fmt(items.reduce((s, d) => s + d.value_sek, 0))}</div>
+        ${items.map(d => `<div class="kcard" draggable="true" data-id="${esc(d.id)}" style="background:var(--bg,#fff);border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:6px;cursor:grab">
+          <div style="font-weight:600">${esc(d.title)}</div><div class="mute">${esc(d.customer)}</div>
+          <div>${fmt(d.value_sek)} ${heatChip(d.heat)}${nyligen(d) ? ' <span class="tag t-info">ny ändring</span>' : ''}</div></div>`).join('')}
+      </div>`; }).join('')}
+    </div>` : `<div class="card scroll" style="padding:0"><table class="stack"><thead><tr><th>Affär</th><th>Kund</th><th>Steg</th><th class="r">Värde</th><th class="r">Viktat</th><th>Värme</th><th>Ändrad</th></tr></thead><tbody>
+      ${trad.map(d => `<tr data-open="${esc(d.id)}" style="cursor:pointer"><td><b>${esc(d.title)}</b></td><td>${esc(d.customer)}</td><td>${esc(d.stage)}</td><td class="r">${fmt(d.value_sek)}</td><td class="r">${fmt(d.weighted_sek)}</td><td>${heatChip(d.heat)}</td><td class="mute">${ago(d.stage_changed_at || d.updated_at)}</td></tr>`).join('')}
+    </tbody></table></div>`}`;
+  $('#vKan', el).onclick = () => { S.pipeVy = 'kanban'; pipeline(el); };
+  $('#vLst', el).onclick = () => { S.pipeVy = 'lista'; pipeline(el); };
+  $('#fq', el).oninput = e => { f.q = e.target.value; pipeline(el); };
+  $('#fs', el).onchange = e => { f.stage = e.target.value; pipeline(el); };
+  $('#fm', el).onchange = e => { f.min = e.target.value; pipeline(el); };
+  $('#fn', el).onchange = e => { f.ny = e.target.checked; pipeline(el); };
+  el.querySelectorAll('[data-open]').forEach(x => x.onclick = () => openAffar(x.dataset.open));
+  el.querySelectorAll('.kcard').forEach(card => {
+    card.onclick = () => openAffar(card.dataset.id);
+    card.ondragstart = e => e.dataTransfer.setData('text/plain', card.dataset.id);
+  });
+  el.querySelectorAll('.kol').forEach(col => {
+    col.ondragover = e => e.preventDefault();
+    col.ondrop = async e => {
+      e.preventDefault();
+      const id = e.dataTransfer.getData('text/plain'), stage = col.dataset.stage;
+      let reason = '';
+      if (stage === 'Förlorad') { reason = prompt('Förlustorsak (krävs):', 'Pris') || ''; if (!reason) return; }
+      try { await api('PATCH', '/deals/' + id, { stage, lost_reason: reason }); pipeline(el); } catch (err) { toastErr(err); }
+    };
+  });
+  $('#nyAffar', el).onclick = async () => {
+    // Kundlistan hämtas så att affären kan knytas till en kund som redan finns, i stället
+    // för att ett nytt kundkort uppstår varje gång namnet stavas en aning annorlunda.
+    let kunder = [];
+    try { kunder = await api('GET', '/customers'); } catch (e) { /* går att skriva namnet för hand */ }
+    const v = await APP.form('Ny affär', [
+      { k: 'title', l: 'Affärens namn', req: true, ph: 't.ex. Kv. Linden etapp 2' },
+      { k: 'customer', l: 'Kund', t: 'select', opt: [['', '– ny eller okänd kund –']].concat(kunder.map(c => [c.name, c.name])) },
+      { k: 'nykund', l: 'Ny kund (om den inte står i listan)', ph: 'Företagsnamn' },
+      { k: 'scope', l: 'Omfattning', t: 'select', opt: [['', '–'], ['VVS', 'VVS'], ['Badrum', 'Badrum'], ['Prefab avlopp', 'Prefab avlopp'], ['Smart Hangers', 'Smart Hangers']] },
+      { k: 'value_sek', l: 'Värde (kr)', t: 'number', v: 0 },
+      { k: 'heat', l: 'Värme', t: 'select', v: 'kall', opt: [['kall', 'Kall'], ['ljummen', 'Ljummen'], ['het', 'Het']] },
+    ], { spara: 'Skapa affär' });
+    if (!v) return;
+    try {
+      await api('POST', '/deals', { title: v.title, customer: v.nykund || v.customer || '',
+        scope: v.scope || '', value_sek: v.value_sek || 0, heat: v.heat });
+      APP.toast('Affären ' + v.title + ' är skapad.');
+      pipeline(el);
+    } catch (e) { toastErr(e); }
+  };
+}
+
+// ---------- Affär ----------
+async function affarView(el) {
+  const fraAdress = APP.hashParams ? APP.hashParams().get('id') : null;   // länk direkt till en affär
+  if (fraAdress && fraAdress !== S.open) { S.open = fraAdress; S.tab = 'tidslinje'; }
+  if (!S.open) { el.innerHTML = '<div class="card"><p class="mute">Välj en affär i Pipeline eller Min dag.</p></div>'; return; }
+  let d, poang = null;
+  try { d = await api('GET', '/deals/' + S.open); } catch (e) { return fail(el, e); }
+  try { poang = (await api('GET', '/deals/' + d.id + '/score')).poang; } catch (e) { poang = null; }
+  const latest = d.offers[d.offers.length - 1];
+  el.innerHTML = `
+    <div class="head"><div><h2>${esc(d.title)}</h2><div class="mute">${esc(d.customer)} · ${esc(d.stage)} · ${d.probability} % · ${fmt(d.value_sek)} ${heatChip(d.heat)}${poang != null ? ' · poäng ' + poang : ''}</div></div>
+      <div class="btns">
+        <button id="bNy">Ny version</button>
+        <button id="bSkicka" ${latest && latest.status === 'utkast' ? '' : 'disabled'}>Skicka …</button>
+        <button id="bProj">Koppla projektering</button>
+        <button id="bForlorad">Markera förlorad</button>
+      </div></div>
+    <div id="tabs" class="tabs"></div><div id="tabBody"></div><div id="dlg"></div>`;
+  $('#bNy', el).onclick = () => { location.hash = 'mangd'; APP.toast('Spara en ny offertversion från fliken Offert i Mängdning'); };
+  $('#bSkicka', el).onclick = () => skickaDialog($('#dlg', el), d, latest, el);
+  $('#bProj', el).onclick = async () => {
+    const namn = prompt('Namn på projekteringen som ska kopplas:', d.title); if (!namn) return;
+    try { await api('POST', '/deals/' + d.id + '/projekt', { model_name: namn, pipes: [] }); APP.toast('Projekteringen kopplad'); affarView(el); }
+    catch (e) { toastErr(e); }
+  };
+  $('#bForlorad', el).onclick = async () => {
+    const r = prompt('Förlustorsak (krävs):', 'Pris'); if (!r) return;
+    try { await api('PATCH', '/deals/' + d.id, { stage: 'Förlorad', lost_reason: r }); affarView(el); } catch (e) { toastErr(e); }
+  };
+  APP.tabs($('#tabs', el), [['tidslinje', 'Tidslinje'], ['offerter', 'Offerter'], ['positioner', 'Positioner'], ['pris', 'Pris & simulering'], ['leverans', 'Leverans'], ['engagemang', 'Engagemang'], ['kommentarer', 'Kommentarer'], ['uppgifter', 'Uppgifter'], ['filer', 'Filer'], ['uppfoljning', 'Uppföljning']], S.tab, k => { S.tab = k; affarView(el); });
+  const body = $('#tabBody', el);
+  if (S.tab === 'tidslinje') tabTidslinje(body, d);
+  else if (S.tab === 'offerter') await tabOfferter(body, d, el);
+  else if (S.tab === 'positioner') await tabPositioner(body, d, el);
+  else if (S.tab === 'pris') await tabPris(body, d, el);
+  else if (S.tab === 'leverans') await tabLeverans(body, d, el);
+  else if (S.tab === 'engagemang') await tabEngagemang(body, latest);
+  else if (S.tab === 'kommentarer') await tabKommentarer(body, latest, el);
+  else if (S.tab === 'uppgifter') tabUppgifter(body, d, el);
+  else if (S.tab === 'filer') await tabFiler(body, d, el);
+  else await tabKadens(body, d, el);
+}
+function tabTidslinje(body, d) {
+  body.innerHTML = d.timeline.length ? d.timeline.slice().reverse().map(e => `<div style="padding:8px 0;border-bottom:1px solid var(--hair)"><div>${esc(e.text)}</div><div class="mute">${esc(e.actor || '')} · ${ago(e.at)}</div></div>`).join('') : '<p class="mute">Inga händelser ännu.</p>';
+}
+async function tabOfferter(body, d, el) {
+  if (!d.offers.length) { body.innerHTML = '<p class="mute">Inga offertversioner ännu. Spara en från Mängdning &amp; offert.</p>'; return; }
+  const vs = d.offers.slice().reverse();
+  body.innerHTML = vs.map(o => `<div class="card" style="margin:8px 0"><b>Version ${o.number}</b> · ${esc(o.status)} · ${fmt(o.snapshot.total_sek)} exkl. moms
+      ${o.snapshot.optioner && o.snapshot.optioner.length ? '<div class="mute">Optioner: ' + o.snapshot.optioner.map(x => esc(x.namn) + ' ' + fmt(x.pris_sek)).join(', ') + '</div>' : ''}
+      ${o.internal ? '<div class="mute">Internt: TB ' + fmt(o.internal.tb_sek) + ' (visas bara här)</div>' : ''}
+      <div class="btns" style="margin-top:6px"><button data-pdf="${esc(o.id)}">PDF</button><button data-links="${esc(o.id)}">Länkar</button></div>
+      <div data-linkbox="${esc(o.id)}"></div></div>`).join('')
+    + (vs.length > 1 ? `<div class="card"><h3>Jämför två versioner</h3><div class="row" style="gap:8px">
+        <select id="cmpA">${vs.map(o => `<option value="${esc(o.id)}">v${o.number}</option>`).join('')}</select>
+        <select id="cmpB">${vs.map((o, i) => `<option value="${esc(o.id)}" ${i === 0 ? 'selected' : ''}>v${o.number}</option>`).join('')}</select>
+        <button id="cmpGo">Jämför</button></div><div id="cmpOut"></div></div>` : '');
+  body.querySelectorAll('[data-pdf]').forEach(b => b.onclick = async () => {
+    try { const r = await fetch('/api/crm/offers/' + b.dataset.pdf + '/pdf', { headers: { Authorization: 'Bearer ' + APP.token } });
+      if (!r.ok) throw new Error('Kunde inte hämta PDF:en');
+      const u = URL.createObjectURL(await r.blob()); const a = document.createElement('a'); a.href = u; a.download = 'offert.pdf'; a.click(); URL.revokeObjectURL(u);
+    } catch (e) { toastErr(e); }
+  });
+  body.querySelectorAll('[data-links]').forEach(b => b.onclick = async () => {
+    const box = body.querySelector('[data-linkbox="' + b.dataset.links + '"]');
+    try {
+      const rows = await api('GET', '/offers/' + b.dataset.links + '/links');
+      box.innerHTML = rows.length ? '<table><tbody>' + rows.map(l => `<tr><td>${esc(l.mottagare || '')}<div class="mute">${esc(l.email || '')}</div></td><td class="mute">${l.aterkallad ? 'återkallad' : 'gäller till ' + String(l.gar_ut || '').slice(0, 10)}</td><td>${l.aterkallad ? '' : '<button data-rev="' + esc(l.id) + '">Återkalla</button>'}</td></tr>`).join('') + '</tbody></table>'
+        : '<p class="mute">Inga länkar – offerten är inte skickad ännu.</p>';
+      box.querySelectorAll('[data-rev]').forEach(x => x.onclick = async () => {
+        if (!confirm('Återkalla länken? Kunden kommer inte in efteråt, och det går inte att ångra.')) return;
+        try { await api('POST', '/links/' + x.dataset.rev + '/revoke'); APP.toast('Länken är återkallad'); affarView(el); } catch (e) { toastErr(e); }
+      });
+    } catch (e) { box.innerHTML = '<p class="mute">' + esc(e.message) + '</p>'; }
+  });
+  const go = $('#cmpGo', body);
+  if (go) go.onclick = async () => {
+    const out = $('#cmpOut', body);
+    try {
+      const j = await api('GET', '/offers/' + $('#cmpA', body).value + '/compare/' + $('#cmpB', body).value);
+      const F = { tillagd: 't-ok', borttagen: 't-bad', 'ändrad': 't-warn', 'oförändrad': '' };
+      out.innerHTML = `<p>v${j.fran.nummer} → v${j.till.nummer}: <b>${j.skillnad_sek >= 0 ? '+' : ''}${fmt(j.skillnad_sek)}</b></p>
+        <div class="card scroll" style="padding:0"><table><thead><tr><th>Post</th><th>Status</th><th>Före</th><th>Efter</th></tr></thead><tbody>
+        ${j.rader.map(r => `<tr><td>${esc(r.post)}</td><td><span class="tag ${F[r.status] || ''}">${esc(r.status)}</span></td>
+          <td>${r.fran ? esc(r.fran.beskrivning) + ' · ' + r.fran.antal + ' ' + esc(r.fran.enhet) + ' · ' + fmt(r.fran.pris_sek) : '–'}</td>
+          <td>${r.till ? esc(r.till.beskrivning) + ' · ' + r.till.antal + ' ' + esc(r.till.enhet) + ' · ' + fmt(r.till.pris_sek) : '–'}</td></tr>`).join('')}
+        </tbody></table></div>`;
+    } catch (e) { out.innerHTML = '<p class="mute">' + esc(e.message) + '</p>'; }
+  };
+}
+async function tabEngagemang(body, latest) {
+  if (!latest) { body.innerHTML = '<p class="mute">Ingen offert skickad ännu.</p>'; return; }
+  let j; try { j = await api('GET', '/offers/' + latest.id + '/engagement'); } catch (e) { return fail(body, e); }
+  const karta = (titel, rows) => rows.length ? `<div class="card"><h3>${titel}</h3>${rows.map(r => { const max = rows[0].traffar || 1;
+      return `<div style="display:flex;align-items:center;gap:8px;padding:3px 0"><span style="width:90px">${esc(r.nyckel)}</span>
+        <span style="flex:1;height:10px;border-radius:5px;background:var(--hair)"><i style="display:block;height:10px;border-radius:5px;width:${Math.round(r.traffar / max * 100)}%;background:linear-gradient(90deg,var(--dahl2),var(--dahl))"></i></span>
+        <span class="mute">${r.traffar}</span></div>`; }).join('')}</div>` : '';
+  body.innerHTML = (j.mottagare.length ? j.mottagare.map(m => `<div class="card" style="margin:8px 0">
+      <h3>${esc(m.namn)} ${m.flera_enheter ? '<span class="tag t-info">öppnad på ny enhet, kanske vidarebefordrad</span>' : ''}${m.aterkallad ? '<span class="tag t-bad">återkallad</span>' : ''}</h3>
+      <div class="mute">${esc(m.email || '')}</div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr));margin-top:8px">
+        <div class="card kpi"><span class="v">${m.oppningar}</span><span class="l">öppningar</span></div>
+        <div class="card kpi"><span class="v">${tid(m.aktiv_tid_s)}</span><span class="l">aktiv lästid</span></div>
+        <div class="card kpi"><span class="v">${m.enheter.length}</span><span class="l">enheter</span></div>
+      </div>
+      <p class="small mute">${m.sett_3d ? 'Har tittat i 3D-modellen. ' : ''}${m.laddat_ner_pdf ? 'Har laddat ner PDF:en. ' : ''}${m.troligen_oppnat_mejlet ? 'Har troligen öppnat mejlet (osäkert – mejlklienter hämtar bilder i förväg). ' : ''}${m.robotbesok ? m.robotbesok + ' robotbesök räknas inte som öppning. ' : ''}${m.lasta_delar.length ? 'Lästa delar: ' + m.lasta_delar.map(esc).join(', ') + '.' : ''}</p>
+      <p class="small mute">Senast sedd: ${m.senast ? ago(m.senast) : 'aldrig'}</p></div>`).join('') : '<div class="card"><p class="mute">Ingen har öppnat länken ännu.</p></div>')
+    + karta('Värmekarta – offertrader', j.varmekarta_rader) + karta('Värmekarta – optioner', j.varmekarta_optioner);
+}
+async function tabKommentarer(body, latest, el) {
+  if (!latest) { body.innerHTML = '<p class="mute">Ingen offert att kommentera ännu.</p>'; return; }
+  let thread; try { thread = await api('GET', '/offers/' + latest.id + '/comments'); } catch (e) { return fail(body, e); }
+  const render = (list, depth) => list.map(c => `<div style="margin-left:${depth * 14}px;padding:8px 0;border-bottom:1px solid var(--hair)"><div class="mute">${esc(c.author_name)} · ${ago(c.at)}${c.line_id ? ' · rad ' + esc(c.line_id) : ''}${c.resolved ? ' · besvarad' : ''}</div><div>${esc(c.body)}</div>
+      ${c.author_type === 'customer' ? '<button data-reply="' + esc(c.id) + '">Svara</button>' : ''}</div>` + render(thread.filter(x => x.parent_id === c.id), depth + 1)).join('');
+  body.innerHTML = (thread.length ? render(thread.filter(x => !x.parent_id), 0) : '<p class="mute">Inga kommentarer ännu.</p>')
+    + `<div style="margin-top:12px"><textarea id="svar" rows="3" style="width:100%" placeholder="Skriv svar"></textarea><div><button class="pri" id="bSvar">Skicka svar</button></div></div>`;
+  body.querySelectorAll('[data-reply]').forEach(b => b.onclick = () => { S.replyTo = b.dataset.reply; APP.toast('Svaret kopplas till den kommentaren'); });
+  $('#bSvar', body).onclick = async () => {
+    const text = $('#svar', body).value.trim(); if (!text) return;
+    try { await api('POST', '/offers/' + latest.id + '/comments', { body: text, parent_id: S.replyTo || null }); S.replyTo = null; affarView(el); } catch (e) { toastErr(e); }
+  };
+}
+function tabUppgifter(body, d, el) {
+  body.innerHTML = d.tasks.length ? d.tasks.map(t => `<div style="padding:6px 0"><label><input type="checkbox" data-task="${esc(t.id)}" ${t.done ? 'checked' : ''}> ${esc(t.title)}</label></div>`).join('') : '<p class="mute">Inga uppgifter.</p>';
+  body.querySelectorAll('[data-task]').forEach(x => x.onchange = async () => { try { await api('PATCH', '/tasks/' + x.dataset.task, { done: x.checked }); affarView(el); } catch (e) { toastErr(e); } });
+}
+async function tabFiler(body, d, el) {
+  let rows; try { rows = await api('GET', '/deals/' + d.id + '/files'); } catch (e) { return fail(body, e); }
+  const disk = await api('GET', '/storage').catch(() => null);
+  const gb = b => (b / 1024 ** 3).toFixed(1).replace('.', ',') + ' GB';
+  const diskrad = disk && disk.lagring === 'supabase'
+    ? `<div class="card" style="margin-bottom:10px"><div class="row" style="justify-content:space-between">
+         <span>Lagring</span><span class="tag t-ok">Supabase</span></div>
+       <p class="small mute" style="margin-top:6px">Filerna går direkt från din webbläsare till lagringen och tar ingen plats på serverns disk. Storleken begränsas av hinkens inställning i Supabase.</p></div>`
+    : disk && disk.kan_lasas
+    ? `<div class="card" style="margin-bottom:10px"><div class="row" style="justify-content:space-between">
+         <span>Utrymme för underlag</span><span class="mute">${gb(disk.ledigt_for_filer_bytes)} ledigt av ${gb(disk.totalt_bytes)}</span></div>
+       <div style="height:8px;border-radius:5px;background:var(--hair);margin-top:8px;overflow:hidden">
+         <i style="display:block;height:8px;width:${Math.min(100, disk.anvant_procent)}%;background:${disk.anvant_procent > 85 ? 'var(--red)' : 'linear-gradient(90deg,var(--dahl2),var(--dahl))'}"></i></div>
+       <p class="small mute" style="margin-top:6px">${gb(disk.reserverat_bytes)} hålls undan åt databasen och räknas inte som ledigt.${disk.anvant_procent > 85 ? ' <b>Disken börjar bli full – utöka den i Render.</b>' : ''}</p></div>`
+    : '';
+  body.innerHTML = diskrad + (rows.length ? `<div class="card scroll" style="padding:0"><table><thead><tr><th>Fil</th><th class="r">Storlek</th><th>Status</th><th>Delar</th><th>Uppladdad</th></tr></thead><tbody>
+    ${rows.map(f => `<tr><td>${esc(f.filnamn)}</td><td class="r">${(f.storlek_bytes / 1048576).toFixed(1).replace('.', ',')} MB</td><td>${esc(f.status)}</td><td class="mute">${esc(f.delar)}</td><td class="mute">${ago(f.skapad)}</td></tr>`).join('')}
+    </tbody></table></div>` : '<p class="mute">Inga filer på affären ännu.</p>')
+    + `<div class="card drop" id="updrop" style="margin-top:10px;text-align:center;cursor:pointer">
+        <b>Ladda upp underlag</b><div class="mute">Stora filer skickas i delar och tål avbrott. Klicka eller släpp filen här.</div>
+        <input type="file" id="upfile" style="display:none"></div><div id="upmsg" class="small" style="margin-top:6px"></div>`;
+  const drop = $('#updrop', body), inp = $('#upfile', body), msg = $('#upmsg', body);
+  drop.onclick = () => inp.click();
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) laddaUpp(e.dataTransfer.files[0]); };
+  inp.onchange = () => { if (inp.files[0]) laddaUpp(inp.files[0]); };
+  async function laddaUpp(file) {
+    const PART = 8 * 1024 * 1024;                      // 8 MB per del
+    msg.textContent = 'Förbereder …';
+    // Är Supabase påslaget går filen direkt från webbläsaren till lagringen och rör aldrig serverns
+    // disk. Annars används den gamla vägen: delar genom servern till dess egen disk.
+    if (disk && disk.lagring === 'supabase') {
+      try {
+        const init = await api('POST', '/uploads/direct', { filename: file.name, size_bytes: file.size, deal_id: d.id });
+        await new Promise((ok, no) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open('PUT', init.upload_url, true);
+          xhr.upload.onprogress = e => { if (e.lengthComputable) msg.textContent = 'Laddar upp … ' + Math.round(e.loaded / e.total * 100) + ' %'; };
+          xhr.onload = () => (xhr.status >= 200 && xhr.status < 300) ? ok() : no(new Error('Lagringen avvisade filen (' + xhr.status + ').'));
+          xhr.onerror = () => no(new Error('Uppkopplingen bröts under uppladdningen.'));
+          xhr.send(file);
+        });
+        msg.textContent = 'Kontrollerar att filen kom fram …';
+        await api('POST', '/uploads/' + init.id + '/direct-complete');
+        APP.toast(file.name + ' är uppladdad');
+        affarView(el);
+      } catch (e) { msg.textContent = e.message; }
+      return;
+    }
+    try {
+      const init = await api('POST', '/uploads', { filename: file.name, size_bytes: file.size, part_size: PART, deal_id: d.id });
+      for (let n = 0; n < init.total_parts; n++) {
+        const bit = file.slice(n * init.part_size, (n + 1) * init.part_size);
+        const r = await fetch('/api/crm/uploads/' + init.id + '/parts/' + n, {
+          method: 'PUT', headers: { Authorization: 'Bearer ' + APP.token, 'Content-Type': 'application/octet-stream' }, body: bit });
+        if (!r.ok) throw new Error('Del ' + (n + 1) + ' av ' + init.total_parts + ' gick inte fram. Ladda upp igen – delarna som kommit fram är kvar.');
+        msg.textContent = 'Laddar upp … ' + Math.round((n + 1) / init.total_parts * 100) + ' %';
+      }
+      await api('POST', '/uploads/' + init.id + '/complete');
+      APP.toast(file.name + ' är uppladdad');
+      affarView(el);
+    } catch (e) { msg.textContent = e.message; }
+  }
+}
+
+// ---------- Uppföljning (kadens) ----------
+async function tabKadens(body, d, el) {
+  let c = null;
+  try { c = await api('GET', '/deals/' + d.id + '/cadence'); } catch (e) { c = null; }
+  if (!c || !c.steps || !c.steps.length) {
+    body.innerHTML = `<div class="card"><h3>Ingen uppföljning igång</h3>
+      <p class="mute">En kadens lägger fyra steg på affären: ring samma dag, mejla efter två dagar, fråga om beslutsprocessen efter fem och följ upp en sista gång efter tio.</p>
+      <div class="btns"><button class="pri" id="kStart">Starta uppföljning</button></div></div>`;
+    $('#kStart', body).onclick = async () => {
+      try { await api('POST', '/deals/' + d.id + '/cadence', {}); APP.toast('Uppföljningen är igång'); affarView(el); } catch (e) { toastErr(e); }
+    };
+    return;
+  }
+  const due = new Set((c.forfaller_nu || []).map(x => x.id || x.steg_id || ''));
+  body.innerHTML = `<div class="card"><h3>Uppföljning</h3>
+    ${c.steps.map((st, i) => `<div class="row" style="gap:10px;padding:8px 0;border-bottom:1px solid var(--hair)">
+      <label style="flex:1"><input type="checkbox" data-step="${esc(st.id || String(i))}" ${st.klar ? 'checked' : ''}>
+        <b>Dag ${st.dag}</b> · ${esc(st.kanal)} – ${esc(st.text)}</label>
+      ${st.klar ? '<span class="tag t-ok">klar</span>' : (due.has(st.id || String(i)) ? '<span class="tag t-warn">förfaller nu</span>' : '')}</div>`).join('')}
+    </div>`;
+  body.querySelectorAll('[data-step]').forEach(x => x.onchange = async () => {
+    try { await api('PATCH', '/cadence/' + c.id + '/steps/' + encodeURIComponent(x.dataset.step), { klar: x.checked }); affarView(el); }
+    catch (e) { toastErr(e); }
+  });
+}
+
+// ---------- Skicka-dialog med förhandsgranskning ----------
+async function skickaDialog(host, deal, version, el) {
+  host.innerHTML = '<div class="card"><p class="mute">Hämtar mottagare …</p></div>';
+  let pv;
+  try { pv = await api('POST', '/offers/' + version.id + '/preview', { bifoga_pdf: true }); } catch (e) { return fail(host, e); }
+  const giltig = (version.snapshot && version.snapshot.giltig_till) || '';
+  host.innerHTML = `<div class="card"><h3>Skicka offerten</h3>
+    <div class="row" style="gap:10px;flex-wrap:wrap">
+      <label>Giltig till <input type="date" id="sGiltig" value="${esc(String(giltig).slice(0, 10))}"></label>
+      <label><input type="checkbox" id="sPdf" checked> Bifoga PDF</label></div>
+    <div style="margin-top:8px">${pv.mottagare.length ? pv.mottagare.map(m => `<label style="display:block"><input type="checkbox" class="sk" value="${esc(m.id)}" checked> ${esc(m.namn)} <span class="mute">${esc(m.email)}</span></label>`).join('') : '<p class="mute">Kunden har ingen kontakt med e-post. En generell länk skapas i stället.</p>'}</div>
+    <label style="display:block;margin-top:8px">Ämne <input id="sAmne" value="${esc(pv.amne)}" style="width:100%"></label>
+    <label style="display:block;margin-top:6px">Text <textarea id="sText" rows="7" style="width:100%">${esc(pv.text)}</textarea></label>
+    <p class="small mute">Så här ser mejlet ut. Länken i texten byts mot varje mottagares egen länk.</p>
+    <div class="btns"><button class="pri" id="sGo">Skicka</button><button id="sAvbryt">Avbryt</button></div>
+    <div id="sMsg" class="small" style="margin-top:6px"></div></div>`;
+  $('#sAvbryt', host).onclick = () => { host.innerHTML = ''; };
+  $('#sGo', host).onclick = async () => {
+    const btn = $('#sGo', host), msg = $('#sMsg', host);
+    btn.disabled = true; msg.textContent = 'Skickar …';
+    try {
+      const ids = [...host.querySelectorAll('.sk:checked')].map(x => x.value);
+      const r = await api('POST', '/offers/' + version.id + '/send', {
+        kontakt_ids: ids.length ? ids : null, amne: $('#sAmne', host).value, text: $('#sText', host).value,
+        giltig_till: $('#sGiltig', host).value, bifoga_pdf: $('#sPdf', host).checked });
+      if (r.url_path) S.links[version.id] = r.url_path;
+      APP.toast('Skickad till ' + r.mottagare.length + ' mottagare');
+      host.innerHTML = ''; affarView(el);
+    } catch (e) { msg.textContent = e.message; btn.disabled = false; }
+  };
+}
+function openAffar(id) { S.open = id; S.tab = 'tidslinje'; location.hash = 'crm-affar'; }
+
+// ---------- Kunder ----------
+async function kunder(el) {
+  let list; try { list = await api('GET', '/customers'); } catch (e) { return fail(el, e); }
+  el.innerHTML = `<div class="head"><h2>Kunder</h2><div class="btns"><button class="pri" id="nyKund">Ny kund</button></div></div>` + (list.length ? list.map(c => `<div class="card" style="margin:8px 0"><h3>${esc(c.name)}</h3>
+    <div class="mute">${c.contacts.map(k => esc(k.name) + (k.role ? ' (' + esc(k.role) + ')' : '') + (k.email ? ' · ' + esc(k.email) : '') + ' <button data-exp="' + esc(k.id) + '">Exportera</button> <button data-del="' + esc(k.id) + '">Radera</button>').join('<br>') || 'Inga kontakter'}</div>
+    <div class="mute" style="margin-top:6px">Affärer: ${c.affarer}${c.offererat_sek != null ? ' · offererat ' + fmt(c.offererat_sek) : ''}${c.vunnet_sek != null ? ' · vunnet ' + fmt(c.vunnet_sek) : ''}</div>
+    <div class="btns" style="margin-top:6px"><button data-nykontakt="${esc(c.id)}">Ny kontakt</button><button data-andra="${esc(c.id)}">Ändra</button><button data-kam="${esc(c.id)}">Öppna i KAM</button><button data-plan="${esc(c.id)}">Kundplan</button></div>
+    <div data-planbox="${esc(c.id)}"></div></div>`).join('') : '<div class="card"><p class="mute">Inga kunder ännu. Lägg upp en med <b>Ny kund</b>, eller låt en affär skapa kunden när den får ett kundnamn.</p></div>');
+  $('#nyKund', el).onclick = async () => {
+    const v = await APP.form('Ny kund', [
+      { k: 'name', l: 'Företagsnamn', req: true },
+      { k: 'org_no', l: 'Organisationsnummer', ph: '556677-8899' },
+      { k: 'motor_customer_id', l: 'Kundnummer hos Dahl', hint: 'Knyter kunden till rabattmatrisen i KAM.' },
+    ], { spara: 'Skapa kund' });
+    if (!v) return;
+    try { await api('POST', '/customers', v); APP.toast('Kunden ' + v.name + ' är upplagd.'); kunder(el); }
+    catch (e) { toastErr(e); }
+  };
+  el.querySelectorAll('[data-nykontakt]').forEach(b => b.onclick = async () => {
+    const v = await APP.form('Ny kontaktperson', [
+      { k: 'name', l: 'Namn', req: true },
+      { k: 'role', l: 'Roll', ph: 'Inköp, projektledare …' },
+      { k: 'email', l: 'E-post', ph: 'namn@foretaget.se' },
+      { k: 'phone', l: 'Telefon' },
+    ], { spara: 'Lägg till' });
+    if (!v) return;
+    try { await api('POST', '/customers/' + b.dataset.nykontakt + '/contacts', v); APP.toast(v.name + ' är tillagd.'); kunder(el); }
+    catch (e) { toastErr(e); }
+  });
+  el.querySelectorAll('[data-andra]').forEach(b => b.onclick = async () => {
+    const c = list.find(x => x.id === b.dataset.andra); if (!c) return;
+    const v = await APP.form('Ändra kund', [
+      { k: 'name', l: 'Företagsnamn', req: true, v: c.name },
+      { k: 'org_no', l: 'Organisationsnummer', v: c.org_no },
+      { k: 'motor_customer_id', l: 'Kundnummer hos Dahl', v: c.motor_customer_id },
+    ]);
+    if (!v) return;
+    try { await api('PATCH', '/customers/' + c.id, v); APP.toast('Kunden är uppdaterad.'); kunder(el); }
+    catch (e) { toastErr(e); }
+  });
+  el.querySelectorAll('[data-kam]').forEach(b => b.onclick = async () => {
+    try { const j = await api('GET', '/customers/' + b.dataset.kam + '/kam'); if (j.kam_lank) location.hash = String(j.kam_lank).replace(/^#/, ''); else APP.toast('Kunden saknar kundnummer i motorn'); }
+    catch (e) { toastErr(e); }
+  });
+  el.querySelectorAll('[data-plan]').forEach(b => b.onclick = async () => {
+    const box = el.querySelector('[data-planbox="' + b.dataset.plan + '"]');
+    try { const j = await api('GET', '/customers/' + b.dataset.plan + '/plan');
+      const d = j.data || j;
+      box.innerHTML = '<div class="card" style="margin-top:6px"><h4>Kundplan</h4>' + Object.entries(d).map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(String(v || '–'))}</div>`).join('')
+        + (j.saknas && j.saknas.length ? '<p class="small mute">Saknas: ' + j.saknas.map(esc).join(', ') + '</p>' : '') + '</div>';
+    } catch (e) { box.innerHTML = '<p class="mute">' + esc(e.message) + '</p>'; }
+  });
+  el.querySelectorAll('[data-exp]').forEach(b => b.onclick = async () => {
+    try { const j = await api('GET', '/contacts/' + b.dataset.exp + '/export');
+      const u = URL.createObjectURL(new Blob([JSON.stringify(j, null, 2)], { type: 'application/json' }));
+      const a = document.createElement('a'); a.href = u; a.download = 'kontakt.json'; a.click(); URL.revokeObjectURL(u);
+    } catch (e) { toastErr(e); }
+  });
+  el.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (!confirm('Radera kontaktens personuppgifter? Godkännanden anonymiseras men beloppen är kvar. Det går inte att ångra.')) return;
+    try { await api('DELETE', '/contacts/' + b.dataset.del); APP.toast('Kontakten är raderad'); kunder(el); } catch (e) { toastErr(e); }
+  });
+}
+
+// ---------- Uppgifter: mina och teamets ----------
+async function uppgifter(el) {
+  let mina, team = null;
+  try { mina = await api('GET', '/tasks?scope=mine'); } catch (e) { return fail(el, e); }
+  try { team = await api('GET', '/tasks?scope=team'); } catch (e) { team = null; }   // 403 för säljare är väntat
+  const lista = rows => rows.length ? rows.map(t => `<div style="padding:6px 0;border-bottom:1px solid var(--hair)"><label><input type="checkbox" data-task="${esc(t.id)}"> ${esc(t.title)}</label>
+      <div class="mute" style="margin-left:22px">${esc(t.affar || '')}${t.agare ? ' · ' + esc(t.agare) : ''}${t.forfaller ? ' · förfaller ' + String(t.forfaller).slice(0, 10) : ''}</div></div>`).join('') : '<p class="mute">Inga öppna uppgifter.</p>';
+  el.innerHTML = `<div class="head"><h2>Uppgifter</h2><div class="btns"><button class="pri" id="nyUppg">Ny uppgift</button></div></div>
+    <div class="card"><h3>Mina <span class="badge">${mina.length}</span></h3>${lista(mina)}</div>
+    ${team ? `<div class="card"><h3>Teamets <span class="badge">${team.length}</span></h3>${lista(team)}</div>` : '<p class="small mute">Teamets uppgifter visas för säljchef och admin.</p>'}`;
+  $('#nyUppg', el).onclick = async () => {
+    let affarer = [];
+    try { affarer = (await api('GET', '/deals')).filter(d => !['Vunnen', 'Förlorad'].includes(d.stage)); } catch (e) { /* uppgiften får stå för sig själv */ }
+    const v = await APP.form('Ny uppgift', [
+      { k: 'title', l: 'Vad ska göras', req: true, ph: 't.ex. Ring kunden om måtten' },
+      { k: 'due_at', l: 'Förfaller', t: 'date' },
+      { k: 'deal_id', l: 'Hör till affär', t: 'select', opt: [['', '– ingen affär –']].concat(affarer.map(d => [d.id, d.title + (d.kund ? ' · ' + d.kund : '')])) },
+    ], { spara: 'Skapa uppgift', text: 'En uppgift utan affär är din egen och syns bara för dig.' });
+    if (!v) return;
+    try {
+      await api('POST', '/tasks', { title: v.title, deal_id: v.deal_id || null,
+        due_at: v.due_at ? new Date(v.due_at + 'T09:00:00').toISOString() : null });
+      APP.toast('Uppgiften är skapad.'); uppgifter(el);
+    } catch (e) { toastErr(e); }
+  };
+  el.querySelectorAll('[data-task]').forEach(x => x.onchange = async () => { try { await api('PATCH', '/tasks/' + x.dataset.task, { done: true }); uppgifter(el); } catch (e) { toastErr(e); } });
+}
+
+// ---------- Rapporter ----------
+async function rapporter(el) {
+  let r; try { r = await api('GET', '/reports'); } catch (e) { return fail(el, e); }
+  const [saljare, forluster, prognos, kvoter] = await Promise.all([
+    api('GET', '/reports/per-saljare').catch(() => null),
+    api('GET', '/reports/losses').catch(() => null),
+    api('GET', '/forecast/monthly').catch(() => null),
+    api('GET', '/quotas').catch(() => null)]);
+  const forl = Object.entries(r.forlustorsaker).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r">${v}</td></tr>`).join('') || '<tr><td colspan="2" class="mute">Inga förluster ännu</td></tr>';
+  el.innerHTML = `<div class="head"><h2>Rapporter</h2><div class="btns"><button id="bXlsx">Ladda ner Excel</button></div></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+      <div class="card kpi"><span class="v">${r.vinstandel_antal_pct == null ? '–' : r.vinstandel_antal_pct + ' %'}</span><span class="l">vinstandel (antal)</span></div>
+      <div class="card kpi"><span class="v">${r.vinstandel_varde_pct == null ? '–' : r.vinstandel_varde_pct + ' %'}</span><span class="l">vinstandel (värde)</span></div>
+      <div class="card kpi"><span class="v">${r.dagar_till_beslut_snitt == null ? '–' : r.dagar_till_beslut_snitt + ' d'}</span><span class="l">snitt till beslut</span></div>
+      ${kvoter && kvoter.kvot_sek != null ? `<div class="card kpi"><span class="v">${fmt(kvoter.vunnet_sek || 0)}</span><span class="l">av kvot ${fmt(kvoter.kvot_sek)}</span></div>` : ''}
+    </div>
+    <div class="card"><h3>Pipelinevärde per steg</h3><table>${r.pipeline_per_steg.map(p => `<tr><td>${esc(p.stage)}</td><td class="r">${fmt(p.value_sek)}</td></tr>`).join('')}</table></div>
+    ${prognos && prognos['månader'] ? `<div class="card"><h3>Prognos per månad</h3><table><thead><tr><th>Månad</th><th class="r">Viktat</th></tr></thead><tbody>${prognos['månader'].map(m => `<tr><td>${esc(m['månad'] || m.manad || '')}</td><td class="r">${fmt(m.viktat_sek || m['viktat_sek'] || 0)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${saljare && saljare.length ? `<div class="card scroll" style="padding:0"><table><thead><tr><th>Säljare</th><th>Månad</th><th class="r">Vunnet</th><th class="r">Förlorat</th><th class="r">Viktad pipeline</th></tr></thead><tbody>
+      ${saljare.map(s => `<tr><td>${esc(s.saljare)}</td><td>${esc(s.manad)}</td><td class="r">${fmt(s.vunnet_sek)}</td><td class="r">${fmt(s.forlorat_sek)}</td><td class="r">${fmt(s.viktad_pipeline_sek)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    <div class="card" id="hitKort"><div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><h3>Hitrate per position</h3>
+      <div class="row small" style="gap:6px"><label>Per <select id="hitPer">${[['saljare', 'säljare'], ['kund', 'kund'], ['handlaggare', 'offerthandläggare'], ['varugrupp', 'varugrupp'], ['varumarke', 'varumärke'], ['distrikt', 'distrikt'], ['period', 'månad']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+      <label>Från <input type="date" id="hitFran"></label><label>Till <input type="date" id="hitTill"></label></div></div>
+      <div id="hitUt" class="small mute">Läser …</div></div>
+    <div class="card"><h3>Förlustorsaker</h3><table>${forl}</table>
+      ${forluster && forluster.per_omrade && Object.keys(forluster.per_omrade).length ? '<h4>Per område</h4><table>' + Object.entries(forluster.per_omrade).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r">${v.antal} st · ${fmt(v['värde_sek'] || 0)}</td></tr>`).join('') + '</table>' : ''}</div>`;
+  const pct = x => x == null ? '–' : x + ' %';
+  const visaHit = async () => {
+    const q = new URLSearchParams({ per: $('#hitPer', el).value }); const f = $('#hitFran', el).value, t = $('#hitTill', el).value;
+    if (f) q.set('fran', f); if (t) q.set('till', t);
+    try {
+      const h = await api('GET', '/hitrate?' + q.toString()); const T = h.totalt;
+      $('#hitUt', el).classList.remove('mute');
+      $('#hitUt', el).innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:8px 0">
+          <div class="kpi"><span class="v">${pct(T.hitrate_varde_procent)}</span><span class="l">i värde</span></div>
+          <div class="kpi"><span class="v">${pct(T.hitrate_antal_procent)}</span><span class="l">i antal positioner</span></div>
+          <div class="kpi"><span class="v">${pct(T.hitrate_varde_exkl_kunden_procent)}</span><span class="l">utan "kunden fick inte projektet"</span></div>
+          <div class="kpi"><span class="v">${fmt(T.belopp_sek.oppen)}</span><span class="l">öppet (${T.antal.oppen} pos)</span></div></div>
+        <div class="scroll"><table><thead><tr><th></th><th class="r">Sålt</th><th class="r">Förlorat</th><th class="r">Öppet</th><th class="r">Hitrate värde</th><th class="r">Hitrate antal</th><th>Främsta orsak</th></tr></thead><tbody>
+        ${h.grupper.map(g => { const o = Object.entries(g.orsaker).sort((a, b) => b[1].belopp_sek - a[1].belopp_sek)[0];
+          return `<tr><td>${esc(g.grupp)}</td><td class="r">${fmt(g.belopp_sek.sald)}</td><td class="r">${fmt(g.belopp_sek.forlorad)}</td><td class="r">${fmt(g.belopp_sek.oppen)}</td><td class="r">${pct(g.hitrate_varde_procent)}</td><td class="r">${pct(g.hitrate_antal_procent)}</td><td>${o ? esc(orsakNamn(o[0])) + ' · ' + fmt(o[1].belopp_sek) : '–'}</td></tr>`; }).join('') || '<tr><td colspan="7" class="mute">Inga positioner med utfall ännu</td></tr>'}
+        </tbody></table></div>
+        <p class="small mute">${esc(h.berakning)}</p>
+        <div class="row small" style="gap:6px;margin-top:6px">Orsaker: ${h.orsaker.map(o => `<span class="tag">${esc(orsakNamn(o))}</span>`).join(' ')}
+          <input id="nyOrsak" placeholder="Ny orsak" style="width:10em"><button id="laggOrsak" class="small">Lägg till</button></div>`;
+      $('#laggOrsak', el).onclick = async () => { const o = $('#nyOrsak', el).value.trim(); if (!o) return;
+        try { await api('POST', '/hitrate/orsaker', { orsak: o }); visaHit(); } catch (e) { toastErr(e); } };
+    } catch (e) { $('#hitUt', el).textContent = e.message; }
+  };
+  ['#hitPer', '#hitFran', '#hitTill'].forEach(k => { $(k, el).onchange = visaHit; });
+  visaHit();
+  $('#bXlsx', el).onclick = async () => {
+    try {
+      const res = await fetch('/api/crm/reports/custom?format=xlsx', { headers: { Authorization: 'Bearer ' + APP.token } });
+      if (!res.ok) throw new Error('Kunde inte skapa rapporten');
+      const u = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a'); a.href = u; a.download = 'crm-rapport.xlsx'; a.click(); URL.revokeObjectURL(u);
+    } catch (e) { toastErr(e); }
+  };
+}
+
+// ---------- Inställningar: regler och sannolikhet per steg ----------
+async function admin(el) {
+  const [regler, steg] = await Promise.all([api('GET', '/rules').catch(e => ({ fel: e.message })), api('GET', '/stages').catch(e => ({ fel: e.message }))]);
+  el.innerHTML = `<div class="head"><h2>CRM-inställningar</h2></div>
+    <div class="card"><h3>Sannolikhet per steg</h3>${Array.isArray(steg) ? `<table><thead><tr><th>Steg</th><th class="r">Sannolikhet</th><th class="r">Standard</th></tr></thead><tbody>
+      ${steg.map(s => `<tr><td>${esc(s.stage)}</td><td class="r"><input type="number" min="0" max="100" value="${s.probability}" data-stage="${esc(s.stage)}" style="width:80px"> %</td><td class="r mute">${s.standard} %</td></tr>`).join('')}
+      </tbody></table><p class="small mute">Bara säljchef och admin kan ändra. Affärer får det nya värdet vid nästa stegbyte.</p>` : '<p class="mute">' + esc(steg.fel || '') + '</p>'}</div>
+    <div class="card"><h3>Regler för uppföljning</h3>${Array.isArray(regler) ? regler.map(r => `<div class="row" style="gap:10px;padding:6px 0;border-bottom:1px solid var(--hair)">
+      <label><input type="checkbox" data-rule="${esc(r.key)}" ${r.aktiv ? 'checked' : ''}> ${esc(r.titel || r.key)}</label>
+      <label class="mute">dagar <input type="number" value="${r.dagar}" data-rdagar="${esc(r.key)}" style="width:70px"></label></div>`).join('')
+      + '<div class="btns" style="margin-top:8px"><button id="kor">Kör reglerna nu</button></div>' : '<p class="mute">' + esc(regler.fel || '') + '</p>'}</div>`;
+  el.querySelectorAll('[data-stage]').forEach(i => i.onchange = async () => {
+    try { await api('PUT', '/stages/' + encodeURIComponent(i.dataset.stage), { probability: +i.value }); APP.toast('Sparat'); } catch (e) { toastErr(e); }
+  });
+  const spara = async key => {
+    const on = el.querySelector('[data-rule="' + key + '"]'), d = el.querySelector('[data-rdagar="' + key + '"]');
+    try { await api('PUT', '/rules/' + encodeURIComponent(key), { aktiv: on.checked, dagar: +d.value }); APP.toast('Sparat'); } catch (e) { toastErr(e); }
+  };
+  el.querySelectorAll('[data-rule]').forEach(x => x.onchange = () => spara(x.dataset.rule));
+  el.querySelectorAll('[data-rdagar]').forEach(x => x.onchange = () => spara(x.dataset.rdagar));
+  const kor = $('#kor', el);
+  if (kor) kor.onclick = async () => { try { const j = await api('POST', '/rules/run'); APP.toast('Reglerna kördes: ' + JSON.stringify(j)); } catch (e) { toastErr(e); } };
+}
+
+// ---------- vyer ----------
+
+// ---------- Förfrågningar: in, tilldela, ta emot (steg 1, 12 och 13) ----------
+// Kvittensen är poängen. Utan den ligger en förfrågan hos någon som inte sett den, och det
+// syns inte förrän kunden ringer och undrar. Därför räknas timmarna och de okvitterade först.
+const FSTATUS = { ny: ['badge warn', 'otilldelad'], tilldelad: ['badge', 'väntar kvittens'],
+                  mottagen: ['badge ok', 'mottagen'], omvandlad: ['badge ok', 'omvandlad'],
+                  avfard: ['badge neg', 'avfärdad'] };
+const FKALLOR = ['webb', 'telefon', 'mejl', 'mässa', 'rekommendation'];
+
+async function forfragningar(el) {
+  let j, folk = [];
+  try { j = await api('GET', '/forfragningar'); } catch (e) { return fail(el, e); }
+  // Personlistan ligger i chattens API och är en ren lista; utan den går det ändå att ta själv.
+  try { folk = await APP.crm('GET', '/people', null, '/api/chat') || []; } catch (e) { folk = []; }
+
+  const kort = f => {
+    const [kl, txt] = FSTATUS[f.status] || ['badge', f.status];
+    return `<div class="card" style="margin-top:10px${f.ej_kvitterad ? ';border-color:var(--warn)' : ''}">
+      <div class="row" style="justify-content:space-between;align-items:flex-start">
+        <div><b>${esc(f.namn)}</b>${f.foretag ? ' · ' + esc(f.foretag) : ''}
+          <span class="${kl}">${txt}</span>
+          <div class="small mute">${esc(f.kalla)}${f.ort ? ' · ' + esc(f.ort) : ''}
+            ${f.epost ? ' · ' + esc(f.epost) : ''}${f.telefon ? ' · ' + esc(f.telefon) : ''}
+            ${f.varde_hint_sek ? ' · ca ' + fmt(f.varde_hint_sek) : ''}</div>
+          ${f.omfattning ? `<p class="small" style="margin:6px 0 0">${esc(f.omfattning)}</p>` : ''}
+          ${f.tilldelad_namn ? `<div class="small mute">Ligger hos ${esc(f.tilldelad_namn)}${
+            f.mottagen_at ? ', kvitterad' : f.vantat_timmar != null
+              ? `, okvitterad sedan ${APP.nf1.format(f.vantat_timmar)} h` : ''}</div>` : ''}
+          ${f.avfard_skal ? `<div class="small mute">Avfärdad: ${esc(f.avfard_skal)}</div>` : ''}
+        </div>
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          ${f.status === 'ny' ? `<button data-fta="${f.id}">Ta den</button>` : ''}
+          ${f.status !== 'omvandlad' && f.status !== 'avfard' && folk.length
+            ? `<button data-ffordela="${f.id}">Fördela</button>` : ''}
+          ${f.status === 'tilldelad' ? `<button class="pri" data-fkvitt="${f.id}">Ta emot</button>` : ''}
+          ${f.status === 'mottagen' ? `<button class="pri" data-fomv="${f.id}">Omvandla</button>` : ''}
+          ${['ny', 'tilldelad', 'mottagen'].includes(f.status)
+            ? `<button data-favf="${f.id}">Avfärda</button>` : ''}
+        </div></div></div>`;
+  };
+
+  const oppna = j.poster.filter(f => !['omvandlad', 'avfard'].includes(f.status));
+  const klara = j.poster.filter(f => ['omvandlad', 'avfard'].includes(f.status));
+  // Okvitterade först: det är de som läcker.
+  oppna.sort((a, b) => (b.ej_kvitterad - a.ej_kvitterad) || (a.status === 'ny' ? -1 : 1));
+
+  el.innerHTML = `<div class="head"><div><h2>Förfrågningar</h2>
+    <p>Obehandlad post. En förfrågan räknas inte som affär förrän någon tagit emot den och
+    omvandlat den — annars blir pipelinen ingen prognos.</p></div>
+    <button class="pri" id="fNy">Lägg in förfrågan</button></div>
+
+    <div class="grid g4" style="margin:14px 0">
+      <div class="card kpi"><div class="v">${j.otilldelade}</div><div class="l">otilldelade</div></div>
+      <div class="card kpi"><div class="v">${j.okvitterade}</div>
+        <div class="l">okvitterade över ${j.kvittensgrans_timmar} h</div></div>
+      <div class="card kpi"><div class="v">${j.mina}</div><div class="l">hos mig</div></div>
+      <div class="card kpi"><div class="v">${oppna.length}</div><div class="l">öppna</div></div>
+    </div>
+
+    ${j.okvitterade ? `<div class="note prosa"><b>${j.okvitterade} förfrågningar är tilldelade men
+      inte kvitterade.</b> Ingen har bekräftat att de sett dem.</div>` : ''}
+
+    ${oppna.length ? oppna.map(kort).join('')
+      : '<div class="card"><p class="mute">Inga öppna förfrågningar.</p></div>'}
+
+    ${klara.length ? `<h3 style="margin-top:20px">Avslutade</h3>${klara.map(kort).join('')}` : ''}`;
+
+  const om = () => forfragningar(el);
+
+  $('#fNy', el).onclick = async () => {
+    const v = await APP.form('Ny förfrågan', [
+      { k: 'namn', l: 'Kontaktperson', req: true },
+      { k: 'foretag', l: 'Företag' },
+      { k: 'epost', l: 'E-post' },
+      { k: 'telefon', l: 'Telefon' },
+      { k: 'ort', l: 'Ort' },
+      { k: 'omfattning', l: 'Vad gäller det', t: 'textarea' },
+      { k: 'varde_hint_sek', l: 'Ungefärligt värde (kr)', t: 'number' },
+      { k: 'kalla', l: 'Hur kom den in', t: 'select', v: 'telefon',
+        opt: FKALLOR.map(x => [x, x]) },
+    ], { spara: 'Lägg in', text: 'Ange e-post eller telefon — annars går personen inte att nå.' });
+    if (!v) return;
+    try { await api('POST', '/forfragningar', { ...v, varde_hint_sek: +v.varde_hint_sek || 0 }); om(); }
+    catch (e) { toastErr(e); }
+  };
+
+  el.querySelectorAll('[data-fta]').forEach(b => b.onclick = async () => {
+    try { await api('POST', '/forfragningar/' + b.dataset.fta + '/tilldela', {}); om(); }
+    catch (e) { toastErr(e); }
+  });
+  el.querySelectorAll('[data-ffordela]').forEach(b => b.onclick = async () => {
+    const v = await APP.form('Fördela förfrågan', [
+      { k: 'user_id', l: 'Till', t: 'select', opt: folk.map(p => [p.id, p.namn || p.epost]) },
+    ], { spara: 'Fördela', text: 'Den som får den måste kvittera själv — en omfördelning nollställer kvittensen.' });
+    if (!v) return;
+    try { await api('POST', '/forfragningar/' + b.dataset.ffordela + '/tilldela', v); om(); }
+    catch (e) { toastErr(e); }
+  });
+  el.querySelectorAll('[data-fkvitt]').forEach(b => b.onclick = async () => {
+    try { await api('POST', '/forfragningar/' + b.dataset.fkvitt + '/ta-emot', {});
+      APP.toast('Mottagen — den är din nu'); om(); } catch (e) { toastErr(e); }
+  });
+  el.querySelectorAll('[data-fomv]').forEach(b => b.onclick = async () => {
+    const v = await APP.form('Omvandla förfrågan', [
+      { k: 'till', l: 'Till', t: 'select', v: 'affar',
+        opt: [['affar', 'Affär i pipelinen'], ['lead', 'Lead att kvalificera']] },
+      { k: 'titel', l: 'Rubrik (för affär)' },
+      { k: 'varde_sek', l: 'Värde (kr)', t: 'number' },
+    ], { spara: 'Omvandla' });
+    if (!v) return;
+    try {
+      const r = await api('POST', '/forfragningar/' + b.dataset.fomv + '/omvandla',
+        { ...v, varde_sek: +v.varde_sek || 0 });
+      APP.toast(r.typ === 'affar' ? 'Affären är skapad' : 'Leadet är skapat');
+      if (r.typ === 'affar') location.hash = '#crm-affar?id=' + r.skapad_id; else om();
+    } catch (e) { toastErr(e); }
+  });
+  el.querySelectorAll('[data-favf]').forEach(b => b.onclick = async () => {
+    const v = await APP.form('Avfärda förfrågan', [
+      { k: 'skal', l: 'Skäl', req: true, ph: 'Dubblett, fel bransch, utanför området …' },
+    ], { spara: 'Avfärda' });
+    if (!v) return;
+    try { await api('POST', '/forfragningar/' + b.dataset.favf + '/avfard', v); om(); }
+    catch (e) { toastErr(e); }
+  });
+}
+
+// ---------- Leads ----------
+// Ett lead är ärendet innan det är en affär. Hålls isär från pipelinen med flit: räknas
+// allt som hört av sig med i prognosen blir prognosen värdelös.
+const KALLOR = [['rekommendation', 'Rekommendation'], ['webb', 'Webb'], ['mässa', 'Mässa'], ['kall', 'Kall kontakt']];
+const LSTATUS = [['ny', 'Ny'], ['kontaktad', 'Kontaktad'], ['kvalificerad', 'Kvalificerad'], ['avfärd', 'Avfärdad']];
+
+async function leads(el) {
+  let list; try { list = await api('GET', '/leads'); } catch (e) { return fail(el, e); }
+  const oppna = list.filter(l => l.status !== 'omvandlad');
+  const klara = list.filter(l => l.status === 'omvandlad');
+  const hetta = p => p >= 70 ? 't-ok' : p >= 40 ? 't-warn' : '';
+  const kort = l => `<div class="card" style="margin:8px 0"><div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px">
+    <div><h3 style="margin:0">${esc(l.foretag || l.namn)}</h3>
+      <div class="mute small">${esc(l.namn)}${l.epost ? ' · ' + esc(l.epost) : ''}${l.telefon ? ' · ' + esc(l.telefon) : ''}</div>
+      <div class="mute small" style="margin-top:3px">${esc(KALLOR.find(k => k[0] === l.kalla) ? KALLOR.find(k => k[0] === l.kalla)[1] : l.kalla)}${l.omfattning ? ' · ' + esc(l.omfattning) : ''}${l.varde_sek ? ' · ' + fmt(l.varde_sek) : ''}</div>
+      ${l.anteckning ? `<p class="small" style="margin:6px 0 0;max-width:62ch">${esc(l.anteckning)}</p>` : ''}</div>
+    <div style="text-align:right"><span class="tag ${hetta(l.poang)}">${l.poang} poäng</span>
+      <div class="mute small" style="margin-top:4px">${esc(l.status)}</div></div></div>
+    ${l.status === 'omvandlad' ? '<p class="small mute" style="margin:8px 0 0">Omvandlad till affär.</p>'
+      : `<div class="btns" style="margin-top:8px"><button class="pri" data-om="${esc(l.id)}">Omvandla till affär</button>
+         <button data-red="${esc(l.id)}">Ändra</button><button data-bort="${esc(l.id)}">Ta bort</button></div>`}</div>`;
+
+  el.innerHTML = `<div class="head"><div><h2>Leads</h2>
+      <p class="small mute">Ärenden som inte är affärer än. Poängen räknas ur hur komplett och hur stort ärendet är – e-post, telefon, känd omfattning, värde och varifrån det kom.</p></div>
+    <div class="btns"><button class="pri" id="nyLead">Nytt lead</button></div></div>
+    ${oppna.length ? oppna.map(kort).join('') : '<div class="card"><p class="mute">Inga öppna leads. Allt som hör av sig läggs här först och omvandlas när det bär.</p></div>'}
+    ${klara.length ? `<h3 style="margin-top:18px">Omvandlade (${klara.length})</h3>` + klara.map(kort).join('') : ''}`;
+
+  const falt = (l = {}) => [
+    { k: 'name', l: 'Kontaktperson', req: true, v: l.namn, ph: 'Erik Ek' },
+    { k: 'company', l: 'Företag', v: l.foretag },
+    { k: 'email', l: 'E-post', v: l.epost },
+    { k: 'phone', l: 'Telefon', v: l.telefon },
+    { k: 'source', l: 'Varifrån kom det', t: 'select', v: l.kalla || 'kall', opt: KALLOR },
+    { k: 'scope', l: 'Omfattning', t: 'select', v: l.omfattning || '', opt: [['', '– vet inte än –'], ['VVS', 'VVS'], ['Badrum', 'Badrum'], ['Prefab avlopp', 'Prefab avlopp'], ['Smart Hangers', 'Smart Hangers']] },
+    { k: 'value_hint_sek', l: 'Ungefärligt värde (kr)', t: 'number', v: l.varde_sek || 0 },
+    { k: 'note', l: 'Anteckning', t: 'textarea', v: l.anteckning },
+  ];
+
+  $('#nyLead', el).onclick = async () => {
+    const v = await APP.form('Nytt lead', falt(), { spara: 'Spara lead',
+      text: 'Fyll i det du vet. Poängen räknas om varje gång du fyller på.' });
+    if (!v) return;
+    try { await api('POST', '/leads', v); APP.toast('Leadet är sparat.'); leads(el); } catch (e) { toastErr(e); }
+  };
+  el.querySelectorAll('[data-red]').forEach(b => b.onclick = async () => {
+    const l = list.find(x => x.id === b.dataset.red);
+    const v = await APP.form('Ändra lead', falt(l).concat([
+      { k: 'status', l: 'Status', t: 'select', v: l.status, opt: LSTATUS }]));
+    if (!v) return;
+    try { await api('PATCH', '/leads/' + l.id, v); leads(el); } catch (e) { toastErr(e); }
+  });
+  el.querySelectorAll('[data-om]').forEach(b => b.onclick = async () => {
+    const l = list.find(x => x.id === b.dataset.om);
+    const v = await APP.form('Omvandla till affär', [
+      { k: 'titel', l: 'Affärens namn', v: (l.foretag || l.namn) + (l.omfattning ? ' – ' + l.omfattning : ' – förfrågan') },
+      { k: 'varde_sek', l: 'Värde (kr)', t: 'number', v: l.varde_sek || 0 },
+    ], { spara: 'Omvandla', text: 'Kunden och kontaktpersonen skapas samtidigt, och affären hamnar på steget Förfrågan.' });
+    if (!v) return;
+    try { const j = await api('POST', '/leads/' + l.id + '/omvandla', { titel: v.titel, varde_sek: v.varde_sek });
+      APP.toast('Affären ' + j.affar.title + ' är skapad.'); location.hash = 'crm-pipeline';
+    } catch (e) { toastErr(e); }
+  });
+  el.querySelectorAll('[data-bort]').forEach(b => b.onclick = async () => {
+    const l = list.find(x => x.id === b.dataset.bort);
+    const v = await APP.form('Ta bort leadet?', [], { spara: 'Ta bort',
+      text: (l.foretag || l.namn) + ' tas bort och går inte att få tillbaka.' });
+    if (!v) return;
+    try { await api('DELETE', '/leads/' + l.id); leads(el); } catch (e) { toastErr(e); }
+  });
+}
+
+// ---------- Positioner: alternativ, kryss och hitrate (Dahls steg 9, 10, 16B, 17, 22, 23) ----------
+// Grundorsakerna (09.08). Listan är utökbar (09.09): säljchef och admin lägger till fler under Rapporter,
+// och positionsvyn hämtar den aktuella listan från servern.
+const ORSAKER = [['pris', 'Pris'], ['konkurrent', 'Konkurrent'], ['leveranstid', 'Leveranstid'],
+                 ['kunden fick inte projektet', 'Kunden fick inte projektet']];
+const orsakNamn = k => (ORSAKER.find(x => x[0] === k) || [k, k.charAt(0).toUpperCase() + k.slice(1)])[1];
+async function laddaOrsaker() {
+  try { const r = await api('GET', '/hitrate/orsaker');
+    (r.orsaker || []).forEach(o => { if (!ORSAKER.find(x => x[0] === o)) ORSAKER.push([o, orsakNamn(o)]); }); } catch (e) { /* grundlistan räcker */ }
+}
+const GRUPPNAMN = { global: 'Global brand', prioriterad: 'Prioriterat varumärke', ovrig: 'Övrigt' };
+
+async function tabPositioner(body, d, el) {
+  if (!d.offers.length) { body.innerHTML = '<p class="mute">Ingen offertversion ännu. Spara en från Mängdning &amp; offert.</p>'; return; }
+  const v = d.offers[d.offers.length - 1];
+  let j, jf;
+  try {
+    await laddaOrsaker();
+    j = await api('GET', '/offers/' + v.id + '/lines');
+    jf = await api('GET', '/offers/' + v.id + '/jamfor');
+  } catch (e) { body.innerHTML = `<p class="mute">${esc(e.message)}</p>`; return; }
+
+  const rad = (p, aa) => `<tr class="${aa ? 'altrad' : ''}${p.vald ? ' vald' : ''}">
+    <td><input type="checkbox" data-mark="${esc(p.id)}" title="Markera för utfall på flera positioner"></td>
+    <td><input type="checkbox" data-val="${esc(p.id)}"${p.vald ? ' checked' : ''} title="Vald i beställningsunderlaget"></td>
+    <td class="mono">${esc(p.pos)}</td>
+    <td>${aa ? '<span class="altpil">↳</span> ' : ''}${esc(p.beskrivning)}
+      ${p.fabrikat ? `<span class="tag">${esc(p.fabrikat)}</span>` : ''}
+      ${aa ? `<span class="tag small">${esc(GRUPPNAMN[p.grupp] || p.grupp)}</span>` : ''}
+      ${p.vald && p.vald_av ? `<span class="small mute">vald av ${esc(p.vald_av === 'kund' ? 'kunden' : 'säljaren')}</span>` : ''}</td>
+    <td class="num">${esc(p.rsk || '')}</td>
+    <td class="num">${APP.nf1.format(p.antal)} ${esc(p.enhet)}</td>
+    <td class="num">${fmt(p.pris_sek)}</td>
+    <td><select data-status="${esc(p.id)}">
+        <option value="oppen"${p.status === 'oppen' ? ' selected' : ''}>Öppet</option>
+        <option value="sald"${p.status === 'sald' ? ' selected' : ''}>Sålt</option>
+        <option value="forlorad"${p.status === 'forlorad' ? ' selected' : ''}>Förlorat</option></select>
+      ${p.status === 'forlorad' ? `<select data-orsak="${esc(p.id)}" style="margin-top:4px">
+        ${ORSAKER.map(([k, l]) => `<option value="${esc(k)}"${p.forlust_orsak === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>
+        ${p.konkurrent ? `<div class="small mute">${esc(p.konkurrent)}${p.prisskillnad_sek != null ? ' · ' + fmt(p.prisskillnad_sek) : ''}</div>` : ''}` : ''}
+      ${p.antal > 1 && p.status !== 'sald' ? `<button data-dela="${esc(p.id)}" data-antal="${p.antal}" class="small" style="margin-top:4px" title="En del av antalet såldes (09.03)">Delvis såld</button>` : ''}</td>
+    <td>${aa ? `<button data-bortalt="${esc(p.id)}" class="small">Ta bort</button>`
+             : `<button data-nyalt="${esc(p.pos)}" class="small">+ Alternativ</button>`}</td></tr>`;
+
+  body.innerHTML = `<div class="row" style="justify-content:space-between;align-items:baseline">
+      <div><b>Version ${v.number}</b> · ${esc(v.status)}</div>
+      <div class="small mute">${j.antal_valda} av ${j.poster.length} valda · ${fmt(j.valt_belopp_sek)}</div></div>
+    ${jf.poster_med_alternativ ? `<div class="note prosa small" style="margin:10px 0">
+      <b>Jämför:</b> det föreskrivna kostar ${fmt(jf.foreskrivet_sek)}. Billigaste vägen med alternativen
+      ${fmt(jf.billigaste_vagen_sek)} — ${jf.skillnad_sek < 0 ? 'en besparing på ' + fmt(-jf.skillnad_sek)
+        : jf.skillnad_sek > 0 ? 'dyrare med ' + fmt(jf.skillnad_sek) : 'ingen skillnad'}.
+      Alternativ finns på ${jf.poster_med_alternativ} av ${jf.poster_totalt} poster.</div>` : ''}
+    <div class="tblwrap"><table class="postbl"><thead><tr>
+      <th title="Markera">◻</th><th title="Vald">✓</th><th>Pos</th><th>Beskrivning</th><th class="num">RSK</th><th class="num">Mängd</th>
+      <th class="num">Pris</th><th>Hitrate</th><th></th></tr></thead><tbody>
+      ${j.poster.map(p => rad(p, false) + (p.alternativ || []).map(a => rad(a, true)).join('')).join('')}
+    </tbody></table></div>
+    <div class="row small" id="massa" style="gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
+      <b>Markerade:</b>
+      <select id="mStatus"><option value="sald">Sålt</option><option value="forlorad">Förlorat</option><option value="oppen">Öppet</option></select>
+      <select id="mOrsak">${ORSAKER.map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join('')}</select>
+      <input id="mKonk" placeholder="Konkurrent" style="width:10em"><input id="mDiff" type="number" placeholder="Prisskillnad kr" style="width:9em">
+      <button id="mSatt">Sätt utfall</button><button id="mAlla" class="small">Markera alla</button></div>
+    <div class="btns" style="margin-top:10px">
+      <button class="pri" id="bestall">Beställningsunderlag</button>
+      <button id="hitrate">Visa hitrate</button>
+      <button id="normtid">Räkna tid</button></div>
+    <div id="posUt"></div>`;
+
+  const om = () => tabPositioner(body, d, el);
+
+  body.querySelectorAll('[data-val]').forEach(c => c.onchange = async () => {
+    try { await api('PATCH', '/offers/' + v.id + '/lines/' + c.dataset.val + '/val', { vald: c.checked }); om(); }
+    catch (e) { toastErr(e); }
+  });
+  body.querySelectorAll('[data-status]').forEach(sel => sel.onchange = async () => {
+    const orsak = sel.value === 'forlorad' ? ORSAKER[0][0] : '';
+    try { await api('PATCH', '/offers/' + v.id + '/lines/' + sel.dataset.status + '/status',
+      { status: sel.value, forlust_orsak: orsak }); om(); } catch (e) { toastErr(e); }
+  });
+  body.querySelectorAll('[data-orsak]').forEach(sel => sel.onchange = async () => {
+    try { await api('PATCH', '/offers/' + v.id + '/lines/' + sel.dataset.orsak + '/status',
+      { status: 'forlorad', forlust_orsak: sel.value }); om(); } catch (e) { toastErr(e); }
+  });
+  $('#mAlla', body).onclick = () => body.querySelectorAll('[data-mark]').forEach(c => { c.checked = true; });
+  $('#mSatt', body).onclick = async () => {
+    const ids = [...body.querySelectorAll('[data-mark]:checked')].map(c => c.dataset.mark);
+    if (!ids.length) { APP.toast('Markera positionerna först'); return; }
+    const st = $('#mStatus', body).value, diff = $('#mDiff', body).value;
+    try { await api('PATCH', '/offers/' + v.id + '/lines/status', { line_ids: ids, status: st,
+      forlust_orsak: st === 'forlorad' ? $('#mOrsak', body).value : '', konkurrent: $('#mKonk', body).value.trim(),
+      prisskillnad_sek: diff === '' ? null : Math.round(+diff) }); APP.toast(ids.length + ' positioner uppdaterade'); om(); }
+    catch (e) { toastErr(e); }
+  };
+  body.querySelectorAll('[data-dela]').forEach(b => b.onclick = async () => {
+    const f = await APP.form('Delvis såld position', [
+      { k: 'sald_antal', l: 'Sålt antal (av ' + b.dataset.antal + ')', t: 'number', req: true },
+      { k: 'rest_status', l: 'Resten', t: 'select', v: 'forlorad', opt: [['forlorad', 'Förlorad'], ['oppen', 'Fortfarande öppen']] },
+      { k: 'forlust_orsak', l: 'Orsak för resten', t: 'select', v: 'pris', opt: ORSAKER },
+      { k: 'konkurrent', l: 'Konkurrent' },
+    ], { spara: 'Dela', text: 'Positionen delas i en såld del och en rest med samma positionsnummer. Summan ändras inte.' });
+    if (!f) return;
+    try { await api('POST', '/offers/' + v.id + '/lines/' + b.dataset.dela + '/dela', { ...f, sald_antal: +f.sald_antal }); om(); }
+    catch (e) { toastErr(e); }
+  });
+  body.querySelectorAll('[data-nyalt]').forEach(b => b.onclick = async () => {
+    const f = await APP.form('Alternativ till position ' + b.dataset.nyalt, [
+      { k: 'beskrivning', l: 'Vad erbjuds i stället', req: true },
+      { k: 'fabrikat', l: 'Fabrikat', ph: 'Purmo, LK, Geberit …' },
+      { k: 'grupp', l: 'Varumärkesgrupp', t: 'select', v: 'ovrig',
+        opt: [['global', 'Global brand'], ['prioriterad', 'Prioriterat varumärke'], ['ovrig', 'Övrigt']] },
+      { k: 'rsk', l: 'RSK-nummer' },
+      { k: 'pris_sek', l: 'Pris (kr)', t: 'number', req: true },
+    ], { spara: 'Lägg till', text: 'Alternativet ärver mängden från den föreskrivna positionen — samma behov, annan vara.' });
+    if (!f) return;
+    try { await api('POST', '/offers/' + v.id + '/alternativ', { alternativ_till: b.dataset.nyalt, ...f }); om(); }
+    catch (e) { toastErr(e); }
+  });
+  body.querySelectorAll('[data-bortalt]').forEach(b => b.onclick = async () => {
+    try { await api('DELETE', '/offers/' + v.id + '/alternativ/' + b.dataset.bortalt); om(); } catch (e) { toastErr(e); }
+  });
+
+  $('#bestall', body).onclick = async () => {
+    try {
+      const u = await api('GET', '/offers/' + v.id + '/bestallningsunderlag');
+      $('#posUt', body).innerHTML = `<div class="card" style="margin-top:10px"><h3>Beställningsunderlag</h3>
+        <p class="small mute">${u.antal_poster} poster · ${fmt(u.summa_sek)}${u.valt_av_kunden ? ' · ' + u.valt_av_kunden + ' valda av kunden' : ''}. Går alltid tillbaka till säljaren för granskning.</p>
+        <div class="tblwrap"><table><thead><tr><th>Pos</th><th>RSK</th><th>Beskrivning</th><th class="num">Mängd</th><th class="num">Pris</th></tr></thead><tbody>
+        ${u.poster.map(p => `<tr><td class="mono">${esc(p.pos)}</td><td class="mono">${esc(p.rsk || '')}</td>
+          <td>${esc(p.beskrivning)}${p.ersatter_foreskrivet ? `<span class="small mute"> ersätter pos ${esc(p.ersatter_foreskrivet)}</span>` : ''}</td>
+          <td class="num">${APP.nf1.format(p.antal)} ${esc(p.enhet)}</td><td class="num">${fmt(p.pris_sek)}</td></tr>`).join('')}
+        </tbody></table></div></div>`;
+    } catch (e) { toastErr(e); }
+  };
+  $('#normtid', body).onclick = () => visaNormtid(body, v, d);
+  $('#hitrate', body).onclick = async () => {
+    try {
+      const hr = await api('GET', '/deals/' + d.id + '/hitrate');
+      const orsaker = Object.entries(hr.orsaker || {});
+      $('#posUt', body).innerHTML = `<div class="card" style="margin-top:10px"><h3>Hitrate</h3>
+        <div class="grid"><div class="kpi"><div class="v">${hr.hitrate_procent == null ? '–' : hr.hitrate_procent + ' %'}</div><div class="l">i värde, av det avgjorda</div></div>
+        <div class="kpi"><div class="v">${hr.hitrate_antal_procent == null ? '–' : hr.hitrate_antal_procent + ' %'}</div><div class="l">i antal (${hr.antal ? hr.antal.sald + ' sålda, ' + hr.antal.forlorad + ' förlorade, ' + hr.antal.oppen + ' öppna' : ''})</div></div>
+        <div class="kpi"><div class="v">${fmt(hr.sald_sek)}</div><div class="l">sålt</div></div>
+        <div class="kpi"><div class="v">${fmt(hr.oppen_sek)}</div><div class="l">öppet</div></div>
+        <div class="kpi"><div class="v">${fmt(hr.forlorad_sek)}</div><div class="l">förlorat</div></div></div>
+        ${orsaker.length ? '<h4 style="margin-top:12px">Varför inte resten</h4><ul class="small">'
+          + orsaker.map(([k, o]) => `<li>${esc(orsakNamn(k))}: ${o.antal} st · ${fmt(o.belopp_sek)}</li>`).join('')
+          + '</ul>' : '<p class="small mute" style="margin-top:10px">Inget är förlorat än.</p>'}
+        ${hr.kunden_fick_inte && hr.kunden_fick_inte.antal ? `<p class="small">Utan "kunden fick inte projektet" (räknas separat): ${hr.hitrate_exkl_kunden_procent == null ? '–' : hr.hitrate_exkl_kunden_procent + ' %'}</p>` : ''}
+        ${hr.sald_sek ? `<p class="small mute">Sålt föreskrivet ${fmt(hr.sald_foreskrivet_sek || 0)} · sålt alternativ ${fmt(hr.sald_alternativ_sek || 0)}</p>` : ''}</div>`;
+    } catch (e) { toastErr(e); }
+  };
+}
+
+// ---------------------------------------------------------------- Pris och simulering
+// Att räkna på en rabatt och att ge den är två skilda saker. Alla får räkna; vad som händer när
+// man trycker beror på rollens gräns, och det står utskrivet innan man trycker.
+async function tabPris(body, d, el) {
+  if (!d.offers.length) {
+    body.innerHTML = '<p class="mute">Ingen offertversion ännu. Spara en från Mängdning &amp; offert.</p>';
+    return;
+  }
+  const v = d.offers[d.offers.length - 1];
+  let g, hist;
+  try {
+    g = await api('GET', '/prisanpassning/granser');
+    hist = await api('GET', '/offers/' + v.id + '/prisanpassningar');
+  } catch (e) { return toastErr(e); }
+
+  const gr = g.din;
+  const gransText = gr.procent == null && gr.belopp_sek == null
+    ? 'Du har ingen gräns.'
+    : `Din gräns som ${esc(gr.roll)}: ${APP.pct(gr.procent)} och ${fmt(gr.belopp_sek)}. `
+      + 'Båda måste rymmas — en procent på en stor offert är mycket pengar.';
+
+  const beslutande = (g.beslutande || []).includes(gr.roll);
+
+  body.innerHTML = `
+    <div class="card"><h3>Simulera</h3>
+      <p class="small mute">Räkningen sparar ingenting. Rabatten äter marginal, aldrig inköpspriset —
+      inköpet är vad varan kostar Dahl och ändras inte av att någon vill sälja billigare.</p>
+      <div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end">
+        <label class="small">Rabatt i procent<br><input id="pProc" type="number" step="0.1" min="0" max="100" style="width:7em"></label>
+        <span class="small mute">eller</span>
+        <label class="small">Rabatt i kronor<br><input id="pBel" type="number" step="100" min="0" style="width:9em"></label>
+        <button class="pri" id="pSim">Räkna</button>
+      </div>
+      <p class="small mute" style="margin-top:8px">${gransText}</p>
+      <div id="pUt"></div>
+    </div>
+
+    <div class="card" style="margin-top:14px"><h3>Historik</h3>
+      ${hist.poster.length ? `<div class="tblwrap"><table><thead><tr><th>Begärd av</th><th class="n">Rabatt</th>
+        <th class="n">TB före</th><th class="n">TB efter</th><th>Motiv</th><th>Läge</th><th></th></tr></thead><tbody>
+        ${hist.poster.map(p => `<tr><td>${esc(p.begard_av)} <span class="small mute">${esc(p.begard_roll)}</span></td>
+          <td class="n">${fmt(p.rabatt_sek)}<span class="small mute"> ${APP.pct(p.rabatt_procent)}</span></td>
+          <td class="n">${fmt(p.tb_fore_sek)}</td><td class="n">${fmt(p.tb_efter_sek)}</td>
+          <td class="small">${esc(p.motiv || '')}</td>
+          <td>${LAGE(p.status)}<span class="small mute"> ${esc(p.skal || '')}</span></td>
+          <td>${p.status === 'vantar' && beslutande
+            ? `<button data-godkann="${p.id}">Godkänn</button> <button data-avsla="${p.id}">Avslå</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="small mute">Ingen prisanpassning på den här versionen.</p>'}
+    </div>`;
+
+  const om = () => tabPris(body, d, el);
+  let senaste = null;
+
+  $('#pSim', body).onclick = async () => {
+    const procent = parseFloat($('#pProc', body).value) || 0;
+    const belopp = parseFloat($('#pBel', body).value) || 0;
+    if (procent && belopp) return APP.toast('Ange antingen procent eller kronor, inte båda');
+    if (!procent && !belopp) return APP.toast('Ange en rabatt att räkna på');
+    let r;
+    try { r = await api('POST', '/offers/' + v.id + '/simulera', { procent, belopp_sek: belopp }); }
+    catch (e) { return toastErr(e); }
+    senaste = { procent, belopp, r };
+
+    $('#pUt', body).innerHTML = `<div style="margin-top:12px">
+      <div class="grid g4">
+        <div class="kpi"><div class="v">${fmt(r.efter.total_sek)}</div>
+          <div class="l">pris efter <span class="mute">(${fmt(r.fore.total_sek)})</span></div></div>
+        <div class="kpi"><div class="v">−${fmt(r.rabatt_sek)}</div><div class="l">rabatt ${APP.pct(r.rabatt_procent)}</div></div>
+        <div class="kpi"><div class="v">${fmt(r.efter.tb_sek)}</div>
+          <div class="l">täckningsbidrag <span class="mute">(${fmt(r.fore.tb_sek)})</span></div></div>
+        <div class="kpi"><div class="v">${APP.pct(r.efter.tg_procent)}</div>
+          <div class="l">täckningsgrad <span class="mute">(${APP.pct(r.fore.tg_procent)})</span></div></div>
+      </div>
+      ${r.under_inkop.length ? `<div class="note prosa" style="margin-top:10px"><b>Under inköp:</b>
+        ${esc(r.under_inkop.join(', '))}. Det är en förlustaffär och avgörs av administratör.</div>` : ''}
+      <div class="note prosa" style="margin-top:10px">${r.far_verkstalla
+        ? 'Det här får du ge själv — ' + esc(r.skal) + '.'
+        : 'Det här får du inte ge själv: ' + esc(r.skal) + '. Begäran blir liggande för beslut.'}</div>
+      <div class="row" style="gap:10px;margin-top:10px;align-items:flex-end">
+        <label class="small" style="flex:1">Motiv<br><input id="pMotiv" style="width:100%" placeholder="Möter konkurrent, stor volym …"></label>
+        <button class="pri" id="pSkicka">${r.far_verkstalla ? 'Verkställ' : 'Begär beslut'}</button>
+      </div>
+      <div class="tblwrap" style="margin-top:12px"><table><thead><tr><th>Post</th>
+        <th class="n">Pris före</th><th class="n">Pris efter</th>
+        <th class="n">Marginal före</th><th class="n">Marginal efter</th></tr></thead><tbody>
+        ${r.rader.map(x => `<tr><td>${esc(x.beskrivning)}</td><td class="n">${fmt(x.pris_fore_sek)}</td>
+          <td class="n">${fmt(x.pris_efter_sek)}</td><td class="n">${APP.pct(x.marginal_fore)}</td>
+          <td class="n">${APP.pct(x.marginal_efter)}</td></tr>`).join('')}
+      </tbody></table></div></div>`;
+
+    $('#pSkicka', body).onclick = async () => {
+      const motiv = ($('#pMotiv', body).value || '').trim();
+      if (!motiv) return APP.toast('Skriv ett motiv — det är det beslutet vilar på');
+      try {
+        const p = await api('POST', '/offers/' + v.id + '/prisanpassning',
+          { procent: senaste.procent, belopp_sek: senaste.belopp, motiv });
+        APP.toast(p.status === 'verkstalld'
+          ? 'Verkställd som ny offertversion'
+          : 'Begäran ligger för beslut');
+        om();
+      } catch (e) { toastErr(e); }
+    };
+  };
+
+  body.querySelectorAll('[data-godkann]').forEach(b => b.onclick = async () => {
+    const f = await APP.form('Godkänn prisanpassningen', [
+      { k: 'kommentar', l: 'Kommentar', t: 'textarea' },
+    ], { spara: 'Godkänn', text: 'Godkännandet skapar en ny offertversion med det nya priset. Den gamla versionen står kvar.' });
+    if (!f) return;
+    try { await api('POST', '/prisanpassningar/' + b.dataset.godkann + '/godkann', f); om(); }
+    catch (e) { toastErr(e); }
+  });
+  body.querySelectorAll('[data-avsla]').forEach(b => b.onclick = async () => {
+    const f = await APP.form('Avslå prisanpassningen', [
+      { k: 'kommentar', l: 'Skäl', t: 'textarea', req: true },
+    ], { spara: 'Avslå' });
+    if (!f) return;
+    try { await api('POST', '/prisanpassningar/' + b.dataset.avsla + '/avsla', f); om(); }
+    catch (e) { toastErr(e); }
+  });
+}
+
+const LAGE = s => ({
+  verkstalld: '<span class="badge ok">verkställd</span>',
+  vantar: '<span class="badge warn">väntar beslut</span>',
+  godkand: '<span class="badge ok">godkänd</span>',
+  avslagen: '<span class="badge neg">avslagen</span>',
+}[s] || esc(s));
+
+// ---------------------------------------------------------------- Leverans
+// Kundens stående önskemål gäller om etappen inte säger annat, och det som inte är planerat
+// räknas ut och visas. En plan som ser komplett ut men saknar material är värre än ingen plan.
+const LSTATUSAR = [['planerad', 'planerad'], ['bekraftad', 'bekräftad'],
+                   ['levererad', 'levererad'], ['installd', 'inställd']];
+const LOSSNINGAR = ['bakgavellyft', 'truck', 'kran', 'lossas av mottagaren'];
+const MARKNINGAR = ['ingen', 'per våning', 'per zon', 'per lägenhet', 'per position'];
+const DAGAR = ['måndag', 'tisdag', 'onsdag', 'torsdag', 'fredag', 'lördag', 'söndag'];
+
+async function tabLeverans(body, d, el) {
+  if (!d.offers.length) {
+    body.innerHTML = '<p class="mute">Ingen offertversion ännu. Spara en från Mängdning &amp; offert.</p>';
+    return;
+  }
+  const v = d.offers[d.offers.length - 1];
+  let j;
+  try { j = await api('GET', '/offers/' + v.id + '/leveranser'); }
+  catch (e) { return toastErr(e); }
+  const lg = j.logistik || {};
+  const harLog = Object.keys(lg).length > 0;
+
+  const etapp = e => `<div class="card" style="margin-top:10px">
+    <div class="row" style="justify-content:space-between;align-items:flex-start">
+      <div><b>${e.nummer}. ${esc(e.namn)}</b>
+        <div class="small mute">${e.datum ? esc(e.datum) : 'inget datum'} ·
+          ${esc(e.adress || 'ingen adress')}${e.fran_kund.adress && e.adress ? ' <i>(kundens vanliga)</i>' : ''}
+          ${e.mottagare ? ' · ' + esc(e.mottagare) : ''}
+          ${e.markning ? ' · märks ' + esc(e.markning) : ''}</div></div>
+      <div class="row" style="gap:6px">
+        <select data-lstatus="${e.id}">${LSTATUSAR.map(([k, l]) =>
+          `<option value="${k}"${e.status === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+        <button data-fsedel="${e.id}">Följesedel</button>
+        ${e.status === 'levererad' ? '' : `<button data-lbort="${e.id}">Ta bort</button>`}
+      </div></div>
+    ${e.avvikelser.length ? `<div class="note prosa" style="margin-top:8px"><b>Avviker från kundens önskemål:</b>
+      ${esc(e.avvikelser.join('. '))}.</div>` : ''}
+    <div class="tblwrap" style="margin-top:8px"><table><thead><tr><th>Pos</th><th>Beskrivning</th>
+      <th class="n">Antal</th></tr></thead><tbody>
+      ${e.poster.map(p => `<tr><td class="mono">${esc(p.pos)}</td>
+        <td>${esc(p.beskrivning)}${p.delleverans ? `<span class="small mute"> delleverans av ${APP.nf1.format(p.av_antal)}</span>` : ''}</td>
+        <td class="n">${APP.nf1.format(p.antal)} ${esc(p.enhet)}</td></tr>`).join('')}
+    </tbody></table></div></div>`;
+
+  body.innerHTML = `
+    <div class="card"><h3>Kundens logistik</h3>
+      ${harLog ? `<p class="small">${esc(lg.adress || 'ingen adress')}${lg.mottagare ? ' · ' + esc(lg.mottagare) : ''}${lg.telefon ? ' · ' + esc(lg.telefon) : ''}</p>
+        <p class="small mute">
+          ${lg.veckodagar && lg.veckodagar.length ? 'Tar emot ' + lg.veckodagar.map(i => DAGAR[i]).join(', ') : 'Tar emot alla dagar'}
+          ${lg.tid_fran && lg.tid_till ? ' ' + esc(lg.tid_fran) + '–' + esc(lg.tid_till) : ''}
+          ${lg.varseltid_dagar ? ' · ' + lg.varseltid_dagar + ' dagars varsel' : ''}
+          ${lg.lossning && lg.lossning.length ? ' · ' + esc(lg.lossning.join(', ')) : ''}
+          ${lg.markning ? ' · märks ' + esc(lg.markning) : ''}</p>
+        ${lg.anvisning ? `<p class="small">${esc(lg.anvisning)}</p>` : ''}`
+        : '<p class="small mute">Inga stående önskemål sparade. Varje etapp börjar då från ingenting.</p>'}
+      <div class="btns" style="margin-top:8px">
+        <button id="lRedLog"${d.customer_id ? '' : ' disabled title="Affären saknar kund"'}>
+          ${harLog ? 'Ändra' : 'Ange logistik'}</button></div>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h3 style="margin:0">Etapper</h3>
+        <button class="pri" id="lNy"${j.orestat.length ? '' : ' disabled title="Allt är planerat"'}>Ny etapp</button>
+      </div>
+      ${j.leveranser.length ? j.leveranser.map(etapp).join('')
+        : '<p class="small mute" style="margin-top:8px">Ingen etapp planerad än.</p>'}
+    </div>
+
+    <div class="card" style="margin-top:14px"><h3>Inte planerat</h3>
+      ${j.orestat.length ? `<p class="small mute">Det här är sålt men ligger inte i någon etapp.</p>
+        <div class="tblwrap"><table><thead><tr><th>Pos</th><th>Beskrivning</th><th class="n">Kvar</th>
+          <th class="n">Av</th></tr></thead><tbody>
+          ${j.orestat.map(o => `<tr><td class="mono">${esc(o.pos)}</td><td>${esc(o.beskrivning)}</td>
+            <td class="n">${APP.nf1.format(o.kvar)} ${esc(o.enhet)}</td>
+            <td class="n">${APP.nf1.format(o.av)} ${esc(o.enhet)}</td></tr>`).join('')}
+        </tbody></table></div>`
+        : (j.sålda_poster ? '<p class="small">Allt sålt material ligger i en etapp.</p>'
+          : '<p class="small mute">Inga positioner är valda ännu — kryssa i dem under Positioner.</p>')}
+    </div>
+    <div id="lUt"></div>`;
+
+  const om = () => tabLeverans(body, d, el);
+
+  $('#lRedLog', body).onclick = async () => {
+    const f = await APP.form('Kundens logistik', [
+      { k: 'adress', l: 'Leveransadress', v: lg.adress || '' },
+      { k: 'mottagare', l: 'Mottagare på plats', v: lg.mottagare || '' },
+      { k: 'telefon', l: 'Telefon', v: lg.telefon || '' },
+      { k: 'veckodagar', l: 'Mottagningsdagar', ph: 't.ex. 1,3 för tisdag och torsdag',
+        v: (lg.veckodagar || []).join(',') },
+      { k: 'tid_fran', l: 'Tidigast', ph: '07:00', v: lg.tid_fran || '' },
+      { k: 'tid_till', l: 'Senast', ph: '11:00', v: lg.tid_till || '' },
+      { k: 'varseltid_dagar', l: 'Varseltid i dagar', t: 'number', v: lg.varseltid_dagar || 0 },
+      { k: 'lossning', l: 'Lossning', ph: LOSSNINGAR.join(', '), v: (lg.lossning || []).join(', ') },
+      { k: 'markning', l: 'Märkning', t: 'select', v: lg.markning || '',
+        opt: [['', '—']].concat(MARKNINGAR.map(m => [m, m])) },
+      { k: 'anvisning', l: 'Anvisning', t: 'textarea', v: lg.anvisning || '' },
+    ], { spara: 'Spara', text: 'Det här gäller varje leverans till kunden om etappen inte säger annat. Dagarna skrivs 0 för måndag till 6 för söndag.' });
+    if (!f) return;
+    const tal = s => String(s || '').split(/[,;\s]+/).filter(Boolean);
+    try {
+      await api('PUT', '/customers/' + d.customer_id + '/logistik', {
+        ...f,
+        veckodagar: tal(f.veckodagar).map(Number).filter(n => n >= 0 && n <= 6),
+        lossning: String(f.lossning || '').split(',').map(x => x.trim()).filter(Boolean),
+        varseltid_dagar: +f.varseltid_dagar || 0,
+      });
+      om();
+    } catch (e) { toastErr(e); }
+  };
+
+  $('#lNy', body).onclick = async () => {
+    const f = await APP.form('Ny leveransetapp', [
+      { k: 'namn', l: 'Vad etappen heter', ph: 'Schakt, stomme, inredning …', req: true },
+      { k: 'datum', l: 'Leveransdag', t: 'date' },
+      { k: 'adress', l: 'Adress', ph: harLog ? 'tomt = ' + (lg.adress || 'kundens vanliga') : '' },
+      { k: 'mottagare', l: 'Mottagare', ph: harLog ? 'tomt = ' + (lg.mottagare || 'kundens vanliga') : '' },
+      { k: 'markning', l: 'Märkning', t: 'select', v: '',
+        opt: [['', 'som kundens']].concat(MARKNINGAR.map(m => [m, m])) },
+      { k: 'anvisning', l: 'Anvisning för just den här', t: 'textarea' },
+    ], { spara: 'Välj innehåll', text: 'Tomma fält betyder kundens stående önskemål. Nästa steg är vad som ska med.' });
+    if (!f) return;
+
+    // Innehållet: hur mycket av varje orestad position som ska med i etappen.
+    const falt = j.orestat.map(o => ({
+      k: 'r_' + o.line_id, t: 'number',
+      l: `${o.pos} ${o.beskrivning} (max ${APP.nf1.format(o.kvar)} ${o.enhet})`, v: 0,
+    }));
+    const g2 = await APP.form('Innehåll i ' + f.namn, falt,
+      { spara: 'Skapa etapp', text: 'Ange hur mycket av varje position som ska med. Noll hoppas över.' });
+    if (!g2) return;
+    const rader = j.orestat.map(o => ({ line_id: o.line_id, antal: +g2['r_' + o.line_id] || 0 }))
+      .filter(r => r.antal > 0);
+    if (!rader.length) return APP.toast('Ingen position vald till etappen');
+    try { await api('POST', '/offers/' + v.id + '/leveranser', { ...f, rader }); om(); }
+    catch (e) { toastErr(e); }
+  };
+
+  body.querySelectorAll('[data-lstatus]').forEach(sel => sel.onchange = async () => {
+    try { await api('PATCH', '/leveranser/' + sel.dataset.lstatus + '/status', { status: sel.value }); om(); }
+    catch (e) { toastErr(e); }
+  });
+  body.querySelectorAll('[data-lbort]').forEach(b => b.onclick = async () => {
+    try { await api('DELETE', '/leveranser/' + b.dataset.lbort); om(); } catch (e) { toastErr(e); }
+  });
+  body.querySelectorAll('[data-fsedel]').forEach(b => b.onclick = async () => {
+    let f;
+    try { f = await api('GET', '/leveranser/' + b.dataset.fsedel + '/foljesedel'); }
+    catch (e) { return toastErr(e); }
+    $('#lUt', body).innerHTML = `<div class="card" style="margin-top:14px"><h3>Följesedel ${f.nummer}. ${esc(f.namn)}</h3>
+      <p class="small">${esc(f.kund)} · ${esc(f.projekt)}${f.datum ? ' · ' + esc(f.datum) : ''}</p>
+      <p class="small mute">${esc(f.adress || 'ingen adress')}${f.mottagare ? ' · ' + esc(f.mottagare) : ''}${f.telefon ? ' · ' + esc(f.telefon) : ''}
+        ${f.tid ? ' · ' + esc(f.tid) : ''}${f.lossning.length ? ' · ' + esc(f.lossning.join(', ')) : ''}
+        ${f.markning ? ' · märks ' + esc(f.markning) : ''}</p>
+      ${f.kundanvisning ? `<p class="small">${esc(f.kundanvisning)}</p>` : ''}
+      ${f.anvisning ? `<p class="small"><b>För den här etappen:</b> ${esc(f.anvisning)}</p>` : ''}
+      <div class="tblwrap"><table><thead><tr><th>Pos</th><th>RSK</th><th>Beskrivning</th>
+        <th class="n">Antal</th></tr></thead><tbody>
+        ${f.poster.map(p => `<tr><td class="mono">${esc(p.pos)}</td><td class="mono">${esc(p.rsk || '')}</td>
+          <td>${esc(p.beskrivning)}</td><td class="n">${APP.nf1.format(p.antal)} ${esc(p.enhet)}</td></tr>`).join('')}
+      </tbody></table></div></div>`;
+  });
+}
+
+// ---------------------------------------------------------------- Normtid VVS
+// Mängden är meter och antal, anbudet är tid och pengar. Här väljs tabell per rad, tillägg och
+// avvikelse, och varje timme kan härledas till sin tabell. Rader som listan inte säger något om
+// står kvar som oavgjorda i stället för att få en påhittad tid.
+let NTKAT = null;
+
+async function visaNormtid(body, v, d) {
+  const ut = $('#posUt', body);
+  ut.innerHTML = '<p class="mute">Hämtar normtidslistan …</p>';
+  let rader;
+  try {
+    NTKAT = NTKAT || await APP.crm('GET', '/katalog', null, '/api/normtid');
+    rader = (await APP.crm('GET', '/offers/' + v.id + '/forslag', null, '/api/normtid')).poster;
+  } catch (e) { ut.innerHTML = ''; return toastErr(e); }
+
+  const tabOpt = vald => NTKAT.tables.map(t =>
+    `<option value="${t.id}"${t.id === vald ? ' selected' : ''}>${esc(t.title)} (${esc(t.unit)})</option>`).join('');
+  const grupper = [...new Set(NTKAT.supplements.map(x => x.group))];
+
+  ut.innerHTML = `<div class="card" style="margin-top:10px"><h3>Räkna tid — Normtid VVS</h3>
+    <div class="note prosa">${esc(NTKAT.warning)}</div>
+    <p class="small mute">Tabellen är ett förslag ur radens text och enhet, inte ett val motorn gjort åt dig.
+    Nyckeln är radens dimension, vikt eller kvadratmeter beroende på tabell.</p>
+    <div class="tblwrap"><table class="postbl"><thead><tr>
+      <th>Pos</th><th>Beskrivning</th><th>Tabell</th><th class="num">Nyckel</th>
+      <th class="num">Mängd</th><th>Skäl</th></tr></thead><tbody>
+      ${rader.map(r => `<tr data-ref="${r.ref}">
+        <td class="mono">${esc(r.pos)}</td><td>${esc(r.beskrivning)}</td>
+        <td><select data-nttab><option value="">— välj —</option>${tabOpt(r.tabell)}</select></td>
+        <td class="num"><input data-ntnyckel type="number" step="any" style="width:5.5em"></td>
+        <td class="num">${APP.nf1.format(r.antal)} ${esc(r.enhet || '')}</td>
+        <td class="small mute">${esc(r.skal)}</td></tr>`).join('')}
+    </tbody></table></div>
+    <h4 style="margin-top:14px">Tillägg</h4>
+    <p class="small mute">Gäller alla rader i beräkningen. Tilläggen adderas, de multipliceras inte.</p>
+    ${grupper.map(g => `<div class="ntgrp"><b class="small">${esc(g)}</b><div class="btns">
+      ${NTKAT.supplements.filter(x => x.group === g).map(x =>
+        `<label class="chip"><input type="checkbox" data-nttillagg="${x.id}">
+          ${esc(x.label)} +${APP.pct(x.pct * 100)}</label>`).join('')}
+    </div></div>`).join('')}
+    <h4 style="margin-top:14px">Avvikelse</h4>
+    <p class="small mute">En bedömning av objektet som en människa gör, och som därför alltid står
+    utskriven bredvid summan.</p>
+    <label class="small">Avvikelse i procent
+      <input id="ntavv" type="number" step="any" value="0" style="width:5.5em"></label>
+    <div class="btns" style="margin-top:12px">
+      <button class="pri" id="ntrakna">Räkna</button>
+      <button id="ntspara" disabled>Spara tiden på positionerna</button></div>
+    <div id="ntut"></div></div>`;
+
+  const poster = () => [...body.querySelectorAll('[data-ref]')].map(tr => ({
+    ref: tr.dataset.ref,
+    beskrivning: tr.children[1].textContent,
+    tabell: $('[data-nttab]', tr).value,
+    nyckel: parseFloat($('[data-ntnyckel]', tr).value) || 0,
+    antal: parseFloat(String(tr.children[4].textContent).replace(/\s/g, '').replace(',', '.')) || 0,
+    enhet: String(tr.children[4].textContent).replace(/[\d\s,.]/g, ''),
+    tillagg: [...body.querySelectorAll('[data-nttillagg]:checked')].map(c => c.dataset.nttillagg),
+  }));
+
+  let senaste = null;
+  const rakna = async (spara) => {
+    const kropp = { poster: poster(), avvikelse_pct: parseFloat($('#ntavv', body).value) || 0, spara };
+    try { return await APP.crm('POST', '/offers/' + v.id + '/tid', kropp, '/api/normtid'); }
+    catch (e) { toastErr(e); return null; }
+  };
+
+  $('#ntrakna', body).onclick = async () => {
+    const r = await rakna(false);
+    if (!r) return;
+    senaste = r;
+    $('#ntspara', body).disabled = !r.poster.length;
+    $('#ntut', body).innerHTML = `<div class="card" style="margin-top:12px">
+      <div class="grid"><div class="kpi"><div class="v">${APP.nf1.format(r.timmar)} h</div>
+        <div class="l">summa tid</div></div>
+      <div class="kpi"><div class="v">${r.poster.length}</div><div class="l">räknade rader</div></div>
+      <div class="kpi"><div class="v">${r.oavgjorda.length}</div><div class="l">oavgjorda</div></div></div>
+      ${r.poster.length ? `<div class="tblwrap" style="margin-top:10px"><table><thead><tr>
+        <th>Beskrivning</th><th>Tabell</th><th class="num">Grundtid</th><th class="num">Tillägg</th>
+        <th class="num">Avvikelse</th><th class="num">Timmar</th><th>Källa</th></tr></thead><tbody>
+        ${r.poster.map(p => `<tr><td>${esc(p.beskrivning)}</td><td>${esc(p.tabell_titel)}</td>
+          <td class="num">${APP.nf1.format(p.grundtid)} h</td><td class="num">${p.tillagg_pct} %</td>
+          <td class="num">${p.avvikelse_pct} %</td><td class="num"><b>${APP.nf1.format(p.timmar)} h</b></td>
+          <td class="small mute">${esc(p.kalla)}</td></tr>`).join('')}
+      </tbody></table></div>` : ''}
+      ${r.oavgjorda.length ? `<h4 style="margin-top:12px">Oavgjorda rader</h4>
+        <p class="small mute">Listan säger inget om de här, och då lämnas de utan tid.</p>
+        <ul class="small">${r.oavgjorda.map(o =>
+          `<li>${esc(o.beskrivning || o.ref)} — ${esc(o.varfor)}</li>`).join('')}</ul>` : ''}</div>`;
+  };
+
+  $('#ntspara', body).onclick = async () => {
+    if (!senaste) return;
+    const r = await rakna(true);
+    if (r) APP.toast(r.sparade_rader + ' rader fick sin tid ur normtidslistan');
+  };
+}
+
+
+const VIEWS = { 'crm-dag': dag, 'crm-forfragningar': forfragningar, 'crm-leads': leads, 'crm-pipeline': pipeline, 'crm-affar': affarView, 'crm-kunder': kunder,
+                'crm-uppgifter': uppgifter, 'crm-rapporter': rapporter, 'crm-admin': admin };
+for (const [route, fn] of Object.entries(VIEWS)) {
+  APP.mods[route] = { render(el) { el.innerHTML = '<div class="card"><p class="mute">Läser CRM …</p></div>'; notiser(); fn(el); } };
+}
+}

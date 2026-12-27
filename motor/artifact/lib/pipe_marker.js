@@ -108,7 +108,7 @@
   const isGrey = c => c && Math.abs(c[0] - c[1]) < 8 && Math.abs(c[1] - c[2]) < 8 && c[0] > 110 && c[0] < 235;
   const isWhite = c => c && c[0] > 235 && c[1] > 235 && c[2] > 235;
 
-  function mark(pg, scale, opts = {}) {
+  function mark(pg, scale, opts = {}, raster) {
     const k = PT2MM * (scale || 1) / 1000; // m per pt
     const comps = components(pg); const compTexts = new Set(comps.flatMap(c => c.texts));
     const labs = labels(pg, compTexts);
@@ -141,11 +141,20 @@
         (isGrey(e.c) ? greyS : S).push({ a, b, len, layer: key, sys: L.sys, bsab: L.bsab, c: e.c }); }
     }
     // Skrafferade ytor (väggar, bjälklag, schakt i genomskärning) mängdas och markeras inte: rör som ritas där
-    // ligger i konstruktionen. Ytan hittas på två sätt: fyllda ytor (väggfyllning) och skraffering, dvs. grupper
-    // av sneda parallella streck med jämnt avstånd.
-    const hatch = hatchMask(pg); let hatchM = 0;
-    if (hatch.n) { const keep = []; for (const x of S) { const mid = [(x.a[0] + x.b[0]) / 2, (x.a[1] + x.b[1]) / 2];
-        if (hatch.has(mid) || (x.hatchLine = hatch.lines.has(x))) hatchM += x.len * k; else keep.push(x); }
+    // ligger i konstruktionen.
+    //
+    // Ytan tas i första hand ur den renderade sidan (lib/hatch_raster.js, skickas in som `raster`).
+    // Vektorerna duger inte ensamma: skrafferingen ritas med klippmask, så linjerna sträcker sig
+    // långt utanför det som syns, och en ren vektorgissning tar antingen med öppen rumsyta eller
+    // missar hela band. Utan raster används de fyllda ytorna, som fortfarande är tillförlitliga.
+    const hatch = hatchMask(pg, raster); let hatchM = 0;
+    if (hatch.n) { const keep = []; for (const x of S) {
+        // Nio punkter längs röret; sex av dem i skraffering räcker för att sträckan ska tillhöra
+        // konstruktionen. Då tas rör som bara korsar en vägg inte bort i onödan.
+        let inH = 0, n = 0;
+        for (let t = 0.05; t < 1; t += 0.1111) { n++;
+          if (hatch.has([x.a[0] + (x.b[0] - x.a[0]) * t, x.a[1] + (x.b[1] - x.a[1]) * t])) inH++; }
+        if (inH >= Math.ceil(n * 0.6) || (x.hatchLine = hatch.lines.has(x))) hatchM += x.len * k; else keep.push(x); }
       S = keep; }
     let G = new Grid(6); S.forEach((s, i) => G.addSeg(i, s.a, s.b));
     // Etikettens system mot lagrets: VS1 hör till ...--VS1, och VV1/VVC1/KV1 till tappvattenlagret ...--V1 (BSAB 52).
@@ -288,12 +297,21 @@
     const cats = {}; for (const r of out) { const c = cats[r.category] || (cats[r.category] = { category: r.category, m: 0, granska_m: 0, rows: 0 }); if (r.state === 'granska') c.granska_m += r.m; else c.m += r.m; c.rows++; }
     const greyM = greyS.reduce((t, s) => t + s.len, 0) * k;
     const comp = comps.map(c => ({ head: c.head, typ: c.typ, size: c.size, items: c.items, c: c.c }));
-    return { rows: out, runs, components: comp, categories: Object.values(cats).sort((a, b) => b.m - a.m), labels: labs.length, placed: seeds.length, unplaced: unplaced.map(l => l.display),
+    // Underlag för live-vyn: var beteckningarna står, vilket rör var och en pekar på, och hur
+    // kopplingen gjordes. Samma data som mätningen vilar på, så det som visas är det som räknats.
+    const mitt = j => [(S[j].a[0] + S[j].b[0]) / 2, (S[j].a[1] + S[j].b[1]) / 2];
+    const live = {
+      labels: labs.map(l => ({ text: l.display, c: l.c, box: l.box })),
+      kopplingar: seeds.map(sd => ({ text: sd.lab.display, fran: sd.lab.c, till: mitt(sd.i), hur: sd.how })),
+      utan: unplaced.map(l => ({ text: l.display, c: l.c })),
+      sida: pg.paperMm ? { bredd: pg.paperMm[0] / PT2MM, hojd: pg.paperMm[1] / PT2MM } : null,
+    };
+    return { rows: out, runs, live, components: comp, categories: Object.values(cats).sort((a, b) => b.m - a.m), labels: labs.length, placed: seeds.length, unplaced: unplaced.map(l => l.display),
       grey_m: greyM, unnamed_hidden_m: unnamedHidden, noLabels, hatch_m: hatchM, hatch_areas: hatch.n, hatchPolys: hatch.polys, byBsab, pipeLayers, scale, segments: S.length, symbols: symbols.length, trace };
     function rowInit(L) { const cat = category(L.sys) || 'Övrigt'; return { key: L.key, display: L.display, base: L.base, sys: L.sys, dn: L.dn, category: cat, state: L.dn == null ? 'granska' : 'ok' }; }
   }
   function bsabCat(b) { for (const [r, n] of BSAB) if (r.test(b || '')) return n; return null; }
-  function hatchMask(pg) {
+  function hatchMask(pg, raster) {
     const C = 2.5; const cells = new Set(); const polys = []; const lines = new Set();
     const key = (x, y) => Math.floor(x / C) + ',' + Math.floor(y / C);
     // 1) fyllda ytor av väggstorlek (symboler och pilar är små och räknas inte)
@@ -303,6 +321,14 @@
       A = Math.abs(A) / 2; const w = x1 - x0, h = y1 - y0;
       if (A < 120 || Math.min(w, h) < 3 || A > 0.25 * (pg.paperMm ? (pg.paperMm[0] * pg.paperMm[1]) / (PT2MM * PT2MM) : 1e9)) continue;
       polys.push({ P, bb: [x0, y0, x1, y1] }); }
+    const inPoly = (p, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+    const iPoly = p => polys.some(q => p[0] >= q.bb[0] && p[0] <= q.bb[2] && p[1] >= q.bb[1] && p[1] <= q.bb[3] && inPoly(p, q.P));
+    if (raster && typeof raster.has === 'function') {
+      // Rastret är mätt på det som faktiskt syns, så vektorgissningen nedan behövs inte alls.
+      // De fyllda ytorna behålls som komplement: massiv väggfyllning saknar skrafferingsstreck.
+      return { n: 1, polys: polys.length, hatchLines: 0, raster: true, andel: raster.andel,
+        lines: { has: () => false }, has: p => raster.has(p[0], p[1]) || iPoly(p) };
+    }
     // 2) skraffering: sneda streck som har minst tre parallella grannar på jämnt avstånd (≤ 10 pt)
     const obl = []; for (const e of pg.ents) { if (e.t !== 'line' && e.t !== 'pline') continue; const P = e.t === 'line' ? [e.a, e.b] : e.pts;
       for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i]; const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 2 || L > 120) continue;
@@ -319,7 +345,6 @@
       for (let t = 0; t <= n; t++) { const x = o.a[0] + (o.b[0] - o.a[0]) * t / n, y = o.a[1] + (o.b[1] - o.a[1]) * t / n;
         for (let dx = -r; dx <= r; dx += C) for (let dy = -r; dy <= r; dy += C) cells.add(key(x + dx, y + dy)); } }
     const lineKey = new Set(hat.map(h => h.o.a[0].toFixed(2) + ',' + h.o.a[1].toFixed(2) + ',' + h.o.b[0].toFixed(2) + ',' + h.o.b[1].toFixed(2)));
-    const inPoly = (p, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
     return { n: polys.length + hat.length, polys: polys.length, hatchLines: hat.length,
       lines: { has: x => lineKey.has(x.a[0].toFixed(2) + ',' + x.a[1].toFixed(2) + ',' + x.b[0].toFixed(2) + ',' + x.b[1].toFixed(2)) },
       has: p => cells.has(key(p[0], p[1])) || polys.some(q => p[0] >= q.bb[0] && p[0] <= q.bb[2] && p[1] >= q.bb[1] && p[1] <= q.bb[3] && inPoly(p, q.P)) };

@@ -163,7 +163,7 @@ function demoProject() {
 // ---------- vy ----------
 M.render = (el) => {
   if (!APP.waitData(el)) return;
-  if (!S.proj) S.proj = demoProject();
+  if (!S.proj) S.proj = { name: 'Nytt projekt', custom: true, tb: { positions: [], prereq: [], boundaries: [], options: [], sections: [] }, sheets: [], docs: [] };
   const A = S.an = analyze(S.proj);
   const cust = APP.customers.find(c => c.nr === S.cust) || APP.customers[0];
   const thr = APP.settings.reviewThreshold;
@@ -226,11 +226,19 @@ async function ingest(files, typ, status) {
         for (let i = 1; i <= doc.numPages; i++) {
           status.textContent = f.name + ': blad ' + i + '/' + doc.numPages;
           const pg = await PDF2DXF.extractPage(pdfjs, doc, i); if (pg.kind === 'raster') continue;
-          if (APP.autoOcr) await APP.autoOcr(pg, await doc.getPage(i), m => status.textContent = f.name + ': blad ' + i + '/' + doc.numPages + ' – ' + m);
+          const pdfSida = await doc.getPage(i);
+          if (APP.autoOcr) await APP.autoOcr(pg, pdfSida, m => status.textContent = f.name + ': blad ' + i + '/' + doc.numPages + ' – ' + m);
+          // Skrafferade ytor mäts på den renderade sidan; rör som ritats i konstruktionen ska inte mängdas.
+          let raster = null;
+          if (window.HATCH) {
+            status.textContent = f.name + ': blad ' + i + '/' + doc.numPages + ' – läser skrafferade ytor';
+            try { raster = await HATCH.fromPage(pdfSida); }
+            catch (e) { console.warn('Skrafferingen kunde inte läsas ur bilden, faller tillbaka på vektorerna:', e); }
+          }
           const cal = PDF2DXF.calibrateFromLabels(pg); const rs = PDF2DXF.resolveScale(pg, cal); const sc = rs.scale || 100;
           const q = PDF2DXF.quantify(pg, sc);
           // först CAD (extractPage), sedan varje rör följt, namngivet och kategoriserat (lib/pipe_marker.js)
-          const mk = PIPEMARK.mark(pg, sc);
+          const mk = PIPEMARK.mark(pg, sc, {}, raster);
           const pipes = mk.rows.map(r => ({ key: r.key, display: r.display, sys: r.sys, base: r.base || '', dn: r.dn, category: r.category, m: Math.round(r.m * 100) / 100, labels: r.labels, state: r.state }));
           const comps = (mk.components || []);
           P.sheets.push({ comps, sheet: f.name + ' s' + i, name: f.name.replace(/\.pdf$/i, '') + (doc.numPages > 1 ? ' s' + i : ''), scale: sc, scaleSource: rs.scale ? rs.source : 'Ingen skala hittades – 1:100 antagen, kalibrera i PDF→DWG', layers: q.layers.filter(l => l.raw_m > 0.05 || l.texts).slice(0, 120), texts: q.texts, pipes }); n++;
@@ -319,7 +327,9 @@ function tabOffert(T, A, cust, root) {
    <div class="row"><label>Kund <select id="cust">${APP.customers.map(c => `<option value="${c.nr}" ${c.nr === cust.nr ? 'selected' : ''}>${esc(c.nr + ' – ' + c.namn)}</option>`).join('')}</select></label>
    <label>Offerttyp <select id="otyp"><option value="material" ${!kalk ? 'selected' : ''}>Materialoffert</option><option value="kalkyl" ${kalk ? 'selected' : ''}>Kalkyloffert (entreprenad)</option></select></label>
    <button id="bonus">Hämta bonusstruktur</button><label class="small"><input type="checkbox" id="int" ${S.showInt ? 'checked' : ''}> Visa interna kolumner</label></div>
-   <div class="row"><button class="pri" id="dahlx" title="Försättsblad, Offert (Artnr, Ant, Benämning, Brutto, R1, R2, Netto, Enh, Total, Kalk.gr, Cp, HBRV%, LK, Not, Alternativ) och Analys per produktområde – som Dahls offertbok">Dahl-offert (Excel)</button><button id="kund">Kundoffert (CSV)</button><button id="intern">Intern kalkyl (CSV)</button></div></div>
+   <div class="row"><button class="pri" id="dahlx" title="Försättsblad, Offert (Artnr, Ant, Benämning, Brutto, R1, R2, Netto, Enh, Total, Kalk.gr, Cp, HBRV%, LK, Not, Alternativ) och Analys per produktområde – som Dahls offertbok">Dahl-offert (Excel)</button><button id="kund">Kundoffert (CSV)</button><button id="intern">Intern kalkyl (CSV)</button>
+   <button id="crmSave" title="Låser raderna som en offertversion på en affär i CRM, redo att skickas till kundens kontakter">Spara som offertversion</button></div></div>
+  <div id="crmBox"></div>
   <div class="small mute">Rabattmatris: ${esc(cust.src)}. ${S.showInt ? 'Inköpspris (Cp) = prisgrund ur Dahls prisgrundsfil där den finns' + (APP.data.pg ? '' : ' (läses in …)') + ', annars bruttopris × ' + APP.settings.inkopsfaktor + ' (antagande).' : ''}</div>
   ${S.bonusShown ? `<div class="note">Bonusstruktur ${esc(cust.namn)}: ${cust.bonus.map(b => 'från ' + kr(b[0]) + ' → ' + b[1] + ' %').join(' · ')}. Offertens volym ${kr(t.net)} ger <b>${bonusPct} %</b> bonus (${kr(t.net * bonusPct / 100)}).</div>` : ''}
   <div class="card scroll" style="padding:0;margin-top:10px"><table class="stack"><thead><tr><th>Pos</th><th>RSK</th><th>Benämning</th><th class="n">Antal</th><th class="n">Bruttopris</th><th class="n">Rabatt</th><th class="n">Nettopris</th><th class="n">Summa</th>${kalk ? '<th class="n">Normtid h/enh</th><th class="n">Timmar</th>' : ''}${S.showInt ? '<th class="n">Inköp (intern)</th><th class="n">Marginal (intern)</th>' : ''}</tr></thead><tbody>
@@ -331,7 +341,39 @@ function tabOffert(T, A, cust, root) {
    ${kalk ? `<div class="card kpi"><div class="v">${nf1.format(t.h)} h</div><div class="l">montörstimmar × ${kr(APP.settings.timpris)}/h = ${kr(arb)}</div></div>` : `<div class="card kpi"><div class="v">${kr(t.br)}</div><div class="l">bruttovärde</div></div>`}
    ${S.showInt ? `<div class="card kpi"><div class="v">${kr(t.net - t.ink)}</div><div class="l">täckningsbidrag (intern)</div></div><div class="card kpi"><div class="v">${pct(t.net ? (t.net - t.ink) / t.net * 100 : null)}</div><div class="l">marginal totalt (intern)</div></div>` : ''}
   </div>
-  ${un.length ? `<div class="flag" style="margin-top:12px"><b>${un.length} rader ingår inte i offerten</b> (saknar artikel, mängd eller väntar på granskning): ${un.slice(0, 12).map(r => esc(r.id + ' ' + (r.text || '').slice(0, 30))).join(' · ')}${un.length > 12 ? ' …' : ''}</div>` : ''}`;
+  ${(() => {
+    if (!un.length) return '';
+    // Dela upp efter vad raden faktiskt saknar. "78 rader ingår inte" utan att säga varför,
+    // och utan väg vidare, ser ut som om portalen vore trasig – när den i själva verket
+    // vägrar gissa mängder och artiklar den inte har underlag för.
+    const utanMangd = un.filter(r => r.qty == null);
+    const utanArt = un.filter(r => r.qty != null && !r.art);
+    const vantar = un.filter(r => r.qty != null && r.art && r.review);
+    const grupp = (rader, rubrik, forklaring, knapp) => rader.length ? '<div style="margin-top:9px">'
+      + '<b>' + rader.length + (rader.length === 1 ? ' rad – ' : ' rader – ') + esc(rubrik) + '</b>'
+      + '<div class="small mute">' + esc(forklaring) + '</div>'
+      + '<div class="small" style="margin-top:3px">'
+      + rader.slice(0, 8).map(r => esc(r.id + ' ' + (r.text || '').slice(0, 34))).join(' · ')
+      + (rader.length > 8 ? ' … och ' + (rader.length - 8) + ' till' : '') + '</div>'
+      + (knapp || '') + '</div>' : '';
+    return '<div class="flag" style="margin-top:12px">'
+      + '<b>' + un.length + ' av ' + A.rows.length + ' rader ingår inte i offerten.</b>'
+      + '<div class="small mute">Portalen prissätter inget den saknar underlag för. Grupperna nedan säger vad som fattas.</div>'
+      + grupp(utanMangd, 'saknar mängd', 'Beskrivningen anger ingen mängd – t.ex. antal avstick eller en dimension som ska väljas. Fyll i mängden i Mängdlistan.',
+          '<button data-gatill="1" style="margin-top:5px">Visa i Mängdlistan</button>')
+      + grupp(utanArt, 'saknar Dahl-artikel', 'Ingen artikel matchade texten. Välj artikel i Mängdlistan, eller lägg raden i en leverantörsförfrågan.',
+          '<button data-gatill="1" style="margin-top:5px">Visa i Mängdlistan</button>')
+      + grupp(vantar, 'väntar på granskning', 'Artikel och mängd finns, men träffsäkerheten ligger under granskningsgränsen. Granska dem en och en, eller godkänn allihop om förslagen ser rätt ut.',
+          '<button class="pri" id="okAlla" style="margin-top:5px">Godkänn alla ' + vantar.length + '</button>')
+      + '</div>';
+  })()}`;
+  T.querySelectorAll('[data-gatill]').forEach(b => b.onclick = () => { S.tab = 'lista'; persist(); M.render(root); });
+  const okA = $('#okAlla', T);
+  if (okA) okA.onclick = () => {
+    const v = A.rows.filter(r => r.qty != null && r.art && r.review);
+    v.forEach(r => { (S.ovr[r.key] = S.ovr[r.key] || {}).ok = true; });
+    persist(); APP.toast(v.length + ' rader godkända och med i offerten.'); M.render(root);
+  };
   $('#cust', T).onchange = e => { S.cust = e.target.value; persist(); M.render(root); };
   $('#otyp', T).onchange = e => { S.offer = e.target.value; persist(); M.render(root); };
   $('#int', T).onchange = e => { S.showInt = e.target.checked; persist(); M.render(root); };
@@ -340,6 +382,7 @@ function tabOffert(T, A, cust, root) {
   const hdr = ['Pos', 'RSK', 'Benämning', 'Antal', 'Enhet', 'Bruttopris', 'Rabatt %', 'Nettopris', 'Summa'];
   $('#kund', T).onclick = () => APP.download('offert_' + cust.nr + '.csv', APP.csv([[S.offer === 'kalkyl' ? 'Kalkyloffert' : 'Materialoffert', S.proj.name, cust.namn], hdr, ...L.map(x => [x.r.id, x.r.art[0], x.r.art[1], x.r.qty, x.r.unit, x.p.brutto, x.p.rabatt, x.p.netto.toFixed(2), x.p.summa.toFixed(2)]), [], ['Optioner'], ...O.map(x => [x.r.id, x.r.art[0], x.r.art[1], x.r.qty, x.r.unit, x.p.brutto, x.p.rabatt, x.p.netto.toFixed(2), x.p.summa.toFixed(2)])]), 'text/csv');
   $('#dahlx', T).onclick = () => dahlOffer(L, O, cust, kalk);
+  $('#crmSave', T).onclick = () => offertversion(T, L, O, cust, kalk);
   $('#intern', T).onclick = () => APP.download('intern_kalkyl_' + cust.nr + '.csv', APP.csv([[...hdr, 'Inköp', 'Marginal %', 'Normtid h', 'Källa', 'Status'], ...L.concat(O).map(x => [x.r.id, x.r.art[0], x.r.art[1], x.r.qty, x.r.unit, x.p.brutto, x.p.rabatt, x.p.netto.toFixed(2), x.p.summa.toFixed(2), x.p.inkSumma.toFixed(2), x.p.marginal && x.p.marginal.toFixed(1), x.h.toFixed(2), x.r.src, x.r.status])]), 'text/csv');
 }
 // Dahls offertbok (som 42728-01 Björka): Försättsblad, Offert i Prixel-layout, Analys per produktområde lager/direkt
@@ -377,5 +420,70 @@ function rowHtml(x, kalk) {
   const { r, p } = x;
   return `<tr class="${r.sub ? 'sub' : ''}"><td>${esc(r.id)}${r.reglerbar ? ' <span class="tag t-info">R</span>' : ''}</td><td class="mono">${esc(r.art[0])}</td><td>${esc(r.art[1])}${p.rabattFinns ? '' : ' <span class="tag t-warn">rabattgrupp saknas</span>'}</td><td class="n">${nf1.format(r.qty)} ${esc(r.unit)}</td><td class="n">${kr(p.brutto)}</td><td class="n">${pct(p.rabatt)}</td><td class="n">${kr(p.netto)}</td><td class="n"><b>${kr(p.summa)}</b></td>${kalk ? `<td class="n"><input type="number" step="0.1" data-h="${esc(r.key)}" value="${(S.ovr[r.key] && S.ovr[r.key].h != null) ? S.ovr[r.key].h : (r.kind === 'rör' ? 0.3 : r.sub ? 0.2 : 1)}" style="width:70px"></td><td class="n">${nf1.format(x.h)}</td>` : ''}${S.showInt ? `<td class="n">${kr(p.inkSumma)}</td><td class="n">${pct(p.marginal)}</td>` : ''}</tr>`;
 }
+/* ---------- Spara som offertversion (CRM) ----------
+   Raderna låses som en version på en affär. Kundens pris räknas på servern ur inköp och marginal, så vi skickar
+   inköp per enhet och den marginal som ger exakt det nettopris kunden ser här. Interna fält lämnar aldrig snapshot. */
+async function offertversion(T, L, O, cust, kalk) {
+  const box = $('#crmBox', T); if (!box) return;
+  if (!L.length) {
+    // Utan prissatta rader blir versionen tom. Vanligaste orsaken: raderna väntar på teknisk granskning
+    // och har ingen artikel ännu. Säg det i stället för att spara en tom offert.
+    box.innerHTML = `<div class="card" style="margin-top:10px"><h3>Inga rader att låsa</h3>
+      <p class="mute">Offerten skulle bli tom. Raderna behöver en artikel och en mängd innan de kan prissättas –
+      de som väntar på granskning finns under <b>Mängdlista</b> och <b>Flaggor</b>. Lös dem först, så blir de valbara här.</p>
+      <div class="btns"><button id="cvStang">Stäng</button></div></div>`;
+    $('#cvStang', box).onclick = () => { box.innerHTML = ''; };
+    return;
+  }
+  box.innerHTML = '<div class="card" style="margin-top:10px"><p class="mute">Hämtar affärer …</p></div>';
+  let deals;
+  try { deals = await APP.crm('GET', '/deals'); }
+  catch (e) { box.innerHTML = '<div class="card" style="margin-top:10px"><h3>Kunde inte nå CRM</h3><p class="mute">' + esc(e.message) + '</p></div>'; return; }
+  const giltig = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
+  box.innerHTML = `<div class="card" style="margin-top:10px"><h3>Spara som offertversion</h3>
+    <div class="row" style="gap:10px;flex-wrap:wrap">
+      <label>Affär <select id="cvDeal"><option value="">— ny affär —</option>${deals.map(d => `<option value="${esc(d.id)}">${esc(d.title + ' · ' + (d.customer || '') + ' · ' + d.stage)}</option>`).join('')}</select></label>
+      <label>Namn på ny affär <input id="cvTitle" value="${esc((S.proj && S.proj.name) || 'Nytt projekt')}"></label>
+      <label>Giltig till <input type="date" id="cvValid" value="${giltig}"></label>
+    </div>
+    <p class="small mute" style="margin-top:8px">Kund: ${esc(cust.namn)}. ${L.length} rader${O.length ? ' och ' + O.length + ' optioner' : ''} låses i versionen. Inköp, marginal och timmar följer aldrig med till kunden.</p>
+    <div class="row" style="margin-top:8px"><button class="pri" id="cvGo">Spara versionen</button><button id="cvCancel">Avbryt</button></div>
+    <div id="cvMsg" class="small" style="margin-top:8px"></div></div>`;
+  $('#cvCancel', box).onclick = () => { box.innerHTML = ''; };
+  $('#cvGo', box).onclick = async () => {
+    const msg = $('#cvMsg', box), btn = $('#cvGo', box);
+    btn.disabled = true; msg.textContent = 'Sparar …';
+    try {
+      let dealId = $('#cvDeal', box).value;
+      const titel = $('#cvTitle', box).value.trim() || 'Nytt projekt';
+      if (!dealId) {
+        const varde = Math.round(L.reduce((s, x) => s + x.p.summa, 0));
+        const nd = await APP.crm('POST', '/deals', { title: titel, customer: cust.namn, value_sek: varde, heat: 'kall' });
+        dealId = nd.id;
+      }
+      const rad = x => {
+        const q = x.r.qty || 0;
+        const ink = q ? x.p.inkSumma / q : 0;            // inköp per enhet
+        const net = q ? x.p.summa / q : 0;               // kundens pris per enhet
+        return { beskrivning: x.r.text || x.r.id || '', antal: q, enhet: x.r.unit || 'st',
+                 inkop_sek: Math.round(ink * 100) / 100,
+                 marginal_procent: ink > 0 ? Math.round((net / ink - 1) * 10000) / 100 : 0,
+                 key: x.r.key || '', timmar: kalk ? (x.h || 0) : 0 };
+      };
+      const body = {
+        titel: 'Offert ' + titel, kund: cust.namn, projekt: titel,
+        giltig_till: $('#cvValid', box).value,
+        rader: L.map(rad),
+        optioner: O.map((x, i) => ({ id: 'opt' + (i + 1), namn: x.r.text || x.r.id || ('Option ' + (i + 1)),
+                                     pris_sek: Math.round(x.p.summa) })),
+        villkor: ((S.proj && S.proj.tb && S.proj.tb.boundaries) || []).map(b => b.text || b).join('\n').slice(0, 4000)
+      };
+      const v = await APP.crm('POST', '/deals/' + dealId + '/offers', body);
+      msg.innerHTML = 'Version ' + (v.number || '') + ' sparad. <a href="#crm-affar">Öppna affären i CRM</a> för att skicka den.';
+      APP.toast('Offertversionen är sparad i CRM');
+    } catch (e) { msg.textContent = e.message; btn.disabled = false; }
+  };
+}
+
 M.onData = () => M.render($('#main'));
 }
