@@ -68,3 +68,24 @@ def test_utan_parametrar_ges_inget_pris():
             db.delete(row); db.commit()
     r = client.post("/api/avlopp/pris", json={"rader": [{"nyckel": "x", "material": 1, "svetsar": 1}]}, headers=_user())
     assert r.status_code == 409
+
+
+def test_startvarden_fran_miljon_skriver_inte_over(monkeypatch):
+    from app import avlopp_api as A
+    from app.db import ServiceSetting, SessionLocal
+    with SessionLocal() as db:
+        for k in (A.TILLVERKARE, A.PARAMETRAR):
+            r = db.get(ServiceSetting, k)
+            if r:
+                db.delete(r)
+        db.commit()
+    monkeypatch.setenv("VVS_AVLOPP_TILLVERKARE", "@exempel.se, pelle@annat.se")
+    monkeypatch.setenv("VVS_AVLOPP_PARAMETRAR", "paslag=10,svetspris=5,timkostnad=100,tg=20")
+    A.seed_fran_miljon()
+    with SessionLocal() as db:
+        assert A._varde(db, A.TILLVERKARE)["konton"] == ["@exempel.se", "pelle@annat.se"]
+        assert A.parametrar(db) == {"paslag": 10.0, "svetspris": 5.0, "timkostnad": 100.0, "tg": 20.0}
+        A._spara(db, A.PARAMETRAR, {"paslag": 1, "svetspris": 1, "timkostnad": 1, "tg": 1}, "")
+    A.seed_fran_miljon()                       # en omstart skriver inte över det som ändrats i portalen
+    with SessionLocal() as db:
+        assert A.parametrar(db)["paslag"] == 1.0

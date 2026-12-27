@@ -52,7 +52,9 @@ async def motor_health(request: Request):
 # i motorns datakatalog och laddas upp av en admin (motor-data.zip) – de checkas aldrig in i detta publika repo. Sidorna serveras bara till inloggade användare: token kommer som ?t=<token> första gången och sparas
 # sedan i en kaka för sökvägen, så att sidans egna anrop (data, iframes) följer med.
 APP_CODE = Path(os.environ.get("MOTOR_APP_DIR", str(Path(__file__).resolve().parents[2] / "motor" / "artifact")))
-DATA_DIR = Path(os.environ.get("MOTOR_DATA_DIR", "/data/motor-data"))
+# På Railway ligger datakatalogen på den beständiga volymen; annars försvinner uppladdningen vid varje driftsättning.
+_VOLYM = os.environ.get("RAILWAY_VOLUME_MOUNT_PATH", "")
+DATA_DIR = Path(os.environ.get("MOTOR_DATA_DIR") or (os.path.join(_VOLYM, "motor-data") if _VOLYM else "/data/motor-data"))
 PRIVATE = ("data/", "projektering/", "prefab/")
 COOKIE = "dahl_motor_app"
 mimetypes.add_type("application/wasm", ".wasm")
