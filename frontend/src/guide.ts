@@ -1,3 +1,4 @@
+import { ABT06_ENABLED } from "./flags";
 /* Guiden: varje sak man kan göra i tjänsten, var den finns och hur den går till. Samma lista visas på
  * Kom igång-sidan (med knappar som tar en dit) och i dokumentationen (som text). Lägg till en rad här när en
  * funktion läggs till, så finns den på båda ställena. */
@@ -157,13 +158,13 @@ export const GUIDE: GuideGroup[] = [
         where: "Projekt → projektet → SmartHangers → Modellpaket",
         steps: ["Ladda upp VS, K och A tillsammans som modellpaket.", "Kontrollrapporten V1–V11 visar vad som saknas. Saknas K-modellen: ange takhöjd per våning eller uppskatta.", "Granska i planvyn och tabellen, godkänn.", "Exportera punktlista, artikellista, IFC, BCF, DXF och etiketter."],
       },
-      {
+      ...(!ABT06_ENABLED ? [] : [<GuideTask>{
         id: "abt", title: "ABT 06 – rum, krav och teknisk beskrivning", action: { kind: "project", anchor: "abt" },
         what: "Rum och utrustning ur ritningarna, kraven ur den tekniska beskrivningen och vad som ska ingå.",
         need: "Projekt med entreprenadform ABT 06, ritningar och/eller teknisk beskrivning.",
         where: "Projekt → projektet (ABT 06) → Teknisk beskrivning / ABT",
         steps: ["Skapa projektet som ABT 06 (eller byt under Ändra).", "Ladda upp den tekniska beskrivningen och ritningarna.", "Gå igenom rummen och kraven."],
-      },
+      }]),
     ],
   },
   {

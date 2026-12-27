@@ -16,7 +16,7 @@ const GUIDE_SECTION: Sec = {
     <>
       <p>
         {tr("Efter inloggningen finns allt under")} <b>{tr("Kom igång")}</b> {tr("överst i menyn till vänster")} (<Link to="/start">/start</Link>).
-        {" "}{tr("Där väljer du vad du vill göra, vilket projekt och vilken fil – ritningen laddas upp med rätt disciplin och läsningen startar. I ett projekt finns en rad överst med projektets delar: ritningar och analys, hela handlingen, teknisk beskrivning och material, offert, SmartHangers och ABT 06. Vid uppladdningen väljer du vad ritningen ska läsas som (VVS, El, Ventilation, Sprinkler, Kyla, Bygg eller Alla), så kan ett projekt ha ritningar från flera discipliner.")}
+        {" "}{tr("Där väljer du vad du vill göra, vilket projekt och vilken fil – ritningen laddas upp med rätt disciplin och läsningen startar. I ett projekt finns en rad överst med projektets delar: ritningar och analys, hela handlingen, teknisk beskrivning och material, offert och SmartHangers. Vid uppladdningen väljer du vad ritningen ska läsas som (VVS, El, Ventilation, Sprinkler, Kyla, Bygg eller Alla), så kan ett projekt ha ritningar från flera discipliner.")}
       </p>
       {GUIDE.map((g) => (
         <div key={g.id}>

@@ -39,7 +39,7 @@ export default function AboutPage() {
         <div className="pub-grid pub-three">
           <div className="pub-card flat"><h3>{tr("Evidens först")}</h3><p>{tr("Ingen meter utan belägg. Varje rad i mängden går att spåra till bladet.")}</p></div>
           <div className="pub-card flat"><h3>{tr("Blint mätt")}</h3><p>{tr("Motorn körs innan facit öppnas. Varje ändring grindas mot hela korpusen.")}</p></div>
-          <div className="pub-card flat"><h3>Kontraktsneutralt</h3><p>{tr("Samma ritning ger samma rör oavsett AB 04 eller ABT 06. Avtalsformen bor i kalkylen, aldrig i geometrin.")}</p></div>
+          <div className="pub-card flat"><h3>Kontraktsneutralt</h3><p>{tr("Samma ritning ger samma rör oavsett avtalsform. Avtalsformen bor i kalkylen, aldrig i geometrin.")}</p></div>
         </div>
         <p className="pub-cta">
           <Link className="lp-btn primary lg" to="/hur-det-funkar">{tr("Se hur läsningen går till")}</Link>

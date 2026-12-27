@@ -285,8 +285,8 @@ export const publikt: Record<string, string> = {
     "A code the sheet does not take off on is rejected, together with the ones that exist.",
   "Låter inte en rättelse på en ritning bli en gissning på en annan.":
     "Does not let a correction on one drawing become a guess on another.",
-  "Samma ritning ger samma rör oavsett AB 04 eller ABT 06. Avtalsformen bor i kalkylen, aldrig i geometrin.":
-    "The same drawing gives the same pipes under AB 04 or ABT 06. The contract form lives in the costing, never in the geometry.",
+  "Samma ritning ger samma rör oavsett avtalsform. Avtalsformen bor i kalkylen, aldrig i geometrin.":
+    "The same drawing gives the same pipes whatever the contract form. The contract form lives in the costing, never in the geometry.",
   "Ett rör får aldrig ett namn för att en etikett råkar ligga bredvid. Bara en riktig ledare ger identitet.":
     "A pipe is never given a name because a label happens to lie beside it. Only a real leader gives identity.",
   "En språkmodell får välja mellan kandidater ritningen erbjuder. Den får aldrig skapa geometri, DN eller meter.":

@@ -269,13 +269,13 @@ export const FEATURES: Feature[] = [
     nav: tr("Kalkyl"),
     kicker: tr("Anbudet"),
     title: tr("Från mängd\ntill anbud"),
-    lede: tr("Mängden är halva jobbet. Kalkylen tar rören, lägger på material, arbete och påslag, och gör ett anbud du kan granska i webbläsaren innan det lämnar huset — neutralt mot AB 04 och ABT 06."),
+    lede: tr("Mängden är halva jobbet. Kalkylen tar rören, lägger på material, arbete och påslag, och gör ett anbud du kan granska i webbläsaren innan det lämnar huset — enligt AB 04."),
     card: tr("Material, arbete och påslag ovanpå mängden — och ett anbud att granska på skärmen."),
     art: "calc",
     accent: "#fb923c",
     keys: [
       { n: "Materialbok", l: tr("priser per beteckning, som du kan flytta") },
-      { n: "AB 04 / ABT 06", l: tr("avtalsformen bor i kalkylen, aldrig i geometrin") },
+      { n: "AB 04", l: tr("avtalsformen bor i kalkylen, aldrig i geometrin") },
       { n: "Förhandsgranskning", l: tr("anbudet sida för sida innan det laddas ner") },
     ],
     slabs: [

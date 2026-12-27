@@ -213,7 +213,7 @@ export default function TechSpecPanel({ project, source = "tb" }: { project: any
           <p className="muted small" style={{ maxWidth: 640 }}>
             {ifc
               ? tr("Ladda upp en materiallista – ett mejl (.eml), text, Word, Excel eller CSV/BOM – eller en IFC-modell (.ifc/.zip), eller klistra in texten ur ett mejl. Varje position läses med all text som hör till den: fabrikat och RSK på raderna under räknas till positionen. Allt söks i Dahls katalog, och mängden hämtas från projektets ritningar när den står där.")
-              : tr("Ladda upp den tekniska beskrivningen som PDF – i alla projekt, AB 04 som ABT 06. Den läses först och sedan tillsammans med projektets ritningar: varje post med kod, antal, fabrikat, typ, RSK och specifikation; \"antal enligt ritning\" hämtas från ritningen; samma objekt räknas en gång; olika mängder flaggas; reglerbara mängder (R20) och optioner märks. Förutsättningar och gränsdragning samlas för sig. Allt söks i Dahls katalog.")}
+              : tr("Ladda upp den tekniska beskrivningen som PDF – i alla projekt. Den läses först och sedan tillsammans med projektets ritningar: varje post med kod, antal, fabrikat, typ, RSK och specifikation; \"antal enligt ritning\" hämtas från ritningen; samma objekt räknas en gång; olika mängder flaggas; reglerbara mängder (R20) och optioner märks. Förutsättningar och gränsdragning samlas för sig. Allt söks i Dahls katalog.")}
           </p>
         </div>
         {pasteOpen && (
