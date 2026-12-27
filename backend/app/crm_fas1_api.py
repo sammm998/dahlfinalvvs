@@ -151,8 +151,11 @@ def accept(token: str, body: AcceptIn, request: Request, db: Session = Depends(g
     svc.on_approved(db, deal)
     svc.log_event(db, deal, "event", f"Offertversion {v.number} godkänd av {acc.name}, totalt {total} kr exkl. moms", actor="kund",
                   data={"total_sek": total, "moms_sek": moms, "options": body.options})
-    # Orderbekräftelse till kund och säljare (köas tills e-postleverantör är vald).
-    svc.email_provider().send(db, acc.email, "Orderbekräftelse", f"Tack {acc.name}. Totalt {total} kr exkl. moms.", deal.id)
+    # 07.25, 08.02: kundens godkännande är inte en order. Kunden får ett kvitto på att godkännandet tagits emot;
+    # orderbekräftelsen skickar säljaren när beställningen är granskad. (Köas tills e-postleverantör är vald.)
+    svc.email_provider().send(db, acc.email, "Vi har tagit emot ditt godkännande",
+                              f"Tack {acc.name}. Vi har tagit emot ditt godkännande av offerten, totalt {total} kr exkl. moms. "
+                              "Säljaren går igenom beställningen och skickar orderbekräftelsen.", deal.id)
     owner = db.get(User, deal.owner_id)
     if owner is not None and owner.email:
         svc.email_provider().send(db, owner.email, "Offert godkänd", f"{acc.name} godkände {v.snapshot_json.get('titel', '')}.", deal.id)

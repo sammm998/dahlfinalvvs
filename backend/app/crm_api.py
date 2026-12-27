@@ -413,14 +413,24 @@ def send_offer(version_id: str, body: SendIn | None = None, db: Session = Depend
     if v is None:
         raise HTTPException(status_code=404, detail="Offerten finns inte")
     deal = _deal_or_404(db, user, v.deal_id)
+    # 07.10: en offert vars prisanpassning väntar på godkännande går inte att skicka
+    from .crm_models import CrmPriceAdjustment
+    if db.query(CrmPriceAdjustment).filter(CrmPriceAdjustment.deal_id == deal.id,
+                                           CrmPriceAdjustment.status == "vantar").first():
+        raise HTTPException(status_code=409, detail="En prisanpassning väntar på godkännande. Offerten kan skickas när den är avgjord.")
+    # 07.14, 01.08: det som skickas är låst. Giltighetsdatumet får sättas så länge versionen är ett utkast,
+    # och hashen räknas om så att den alltid gäller exakt det kunden får; en skickad version ändras aldrig.
+    if body and body.giltig_till.strip() and body.giltig_till.strip() != (v.snapshot_json or {}).get("giltig_till", ""):
+        if v.status != "utkast":
+            raise HTTPException(status_code=409, detail="Versionen är redan skickad och låst. Skapa en ny version för att ändra giltighetstiden.")
+        snap = dict(v.snapshot_json or {})
+        snap["giltig_till"] = body.giltig_till.strip()
+        v.snapshot_json = snap
+        v.snapshot_sha256 = svc.sha256_of(snap)
     v.status = "skickad"
     v.sent_at = _now()
     db.flush()
     svc.on_offer_sent(db, deal)
-    if body and body.giltig_till.strip():
-        snap = dict(v.snapshot_json or {})
-        snap["giltig_till"] = body.giltig_till.strip()
-        v.snapshot_json = snap
     recipients = send_to_contacts(db, v, deal, (body.kontakt_ids if body else None),
                                   amne=(body.amne if body else ""), text=(body.text if body else ""),
                                   bifoga_pdf=(body.bifoga_pdf if body else True))

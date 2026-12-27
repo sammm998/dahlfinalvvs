@@ -196,6 +196,8 @@ def lagg_alternativ(version_id: str, body: AlternativIn,
                     db: Session = Depends(get_db), user: User = Depends(current_user)):
     forbid_read_only(user)
     v = _version(db, user, version_id)
+    if v.status != "utkast":   # 07.14: en skickad version är låst; kunden ska se exakt det som skickades
+        raise HTTPException(status_code=409, detail="Versionen är skickad och låst. Skapa en ny version för att lägga till alternativ.")
     rader = db.query(CrmOfferLine).filter(CrmOfferLine.version_id == v.id).all()
     bas = next((r for r in rader if r.pos == body.alternativ_till and not r.alternativ_till), None)
     if bas is None:
@@ -219,6 +221,8 @@ def ta_bort_alternativ(version_id: str, line_id: str,
                        db: Session = Depends(get_db), user: User = Depends(current_user)):
     forbid_read_only(user)
     v = _version(db, user, version_id)
+    if v.status != "utkast":
+        raise HTTPException(status_code=409, detail="Versionen är skickad och låst. Skapa en ny version för att ta bort alternativ.")
     rad = (db.query(CrmOfferLine)
            .filter(CrmOfferLine.version_id == v.id, CrmOfferLine.id == line_id).one_or_none())
     if rad is None or not rad.alternativ_till:
