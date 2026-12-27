@@ -52,7 +52,15 @@
       '.v3find button{background:#00AEEF!important;color:#00182a!important}' +
       '#v3tour[aria-pressed=true]{background:#00AEEF!important;color:#00182a!important}' +
       // trimma 3D till det relevanta: dölj minikarta, navigeringsknappar, förklaring och Sektion
-      '.v3map,.v3pad,.legend,#bsec{display:none!important}'; d.head.appendChild(st);
+      '.v3map,.v3pad,.legend,#bsec{display:none!important}' +
+      // inbäddad i plattformen: plattformens marinblå i stället för portalens ljusblå
+      (document.documentElement.classList.contains('embed') ?
+        ':root{--sel:#004976}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Helvetica,Arial,sans-serif}' +
+        '.pri,button.pri,#empty .emptybox button,.v3find button{background:linear-gradient(180deg,#0a5a8f,#004976)!important;color:#fff!important;border-color:#004976!important}' +
+        '.seg button[aria-pressed=true],.v3bar .seg button[aria-pressed=true],#v3tour[aria-pressed=true]{background:#0d0d0d!important;color:#fff!important;box-shadow:none!important}' +
+        'button:focus-visible,select:focus-visible,input:focus-visible{outline-color:#0d0d0d!important}' +
+        '#empty .emptybox{background:#fff;border-color:#ececec}' : '');
+    d.head.appendChild(st);
     // Vision-läget saknar stabil selektor – dölj via text medan 3D-baren byggs
     const hideVision = () => { try { d.querySelectorAll('.v3bar button,.seg button').forEach(b => { if ((b.textContent || '').trim() === 'Vision') b.style.display = 'none'; }); } catch (e) {} };
     [150, 600, 1500, 3000, 6000].forEach(ms => setTimeout(hideVision, ms));

@@ -3387,3 +3387,13 @@ button.d3-open:hover { box-shadow: 0 6px 20px rgba(18, 158, 176, 0.45), inset 0 
 .chip.on { background: #004976; color: #fff; border-color: #004976; }
 .tspec-preview th, .tspec-preview td { white-space: normal !important; }
 .tspec-preview table { table-layout: auto; }
+
+/* Grupperna i menyn: rubriken leder till gruppens första vy, raderna under syns när man är i gruppen. */
+.side nav .navgroup { display: flex; flex-direction: column; }
+.side nav .navsub { display: flex; flex-direction: column; gap: 1px; margin: 4px 0 8px 30px; padding-left: 12px; border-left: 1px solid var(--line); }
+.side nav .navsub a { padding: 7px 10px; font-size: 13px; color: var(--muted); border-radius: 8px; }
+.side nav .navsub a:hover { color: var(--ink); background: rgba(13, 13, 13, 0.035); }
+.side nav .navsub a.here { color: var(--ink); font-weight: 500; background: rgba(13, 13, 13, 0.05); }
+.side nav .navsub a.here::before, .side nav .navsub a::before { display: none; }
+.app.railed .side nav .navsub { display: none; }
+.side { overflow-y: auto; }

@@ -51,6 +51,79 @@ function Guard({ children }: { children: JSX.Element }) {
   return getToken() ? children : <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
 }
 
+/* Kalkylportalens och CRM:ets vyer i plattformens egen meny, grupperade efter arbetsuppgift. Det plattformen
+ * redan har (Mängda, KAM, radiatorlistan, SmartHangers i projektet) finns bara i sin plattformsversion, så att
+ * ingenting står två gånger. Vyerna under /portal ritas inbäddade utan portalens egen meny. */
+type NavItem = { to: string; label: string };
+function navGroups(): { key: string; label: string; title: string; icon: JSX.Element; items: NavItem[] }[] {
+  return [
+    { key: "kalkyl", label: tr("Kalkyl"), title: tr("Kalkyl, offert, badrum och krav"), icon: <IconMaterial />, items: [
+      { to: "/portal#mangd", label: tr("Offert ur handlingar") },
+      { to: "/radiatorer", label: tr("Radiatorlista → Altech") },
+      { to: "/portal#badrum", label: tr("Badrum → Alterna") },
+      { to: "/portal#krav", label: tr("Kravspårning") },
+      { to: "/portal#data", label: tr("Data & antaganden") },
+    ] },
+    { key: "prefab", label: tr("Prefab"), title: tr("Prefab Avlopp och besparing"), icon: <IconPrefab />, items: [
+      { to: "/portal#avlopp", label: tr("Prefab Avlopp") },
+      { to: "/portal#besparing", label: tr("Besparingskalkyl") },
+    ] },
+    { key: "proj", label: tr("Projektering"), title: tr("Rum, effekt, radiatorer och rör ur IFC"), icon: <IconIfc />, items: [
+      { to: "/portal#proj-ritning", label: tr("Ritning & beräkning") },
+      { to: "/portal#proj-rum", label: tr("Rumsförteckning") },
+      { to: "/portal#proj-effekt", label: tr("Effektbehov") },
+      { to: "/portal#proj-rad", label: tr("Radiatorer") },
+      { to: "/portal#proj-ror", label: tr("Värmerör") },
+      { to: "/portal#proj-pen", label: tr("Genomföringar") },
+      { to: "/portal#proj-vent", label: tr("Ventilation & don") },
+      { to: "/portal#proj-kyla", label: tr("Kylberäkning") },
+      { to: "/portal#proj-tapp", label: tr("Tappvatten") },
+      { to: "/portal#proj-san", label: tr("Sanitet & spillvatten") },
+      { to: "/portal#proj-export", label: tr("Export") },
+      { to: "/portal#proj-inst", label: tr("Inställningar") },
+    ] },
+    { key: "crm", label: "CRM", title: tr("Förfrågningar, pipeline, kunder och hitrate"), icon: <IconAgent />, items: [
+      { to: "/portal#crm-dag", label: tr("Min dag") },
+      { to: "/portal#crm-forfragningar", label: tr("Förfrågningar") },
+      { to: "/portal#crm-leads", label: tr("Leads") },
+      { to: "/portal#crm-pipeline", label: tr("Pipeline") },
+      { to: "/portal#crm-kunder", label: tr("Kunder") },
+      { to: "/portal#crm-uppgifter", label: tr("Att göra") },
+      { to: "/portal#crm-rapporter", label: tr("Rapporter") },
+      { to: "/portal#chatt", label: tr("Chatt & agenter") },
+      { to: "/portal#crm-admin", label: tr("Inställningar") },
+    ] },
+  ];
+}
+
+/* Var man är. En portalvy hör till sin grupp också när den öppnats inifrån (crm-affar hör till CRM, proj-*
+ * till projekteringen); exakt=true är för att markera den enskilda raden. */
+function isHere(to: string, path: string, hash: string, exakt = false): boolean {
+  const [p, h = ""] = to.split("#");
+  if (!h) return path.startsWith(p);
+  if (!path.startsWith("/portal")) return false;
+  const vy = (hash || "").replace(/^#/, "").split("?")[0];
+  if (vy === h) return true;
+  if (exakt) return false;
+  const fam = (x: string) => x.startsWith("crm-") || x === "chatt" ? "crm" : x.startsWith("proj-") ? "proj" : x;
+  return fam(vy) === fam(h) && fam(h) !== h;
+}
+
+function IconPrefab() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+      <path d="M5 2.5v5a4 4 0 0 0 8 0v-5M9 11.5v4M6 15.5h6" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+function IconIfc() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+      <path d="M9 2 2.5 5.5v7L9 16l6.5-3.5v-7L9 2Z M2.5 5.5 9 9l6.5-3.5M9 9v7" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function IconStart() {
   return (
     <svg width="17" height="17" viewBox="0 0 18 18" fill="none" aria-hidden="true">
@@ -335,12 +408,23 @@ export default function App() {
           <Link to="/material" className={path.startsWith("/material") ? "on" : ""}>
             <IconMaterial /> <span className="wide">{tr("Material")}</span>
           </Link>
-          <Link to="/portal#guide" className={path.startsWith("/portal") && locHash !== "#crm-dag" ? "on" : ""} title={tr("Offert, säljportal, prefab och projektering")}>
-            <IconMaterial /> <span className="wide">{tr("Kalkylportal")}</span>
-          </Link>
-          <Link to="/portal#crm-dag" className={path.startsWith("/portal") && locHash === "#crm-dag" ? "on" : ""} title={tr("Förfrågningar, pipeline, kunder och hitrate")}>
-            <IconAgent /> <span className="wide">CRM</span>
-          </Link>
+          {navGroups().map(g => {
+            const open = g.items.some(i => isHere(i.to, path, locHash));
+            return (
+              <div key={g.key} className={`navgroup${open ? " open" : ""}`}>
+                <Link to={g.items[0].to} className={open ? "on" : ""} title={g.title}>
+                  {g.icon} <span className="wide">{g.label}</span>
+                </Link>
+                {open && (
+                  <div className="navsub wide">
+                    {g.items.map(i => (
+                      <Link key={i.to} to={i.to} className={isHere(i.to, path, locHash, true) ? "here" : ""}>{i.label}</Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
           <Link to="/kam" className={path.startsWith("/kam") ? "on" : ""} title={tr("Prisjustering för KAM-kund")}>
             <IconKam /> <span className="wide">KAM</span>
           </Link>
