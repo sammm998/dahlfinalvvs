@@ -108,7 +108,7 @@ def test_kontakt_pa_okand_kund_ger_404():
 def test_egen_uppgift_utan_affar():
     _, h = _user()
     forfaller = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=2)).isoformat()
-    r = client.post("/api/crm/tasks", json={"title": "Ring Arjäng om måtten", "due_at": forfaller}, headers=h)
+    r = client.post("/api/crm/tasks", json={"title": "Ring Exempelkunden om måtten", "due_at": forfaller}, headers=h)
     assert r.status_code == 201, r.text
     t = r.json()
     assert t["deal_id"] is None and t["done"] is False
@@ -142,13 +142,13 @@ def test_annans_egen_uppgift_ar_privat():
 
 def test_uppgift_pa_affar_fungerar_som_forr():
     _, h = _user()
-    d = client.post("/api/crm/deals", json={"title": "Björka etapp 2", "customer": _namn(),
+    d = client.post("/api/crm/deals", json={"title": "Linden etapp 2", "customer": _namn(),
                                             "value_sek": 250000}, headers=h).json()
     r = client.post("/api/crm/tasks", json={"title": "Skicka offert", "deal_id": d["id"]}, headers=h)
     assert r.status_code == 201
     assert r.json()["deal_id"] == d["id"]
     mina = client.get("/api/crm/tasks?scope=mine", headers=h).json()
-    assert any(x["id"] == r.json()["id"] and x["affar"] == "Björka etapp 2" for x in mina)
+    assert any(x["id"] == r.json()["id"] and x["affar"] == "Linden etapp 2" for x in mina)
 
 
 def test_uppgift_pa_okand_affar_ger_404():

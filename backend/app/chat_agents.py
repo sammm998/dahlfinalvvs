@@ -483,7 +483,7 @@ def _lasbart(namn: str, res: dict) -> str:
 def _utan_ai(db, user, agent_id: str, text: str) -> dict:
     """Utan språkmodell: första ordet tolkas som kommandonamn, resten som argument.
 
-    `skapa_kund namn=Arjängs Rör orgnr=556677-8899`
+    `skapa_kund namn=Exempel Rör AB orgnr=556677-8899`
     """
     bitar = text.strip().split(None, 1)
     namn = bitar[0].lstrip("/").lower() if bitar else ""

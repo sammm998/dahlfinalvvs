@@ -70,7 +70,7 @@ class CrmTask(Base):
     __tablename__ = "crm_tasks"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
     # Valfri: en uppgift behöver inte höra till en affär. Säljaren lägger upp egna uppgifter
-    # ("ring Arjäng om måtten") som inte har någon affär ännu.
+    # ("ring Exempelkunden om måtten") som inte har någon affär ännu.
     deal_id: Mapped[str | None] = mapped_column(ForeignKey("crm_deals.id"), nullable=True, index=True)
     owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     title: Mapped[str] = mapped_column(String(255))

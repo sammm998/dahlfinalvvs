@@ -1,4 +1,4 @@
-"""Demoprojektet Arjäng (testdata, aldrig i produktion): två kontakter får var sin länk och PDF, spårningsbilden i
+"""Demoprojektet Exempelkunden (testdata, aldrig i produktion): två kontakter får var sin länk och PDF, spårningsbilden i
 mejlet loggar troligen-öppnat utan att affären blir Öppnad, tacka-nej använder orsakslistan, och motorns PDF-route
 släpper inte igenom interna fält."""
 import datetime as dt
@@ -36,28 +36,28 @@ def _h():
         return {"Authorization": f"Bearer {create_token(u)}"}
 
 
-def _arjang():
+def _exempelkund():
     """Demoprojektet: en kund med två kontakter som har e-post, en affär och en offertversion."""
     import uuid
     with SessionLocal() as db:
-        c = CrmCustomer(name=f"Arjäng-kund-{uuid.uuid4().hex[:6]}")
+        c = CrmCustomer(name=f"Exempelkunden-kund-{uuid.uuid4().hex[:6]}")
         db.add(c); db.flush()
         db.add(CrmContact(customer_id=c.id, name="Erik Berg", email=f"erik{uuid.uuid4().hex[:4]}@kund.test", role="Projektchef"))
         db.add(CrmContact(customer_id=c.id, name="Lena Lind", email=f"lena{uuid.uuid4().hex[:4]}@kund.test", role="Inköp"))
         db.commit()
         cname = c.name
     h = _h()
-    r = client.post("/api/crm/deals", json={"title": "Arjäng", "customer": cname, "value_sek": 800000, "heat": "kall"}, headers=h)
+    r = client.post("/api/crm/deals", json={"title": "Exempelkunden", "customer": cname, "value_sek": 800000, "heat": "kall"}, headers=h)
     deal_id = r.json()["id"]
-    body = {"titel": "Offert Arjäng", "kund": cname, "projekt": "Arjäng", "giltig_till": (NOW + dt.timedelta(days=30)).date().isoformat(),
+    body = {"titel": "Offert Exempelkunden", "kund": cname, "projekt": "Exempelkunden", "giltig_till": (NOW + dt.timedelta(days=30)).date().isoformat(),
             "rader": ARJANG_ROWS, "optioner": ARJANG_OPTIONS}
     r = client.post(f"/api/crm/deals/{deal_id}/offers", json=body, headers=h)
     assert r.status_code == 201, r.text
     return h, deal_id, r.json()["id"]
 
 
-def test_arjang_sends_one_link_and_pdf_per_contact():
-    h, deal_id, vid = _arjang()
+def test_exempelkund_sends_one_link_and_pdf_per_contact():
+    h, deal_id, vid = _exempelkund()
     r = client.post(f"/api/crm/offers/{vid}/send", json={}, headers=h)
     assert r.status_code == 200, r.text
     tokens = [m["url_path"] for m in r.json()["mottagare"]]
@@ -69,7 +69,7 @@ def test_arjang_sends_one_link_and_pdf_per_contact():
 
 
 def test_mail_carries_pixel_pointing_to_its_own_link():
-    h, deal_id, vid = _arjang()
+    h, deal_id, vid = _exempelkund()
     client.post(f"/api/crm/offers/{vid}/send", json={}, headers=h)
     with SessionLocal() as db:
         links = db.query(CrmShareLink).filter(CrmShareLink.offer_version_id == vid, CrmShareLink.contact_id.isnot(None)).all()
@@ -80,7 +80,7 @@ def test_mail_carries_pixel_pointing_to_its_own_link():
 
 
 def test_pixel_logs_probably_opened_once_and_does_not_mark_opened():
-    h, deal_id, vid = _arjang()
+    h, deal_id, vid = _exempelkund()
     client.post(f"/api/crm/offers/{vid}/send", json={}, headers=h)
     with SessionLocal() as db:
         link = db.query(CrmShareLink).filter(CrmShareLink.offer_version_id == vid, CrmShareLink.contact_id.isnot(None)).first()
@@ -100,7 +100,7 @@ def test_pixel_for_unknown_link_still_returns_gif():
 
 
 def test_decline_only_accepts_reason_from_list():
-    h, deal_id, vid = _arjang()
+    h, deal_id, vid = _exempelkund()
     token = client.post(f"/api/crm/offers/{vid}/send", json={}, headers=h).json()["mottagare"][0]["url_path"].split("/o/")[1]
     r = client.post(f"/api/public/o/{token}/decline", json={"reason": "fritt svar"})
     assert r.status_code == 422
@@ -115,7 +115,7 @@ def test_motor_pdf_rejects_internal_fields_and_accepts_clean_snapshot():
     bad = {"titel": "X", "rader": [{"post": 1, "beskrivning": "Rör", "antal": 1, "enhet": "m", "pris_sek": 100, "inkop_sek": 60}]}
     r = client.post("/api/motor/offert/pdf", json={"snapshot": bad}, headers=h)
     assert r.status_code == 422
-    clean = {"titel": "Arjäng", "kund": "K", "rader": [{"post": 1, "beskrivning": "Rör", "antal": 1, "enhet": "m", "pris_sek": 100}],
+    clean = {"titel": "Exempelkunden", "kund": "K", "rader": [{"post": 1, "beskrivning": "Rör", "antal": 1, "enhet": "m", "pris_sek": 100}],
              "total_sek": 100, "moms_sek": 25, "totalt_inkl_moms_sek": 125}
     r = client.post("/api/motor/offert/pdf", json={"snapshot": clean}, headers=h)
     assert r.status_code == 200 and r.content.startswith(b"%PDF")

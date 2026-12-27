@@ -45,7 +45,7 @@ def _customer_with_contacts(name):
 
 
 def _offer(h, deal_id, extra=None):
-    body = {"titel": "Offert Arjäng", "kund": "K", "projekt": "Arjäng", "giltig_till": (NOW + dt.timedelta(days=30)).date().isoformat(),
+    body = {"titel": "Offert Exempelkunden", "kund": "K", "projekt": "Exempelkunden", "giltig_till": (NOW + dt.timedelta(days=30)).date().isoformat(),
             "rader": [{"beskrivning": "Rör ø75", "antal": 2, "enhet": "m", "inkop_sek": 100, "marginal_procent": 20}],
             "optioner": [{"id": "fl", "namn": "Golvvärme", "pris_sek": 50000}, {"id": "ko", "namn": "Kylning", "pris_sek": 20000}]}
     body.update(extra or {})
@@ -56,13 +56,13 @@ def _offer(h, deal_id, extra=None):
 
 def _deal(h, customer_name):
     cid, cname = _customer_with_contacts(customer_name)
-    r = client.post("/api/crm/deals", json={"title": "Arjäng", "customer": cname, "value_sek": 800000, "heat": "kall"}, headers=h)
+    r = client.post("/api/crm/deals", json={"title": "Exempelkunden", "customer": cname, "value_sek": 800000, "heat": "kall"}, headers=h)
     return r.json()["id"], cid
 
 
 def test_send_creates_one_personal_link_per_contact_with_pdf_mail():
     h = _h()
-    deal_id, _ = _deal(h, "Skanska Arjäng")
+    deal_id, _ = _deal(h, "Skanska Exempelkunden")
     vid = _offer(h, deal_id)
     r = client.post(f"/api/crm/offers/{vid}/send", json={}, headers=h).json()
     assert len(r["mottagare"]) == 2

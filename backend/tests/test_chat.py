@@ -155,7 +155,7 @@ def test_person_kan_taggas_utan_att_nagon_agent_svarar():
 def test_agenten_skapar_kund_pa_riktigt():
     _, h = _user()
     kid = _kanal(h, agenter=["kund"])
-    namn = "Arjängs Rör " + uuid.uuid4().hex[:5]
+    namn = "Exempel Rör AB " + uuid.uuid4().hex[:5]
     r = client.post(f"/api/chat/channels/{kid}/messages",
                     json={"text": f"skapa_kund namn={namn} orgnr=556677-8899"}, headers=h)
     agent = [m for m in r.json()["meddelanden"] if m["typ"] == "agent"][0]
@@ -182,11 +182,11 @@ def test_agenten_skapar_uppgift_som_syns_i_crm():
     _, h = _user()
     kid = _kanal(h, agenter=["kund"])
     r = client.post(f"/api/chat/channels/{kid}/messages",
-                    json={"text": "skapa_uppgift vad=Ring Arjäng om måtten"}, headers=h)
+                    json={"text": "skapa_uppgift vad=Ring Exempelkunden om måtten"}, headers=h)
     agent = [m for m in r.json()["meddelanden"] if m["typ"] == "agent"][0]
-    assert "Ring Arjäng om måtten" in agent["text"]
+    assert "Ring Exempelkunden om måtten" in agent["text"]
     dag = client.get("/api/crm/my-day", headers=h).json()
-    assert any("Ring Arjäng" in u["title"] for u in dag["uppgifter"])
+    assert any("Ring Exempelkunden" in u["title"] for u in dag["uppgifter"])
 
 
 def test_agenten_vagrar_verktyg_utanfor_sitt_omrade():
@@ -228,15 +228,15 @@ def test_kommando_med_data_svarar_lasbart():
     _, h = _user()
     kid = _kanal(h, agenter=["kund"])
     client.post(f"/api/chat/channels/{kid}/messages",
-                json={"text": "skapa_affar titel=Björka etapp 9 kund=Björka Bygg varde=250000"}, headers=h)
+                json={"text": "skapa_affar titel=Linden etapp 9 kund=Linden Bygg varde=250000"}, headers=h)
     r = client.post(f"/api/chat/channels/{kid}/messages", json={"text": "pipeline"}, headers=h)
     svar = [m for m in r.json()["meddelanden"] if m["typ"] == "agent"][0]["text"]
     assert "Klart." != svar
     assert "Förfrågan" in svar and "affärer" in svar
 
-    r2 = client.post(f"/api/chat/channels/{kid}/messages", json={"text": "sok_kund namn=Björka Bygg"}, headers=h)
+    r2 = client.post(f"/api/chat/channels/{kid}/messages", json={"text": "sok_kund namn=Linden Bygg"}, headers=h)
     svar2 = [m for m in r2.json()["meddelanden"] if m["typ"] == "agent"][0]["text"]
-    assert "Björka Bygg" in svar2 and "Björka etapp 9" in svar2
+    assert "Linden Bygg" in svar2 and "Linden etapp 9" in svar2
 
 
 def test_ai_status_visar_aldrig_nyckeln():

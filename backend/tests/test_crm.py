@@ -51,16 +51,16 @@ def other():
     return _user("annan@dahl.test")
 
 
-def _new_deal(h, title="Tambour plan 11"):
+def _new_deal(h, title="Kv. Linden plan 11"):
     r = client.post("/api/crm/deals", json={"title": title, "customer": "Skanska", "value_sek": 1284000, "heat": "het"}, headers=h)
     assert r.status_code == 201, r.text
     return r.json()["id"]
 
 
 OFFER = {
-    "titel": "Offert VVS Tambour",
+    "titel": "Offert VVS Kv. Linden",
     "kund": "Skanska",
-    "projekt": "Tambour plan 11",
+    "projekt": "Kv. Linden plan 11",
     "giltig_till": "2027-01-31",
     "villkor": "Betalningsvillkor 30 dagar.",
     "internt": "Kunden är viktig, prioritera.",
@@ -308,7 +308,7 @@ def test_customer_page_pdf_and_comment_expose_only_snapshot(sales):
     assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
     with __import__("fitz").open(stream=pdf.content, filetype="pdf") as d:
         txt = d[0].get_text()
-    assert "Offert VVS Tambour" in txt and "988" in txt.replace(" ", "").replace("\u00a0", "")
+    assert "Offert VVS Kv. Linden" in txt and "988" in txt.replace(" ", "").replace("\u00a0", "")
     assert "Kunden är viktig" not in txt and "Inköp" not in txt
 
     r = client.post(f"/api/public/o/{token}/comments", json={"body": "Kan vi få en ny tid?"})

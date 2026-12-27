@@ -43,7 +43,7 @@ def _user(role: str = "säljare", epost: str = "f1@remanis.se"):
 
 
 GILTIG = {"namn": "Erik Ek", "foretag": "Ek Bygg AB", "epost": "erik@ekbygg.se",
-          "ort": "Arjäng", "omfattning": "VVS i 24 lägenheter", "varde_hint_sek": 480000}
+          "ort": "Exempelkunden", "omfattning": "VVS i 24 lägenheter", "varde_hint_sek": 480000}
 
 
 def _in(h=None):
@@ -239,10 +239,10 @@ def test_omvandling_till_affar_efter_kvittens():
     client.post(f"/api/crm/forfragningar/{f['id']}/tilldela", headers=h, json={})
     client.post(f"/api/crm/forfragningar/{f['id']}/ta-emot", headers=h)
     o = client.post(f"/api/crm/forfragningar/{f['id']}/omvandla", headers=h,
-                    json={"till": "affar", "titel": "Arjäng etapp 1", "varde_sek": 480000}).json()
+                    json={"till": "affar", "titel": "Exempelkunden etapp 1", "varde_sek": 480000}).json()
     assert o["status"] == "omvandlad"
     affar = client.get(f"/api/crm/deals/{o['skapad_id']}", headers=h).json()
-    assert affar["title"] == "Arjäng etapp 1"
+    assert affar["title"] == "Exempelkunden etapp 1"
     assert affar["value_sek"] == 480000
     assert affar["stage"] == "Förfrågan"
 

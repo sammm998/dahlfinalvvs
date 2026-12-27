@@ -69,12 +69,12 @@ def test_logistiken_sparas_och_lases():
     h = _user()
     kid, *_ = _affar(h)
     client.put(f"/api/crm/customers/{kid}/logistik", headers=h, json={
-        "adress": "Byggvägen 3, Arjäng", "mottagare": "Platschef Erik", "telefon": "070-1234567",
+        "adress": "Byggvägen 3, Exempelkunden", "mottagare": "Platschef Erik", "telefon": "070-1234567",
         "veckodagar": [1, 3], "tid_fran": "07:00", "tid_till": "11:00", "varseltid_dagar": 5,
         "lossning": ["bakgavellyft"], "markning": "per våning", "anvisning": "Ring vid grinden"})
     g = client.get(f"/api/crm/customers/{kid}/logistik", headers=h).json()
     assert g["satt"] is True
-    assert g["logistik"]["adress"] == "Byggvägen 3, Arjäng"
+    assert g["logistik"]["adress"] == "Byggvägen 3, Exempelkunden"
     assert g["logistik"]["veckodagar"] == [1, 3]
     assert g["logistik"]["lossning"] == ["bakgavellyft"]
 

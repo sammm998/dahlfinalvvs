@@ -44,11 +44,11 @@ def _offert(h, rader=None):
     Priset räknas av servern ur inköp och marginal, så raderna skickas i den formen:
     30000 = 750 x 40 x 1,0 och så vidare.
     """
-    d = client.post("/api/crm/deals", json={"title": "Björka " + uuid.uuid4().hex[:5],
-                                            "customer": "Björka Bygg", "value_sek": 500000},
+    d = client.post("/api/crm/deals", json={"title": "Linden " + uuid.uuid4().hex[:5],
+                                            "customer": "Linden Bygg", "value_sek": 500000},
                     headers=h).json()
     kropp = {
-        "titel": "Materialoffert", "kund": "Björka Bygg", "projekt": "Björka etapp 2",
+        "titel": "Materialoffert", "kund": "Linden Bygg", "projekt": "Linden etapp 2",
         "rader": rader or [
             {"rsk": "1006422", "beskrivning": "VRS-SYSTEM ZINKPLUS DN100", "antal": 40,
              "enhet": "m", "inkop_sek": 500, "marginal_procent": 50, "key": "spill-dn100"},

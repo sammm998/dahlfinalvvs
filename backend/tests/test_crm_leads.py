@@ -35,7 +35,7 @@ def _user(role="member"):
 
 
 def _lead(h, **kw):
-    kropp = {"name": "Erik Ek", "company": "Arjängs Rör " + uuid.uuid4().hex[:5]}
+    kropp = {"name": "Erik Ek", "company": "Exempel Rör AB " + uuid.uuid4().hex[:5]}
     kropp.update(kw)
     r = client.post("/api/crm/leads", json=kropp, headers=h)
     assert r.status_code == 201, r.text
@@ -44,7 +44,7 @@ def _lead(h, **kw):
 
 def test_lead_skapas_och_far_poang():
     _, h = _user()
-    l = _lead(h, email="erik@arjang.se", phone="070-1234567", scope="VVS", value_hint_sek=600000,
+    l = _lead(h, email="erik@exempelror.se", phone="070-1234567", scope="VVS", value_hint_sek=600000,
               source="rekommendation")
     # 20 e-post + 10 telefon + 20 omfattning + 30 (tak) värde + 20 rekommendation = 100
     assert l["poang"] == 100 and l["status"] == "ny"
@@ -93,7 +93,7 @@ def test_annans_lead_ar_osynligt():
 
 def test_omvandling_ger_kund_kontakt_och_affar():
     _, h = _user()
-    l = _lead(h, email="erik@arjang.se", phone="070-1", scope="VVS", value_hint_sek=250000)
+    l = _lead(h, email="erik@exempelror.se", phone="070-1", scope="VVS", value_hint_sek=250000)
     r = client.post(f"/api/crm/leads/{l['id']}/omvandla", json={}, headers=h)
     assert r.status_code == 201, r.text
     j = r.json()
@@ -111,8 +111,8 @@ def test_omvandling_tar_titel_och_varde_som_anges():
     _, h = _user()
     l = _lead(h, value_hint_sek=100000)
     j = client.post(f"/api/crm/leads/{l['id']}/omvandla",
-                    json={"titel": "Björka etapp 3", "varde_sek": 480000}, headers=h).json()
-    assert j["affar"]["title"] == "Björka etapp 3" and j["affar"]["value_sek"] == 480000
+                    json={"titel": "Linden etapp 3", "varde_sek": 480000}, headers=h).json()
+    assert j["affar"]["title"] == "Linden etapp 3" and j["affar"]["value_sek"] == 480000
 
 
 def test_lead_omvandlas_bara_en_gang():

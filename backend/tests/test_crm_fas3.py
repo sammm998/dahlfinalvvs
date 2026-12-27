@@ -41,7 +41,7 @@ def _deal(h, with_contacts=True):
         if with_contacts:
             db.add(CrmContact(customer_id=c.id, name="Erik Berg", email=f"e{uuid.uuid4().hex[:4]}@kund.test"))
         db.commit()
-    r = client.post("/api/crm/deals", json={"title": "Arjäng", "customer": cname, "value_sek": 500000}, headers=h)
+    r = client.post("/api/crm/deals", json={"title": "Exempelkunden", "customer": cname, "value_sek": 500000}, headers=h)
     return r.json()["id"]
 
 
@@ -150,8 +150,8 @@ def test_send_uses_subject_and_valid_until_from_the_dialog():
     vid = _offer(h, did, R1)
     nytt = (NOW + dt.timedelta(days=10)).date().isoformat()
     r = client.post(f"/api/crm/offers/{vid}/send",
-                    json={"amne": "Offert Arjäng v1", "text": "Hej, här är offerten.", "giltig_till": nytt}, headers=h)
-    assert r.status_code == 200 and r.json()["mottagare"][0]["amne"] == "Offert Arjäng v1"
+                    json={"amne": "Offert Exempelkunden v1", "text": "Hej, här är offerten.", "giltig_till": nytt}, headers=h)
+    assert r.status_code == 200 and r.json()["mottagare"][0]["amne"] == "Offert Exempelkunden v1"
     with SessionLocal() as db:
         v = db.get(CrmOfferVersion, vid)
         assert v.snapshot_json["giltig_till"] == nytt
