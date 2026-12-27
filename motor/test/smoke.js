@@ -17,6 +17,9 @@ const ok = (c, m) => { if (!c) { console.error('FEL:', m); process.exitCode = 1;
   [s, , r] = await j('/besparing?n=172'); const bs = await r.json(); ok(s === 200 && Math.round(bs.besparing) === 13902, 'besparing 172 st = ' + Math.round(bs.besparing) + ' kr');
   [s, , r] = await j('/badrum/demo'); const bd = await r.json(); ok(s === 200 && bd.filter(x => x.facit && x.facit.fel).length === 2, 'badrum facit: ' + bd.filter(x => x.facit && x.facit.fel).map(x => x.nr).join(','));
   [s, , r] = await j('/krav'); ok(s === 200 && (await r.json()).length > 20, 'krav');
+  [s, , r] = await j('/krav?status=ej-klar'); const ek = await r.json(); ok(s === 200 && ek.length > 0 && ek.every(x => !/^klar/i.test(x.status)), 'krav som inte är klara: ' + ek.length);
+  [s, , r] = await j('/radiator', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rader: '12 st GRAD 40 V 11-304 Plan 3\n4 st TP 22 V4-218' }) }); const rt = await r.json(); ok(s === 200 && rt.results.length === 2 && rt.results[0].selected_product === 'Altech D11', 'radiatorrader som text');
+  [s, , r] = await j('/badrum', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rader: 'Glashylla 570\nDuschset med termostat, krom\nWC-borste borstad' }) }); const bt = await r.json(); ok(s === 200 && bt.map(x => x.kategori).join() === 'Hylla,Duschset,WC-borste' && /570/.test(bt[0].forslag.benamning), 'badrum: fler kategorier');
   const pdf = process.env.RITNING; if (pdf && fs.existsSync(pdf)) {
     const fd = new FormData(); fd.append('fil', new Blob([fs.readFileSync(pdf)], { type: 'application/pdf' }), path.basename(pdf));
     [s, , r] = await j('/ritning', { method: 'POST', body: fd }); const b = await r.json(); ok(s === 200 && b.blad.length && b.blad[0].rader.length, 'ritning ' + path.basename(pdf) + ': ' + b.blad.map(x => x.rader.length + ' rader').join(', '));
