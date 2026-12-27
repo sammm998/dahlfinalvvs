@@ -414,7 +414,7 @@ function Tender({ accent }: P) {
         <text x="820" y="400">{tr("sida 3 · villkor")}</text>
       </g>
       <text x="380" y="720" fill="#6a7280" fontSize="17" fontFamily="ui-monospace, monospace">
-        AB 04 och ABT 06 — men aldrig i geometrin
+        avtalsformen — men aldrig i geometrin
       </text>
     </Frame>
   );

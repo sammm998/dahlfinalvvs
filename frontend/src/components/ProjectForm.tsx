@@ -1,4 +1,5 @@
 import { t as tr } from "../i18n";
+import { ABT06_ENABLED } from "../flags";
 
 /* Projektets två lägen: entreprenadformen och disciplinen.
  *
@@ -22,10 +23,13 @@ export const FALLBACK_DISCIPLINES: Discipline[] = [{ id: "vvs", name: "VVS", sta
 const STATUS_NOTE: Record<string, string> = { beta: "beta", planned: "kommer", later: "senare" };
 
 export function ContractFormChoice({ value, onChange, name = "contract" }: { value: string; onChange: (v: string) => void; name?: string }) {
+  // ABT 06 visas bara när funktionen är påslagen, eller för ett projekt som redan är ABT 06
+  const forms = CONTRACT_FORMS.filter((f) => f.id !== "ABT06" || ABT06_ENABLED || value === "ABT06");
+  if (forms.length === 1 && forms[0].id === value) return null;   // ett enda val att göra är inget val
   return (
     <fieldset className="choice">
       <legend>{tr("Entreprenadform")}</legend>
-      {CONTRACT_FORMS.map((f) => (
+      {forms.map((f) => (
         <label key={f.id} className={`choice-card${value === f.id ? " on" : ""}`}>
           <input type="radio" name={name} value={f.id} checked={value === f.id} onChange={() => onChange(f.id)} />
           <span><b>{tr(f.label)}</b><span className="muted small">{tr(f.lead)}</span></span>

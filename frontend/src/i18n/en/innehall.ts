@@ -267,8 +267,8 @@ export const innehall: Record<string, string> = {
   // --- funktionen: kalkylen -------------------------------------------------------------------------------
   "Kalkyl": "Costing",
   "Från mängd\ntill anbud": "From quantity\nto tender",
-  "Mängden är halva jobbet. Kalkylen tar rören, lägger på material, arbete och påslag, och gör ett anbud du kan granska i webbläsaren innan det lämnar huset — neutralt mot AB 04 och ABT 06.":
-    "The quantity is half the job. The costing takes the pipes, adds materials, labour and markup, and makes a tender you can review in the browser before it leaves the building — neutral between AB 04 and ABT 06.",
+  "Mängden är halva jobbet. Kalkylen tar rören, lägger på material, arbete och påslag, och gör ett anbud du kan granska i webbläsaren innan det lämnar huset — enligt AB 04.":
+    "The quantity is half the job. The costing takes the pipes, adds materials, labour and markup, and makes a tender you can review in the browser before it leaves the building — under AB 04.",
   "Material, arbete och påslag ovanpå mängden — och ett anbud att granska på skärmen.":
     "Materials, labour and markup on top of the quantity — and a tender to review on screen.",
   "priser per beteckning, som du kan flytta": "prices per designation, which you can move",
