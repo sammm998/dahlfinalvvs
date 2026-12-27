@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     # skriva sitt eget bevis för vilket konto som helst, adminkontot inräknat. Se `demand_a_real_secret()`.
     secret_key: str = DEV_SECRET
     access_token_minutes: int = 60 * 24
+    # Supabase Storage för underlagen. Sätts som miljövariabler (Railway): VVS_SUPABASE_URL och
+    # VVS_SUPABASE_SERVICE_KEY. Står de tomma används serverns egen disk som förut.
+    supabase_url: str = ""
+    supabase_service_key: str = ""
+    supabase_bucket: str = "underlag"
     worker_threads: int = 1
     run_determinism: bool = False
     # a wall-clock budget for one analysis; without it a single dense page holds the worker forever.
@@ -51,8 +56,13 @@ class Settings(BaseSettings):
     second_reader: bool | None = None
     label_audit: bool = False  # local PipeStudio label proposals; cannot change quantities
     cors_origins: str = "http://localhost:5173,http://localhost:8080"
-    # Lovable: förhandsvisningen (*.lovableproject.com, *.lovable.app) och sandlådan; utöka med egen domän vid behov
-    cors_origin_regex: str = r"https://([a-z0-9-]+\.)*(lovable\.app|lovableproject\.com|lovable\.dev)"
+    # Varifrån webbläsaren får anropa API:et. Lovables förhandsvisning (*.lovableproject.com,
+    # *.lovable.app, *.lovable.dev) och den publicerade domänen dahlai.se med underdomäner.
+    # Saknas en domän här blockerar webbläsaren anropet och användaren ser bara "Failed to fetch",
+    # vilket ser ut som att servern är nere. Fler domäner sätts med VVS_CORS_ORIGIN_REGEX.
+    cors_origin_regex: str = (
+        r"https://([a-z0-9-]+\.)*(lovable\.app|lovableproject\.com|lovable\.dev|dahlai\.se)"
+    )
     allow_registration: bool = True
     static_dir: str = ""          # built frontend (frontend/dist); served by the API when present
 

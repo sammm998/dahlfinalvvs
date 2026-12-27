@@ -1,0 +1,712 @@
+/* FX-lager: modern tech-look för portalen. Läggs sist, så det vinner över tidigare regler men ändrar inga siffror. */
+:root{--fx-glow:0 0 0 1px rgb(0 174 239/.25),0 10px 40px -12px rgb(0 174 239/.45)}
+@property --fx-a{syntax:"<angle>";inherits:false;initial-value:0deg}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.5;
+  background:radial-gradient(900px 500px at 85% -10%,rgb(0 174 239/.14),transparent 60%),
+             radial-gradient(700px 480px at -10% 110%,rgb(56 208 255/.10),transparent 60%)}
+body{-webkit-font-smoothing:antialiased}
+.card{transform-style:preserve-3d;will-change:transform}
+.card.tilt{transition:transform .35s var(--ease),box-shadow .35s var(--ease)}
+.card.tilt:hover{box-shadow:var(--fx-glow)}
+.card.tilt::before{opacity:.0}
+.card.tilt:hover::before{opacity:1;background:conic-gradient(from var(--fx-a),rgb(56 208 255/.0),rgb(56 208 255/.9),rgb(0 174 239/.0) 40%);
+  animation:fxSpin 3.2s linear infinite;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;padding:1px}
+@keyframes fxSpin{to{--fx-a:360deg}}
+/* uppladdning: när ett drop bearbetar filer visas en skanningslinje och en puls */
+.drop.busy{pointer-events:none;border-style:solid;border-color:var(--dahl);background:var(--card)}
+.drop.busy::before{content:"";position:absolute;left:0;right:0;height:2px;top:0;background:linear-gradient(90deg,transparent,#38d0ff,transparent);box-shadow:0 0 18px 4px rgb(56 208 255/.6);animation:fxScan 1.4s ease-in-out infinite}
+.drop{position:relative;overflow:hidden}
+.drop.busy .fxmsg{display:block}
+.fxmsg{display:none;margin-top:10px;font:600 13px var(--num,inherit);color:var(--acc,#00AEEF);letter-spacing:.02em}
+.fxmsg i{display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:8px;animation:fxBlink 1s steps(2,start) infinite}
+@keyframes fxScan{0%{top:0;opacity:0}10%{opacity:1}90%{opacity:1}100%{top:100%;opacity:0}}
+@keyframes fxBlink{to{visibility:hidden}}
+/* tomlägen och laddning: skelett i stället för tom yta */
+.fx-skel{position:relative;overflow:hidden;background:color-mix(in srgb,var(--card) 88%,var(--dahl) 12%);border-radius:10px;min-height:14px}
+.fx-skel::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgb(56 208 255/.22),transparent);transform:translateX(-100%);animation:fxShim 1.6s ease-in-out infinite}
+@keyframes fxShim{to{transform:translateX(100%)}}
+/* siffror räknar upp när de visas */
+.kpi .v{transition:color .3s}
+/* reducerad rörelse respekteras */
+@media (prefers-reduced-motion:reduce){.card.tilt:hover::before,.drop.busy::before,.fxmsg i,.fx-skel::after{animation:none!important}}
+
+/* ---------- tabeller: ingen klippning, sidoscroll när det behövs, läsbara siffror ---------- */
+.card.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.card.scroll>table{min-width:100%}
+.card.scroll thead th{position:sticky;top:0;z-index:1;background:var(--card);backdrop-filter:blur(6px)}
+table td,table th{white-space:normal}
+table td.n,table th.n,table td.r,table th.r{white-space:nowrap;font-variant-numeric:tabular-nums}
+table tbody tr{transition:background .18s var(--ease)}
+table tbody tr:hover td{background:light-dark(rgba(0,174,239,.06),rgba(0,174,239,.09))}
+
+/* ---------- responsiv: läsplatta och mobil ---------- */
+@media (max-width:1180px){main{padding:clamp(14px,2.2vw,28px)}}
+@media (max-width:900px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  main{padding:14px}
+  .btns{flex-wrap:wrap}
+  .head{flex-wrap:wrap;gap:10px}
+}
+@media (max-width:600px){
+  main{padding:10px}
+  .card{padding:12px}
+  h2{font-size:19px}
+  .kpi .v{font-size:clamp(20px,7vw,26px)}
+}
+
+/* =====================================================================
+   DESIGNLAGER: gemensam visuell stil för alla moduler. Ändrar bara utseende,
+   inte logik. Bygger på grundens variabler (--dahl, --card, --line, --ink ...).
+   ===================================================================== */
+
+/* bakgrund: djup och lätt rutnät, samma för alla moduler */
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.35;
+  background-image:linear-gradient(rgb(0 174 239/.05) 1px,transparent 1px),linear-gradient(90deg,rgb(0 174 239/.05) 1px,transparent 1px);
+  background-size:44px 44px;mask-image:radial-gradient(ellipse at 50% 0%,#000 30%,transparent 75%)}
+main,nav.side,.devbar{position:relative;z-index:1}
+
+/* kort: glas med tydligare kant och mjuk glöd vid hovring */
+.card{background:var(--glass);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh-2);
+  backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-filter:blur(14px) saturate(1.2);
+  transition:box-shadow .3s var(--ease),border-color .3s var(--ease),transform .3s var(--ease)}
+.card:hover{border-color:rgb(0 174 239/.35)}
+
+/* rubriker: tydlig hierarki med en accentlinje */
+h2{position:relative;padding-left:14px}
+h2::before{content:"";position:absolute;left:0;top:.18em;bottom:.18em;width:4px;border-radius:4px;
+  background:linear-gradient(180deg,var(--dahl2),var(--dahl));box-shadow:0 0 12px rgb(0 174 239/.55)}
+
+/* knappar: primär i gradient, sekundär i glas, tydlig fokusring */
+button,.btn{border-radius:12px;transition:transform .2s var(--ease),box-shadow .25s var(--ease),background .25s var(--ease),border-color .25s var(--ease)}
+button:hover:not(:disabled),.btn:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 6px 18px -8px rgb(0 174 239/.6)}
+button:active:not(:disabled){transform:translateY(0) scale(.985)}
+button.pri,.btn.pri{background:linear-gradient(135deg,var(--dahl2),var(--dahl));color:#00182a;border-color:transparent;font-weight:600}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--dahl);outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+
+/* fält */
+input,select,textarea{border-radius:10px;transition:border-color .2s,box-shadow .2s}
+input:focus,select:focus,textarea:focus{border-color:var(--dahl);box-shadow:0 0 0 3px rgb(0 174 239/.18);outline:none}
+
+/* nyckeltal */
+.kpi{background:var(--glass);border:1px solid var(--line);border-radius:var(--r);position:relative}
+.kpi::after{content:"";position:absolute;right:-30%;top:-40%;width:60%;height:180%;
+  background:radial-gradient(closest-side,rgb(0 174 239/.18),transparent);pointer-events:none;transition:transform .6s var(--ease)}
+.kpi:hover::after{transform:translate(-14%,6%)}
+
+/* tabeller: rubrikrad i gradient-tonad, rader med tunn avdelare */
+.card.scroll thead th,table thead th{background:light-dark(#eef5fa,#0d2232);color:var(--mute);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:700;border-bottom:1px solid var(--line)}
+table tbody td{border-bottom:1px solid var(--hair)}
+table tbody tr:last-child td{border-bottom:0}
+
+/* flikar: pill-stil med glöd på aktiv */
+.tabs{border-bottom:0;gap:6px;padding:4px;background:light-dark(rgba(255,255,255,.55),rgba(255,255,255,.03));border:1px solid var(--line);border-radius:14px;display:inline-flex;margin:16px 0}
+.tabs button,.tabs a{border:0;background:transparent;border-radius:10px;padding:7px 14px;box-shadow:none}
+.tabs button[aria-selected=true],.tabs .on,.tabs a.on{background:linear-gradient(135deg,var(--dahl2),var(--dahl));color:#00182a;box-shadow:0 4px 14px -6px rgb(0 174 239/.7)}
+
+/* märken och statusetiketter: mjukare och lite mer glans */
+.badge,.tag{border-radius:999px;backdrop-filter:blur(4px);font-weight:600;letter-spacing:.01em}
+
+/* navigation: tydligare aktiv markering med glöd och ikon-ram */
+nav.side a{border-radius:12px;transition:background .25s var(--ease),transform .25s var(--ease),color .25s}
+nav.side a:hover{transform:translateX(3px)}
+nav.side a[aria-current=page],nav.side a.on,nav.side a.active{background:linear-gradient(90deg,rgb(0 174 239/.22),rgb(0 174 239/.04));box-shadow:inset 3px 0 0 var(--dahl2),0 0 22px -8px rgb(0 174 239/.7)}
+nav.side .grp,nav.side .group-label{letter-spacing:.14em;opacity:.7}
+
+/* rörelse när moduler byts: mjuk in-tona */
+main>*{animation:fadeUp .5s var(--ease) both}
+main>*:nth-child(2){animation-delay:.05s}main>*:nth-child(3){animation-delay:.1s}main>*:nth-child(4){animation-delay:.15s}
+
+/* toast och dialoger: glas med glöd */
+.toast,[role=dialog],dialog{background:var(--glass);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh-3);backdrop-filter:blur(16px)}
+
+/* scrollbar som passar temat */
+*{scrollbar-width:thin;scrollbar-color:rgb(0 174 239/.4) transparent}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:rgb(0 174 239/.35);border-radius:10px;border:2px solid transparent;background-clip:padding-box}
+
+@media (prefers-reduced-motion:reduce){main>*,nav.side a,.kpi::after{animation:none!important;transition:none!important;transform:none!important}}
+
+/* semantiska status- och ytfärger: samma betydelse i ljust och mörkt läge */
+:root{--pos:light-dark(#067647,#6fd49a);--neg:light-dark(#b42318,#ff9d90);--warn:light-dark(#b54708,#f0b45a);
+  --surf-soft:light-dark(#f8fafc,#0d2232);--ink-strong:light-dark(#1d2939,#e9f2f8)}
+
+/* ---------- uppladdningsyta: tydligare inbjudan, samma i alla moduler ---------- */
+.drop{position:relative;overflow:hidden;padding:30px 24px;transition:border-color .25s var(--ease),transform .25s var(--ease),box-shadow .3s var(--ease)}
+.drop::after{content:"";position:absolute;inset:-40% -10% auto;height:120%;pointer-events:none;
+  background:radial-gradient(closest-side,rgb(0 174 239/.16),transparent);opacity:0;transition:opacity .35s var(--ease)}
+.drop:hover::after,.drop.over::after{opacity:1}
+.drop strong,.drop b{font-family:var(--display);font-size:16px;letter-spacing:-.01em}
+
+/* ---------- flaggor och noteringar: lugnare men tydligare ---------- */
+.flag{border-left-width:3px;border-radius:0 12px 12px 0;box-shadow:inset 1px 0 0 rgb(232 37 26/.25),var(--sh-1)}
+.note{border-left:3px solid var(--blue);background:var(--tint-blu);padding:12px 14px;border-radius:0 12px 12px 0;margin:8px 0}
+.ok{border-left:3px solid var(--green);background:var(--tint-grn);padding:12px 14px;border-radius:0 12px 12px 0;margin:8px 0}
+
+/* ---------- sidhuvud i modulerna ---------- */
+.head{align-items:flex-start;gap:14px;margin-bottom:4px}
+.head h2{margin-bottom:2px}
+
+/* ---------- detaljer som fälls ut ---------- */
+details.card summary{cursor:pointer;font-weight:600;padding:2px 0;list-style:none}
+details.card summary::-webkit-details-marker{display:none}
+details.card summary::before{content:"▸";display:inline-block;margin-right:8px;color:var(--dahl);transition:transform .2s var(--ease)}
+details.card[open] summary::before{transform:rotate(90deg)}
+
+/* =====================================================================
+   DJUP OCH KONTRAST. I ljust läge låg korten nästan vita mot en nästan vit
+   bakgrund, så allt såg platt ut. Arbetsytan får en djupare ton, korten blir
+   rena och lyfta, och nyckeltalen får tyngd.
+   ===================================================================== */
+body{background:
+  radial-gradient(1100px 600px at 88% -10%,rgb(0 174 239/.20),transparent 60%),
+  radial-gradient(900px 520px at -8% 8%,light-dark(rgb(0 24 42/.10),rgb(0 174 239/.12)),transparent 55%),
+  linear-gradient(180deg,light-dark(#dfe7ee,#070f17),light-dark(#cfdae4,#040a11)) fixed}
+
+/* kort: vita och tydligt lyfta mot den djupare ytan */
+.card{background:light-dark(#fff,rgba(16,34,49,.78));border:1px solid light-dark(rgba(12,42,66,.10),var(--line));
+  box-shadow:0 1px 2px rgb(6 20 33/.06),0 12px 28px -14px rgb(6 20 33/.30);padding:18px}
+.card:hover{box-shadow:0 1px 2px rgb(6 20 33/.07),0 20px 44px -18px rgb(6 20 33/.38),0 0 0 1px rgb(0 174 239/.22)}
+
+/* nyckeltal: egen tyngd, accentkant och stora siffror */
+.kpi{background:light-dark(#fff,rgba(16,34,49,.8));padding:18px 20px;
+  border-top:3px solid transparent;border-image:linear-gradient(90deg,var(--dahl2),var(--dahl)) 1;
+  border-radius:0 0 var(--r) var(--r)}
+.kpi .v{font-family:var(--display);font-size:clamp(28px,3vw,40px);font-weight:800;letter-spacing:-.03em;line-height:1}
+.kpi .l{font-size:12.5px;color:var(--mute);margin-top:6px;display:block}
+
+/* rubriker: större och tätare */
+h1{font-size:clamp(30px,3.6vw,44px);letter-spacing:-.03em}
+h2{font-size:24px;letter-spacing:-.02em}
+h2::before{width:5px}
+
+/* tabeller: rubrikraden tydligt avskild, luftigare rader */
+table thead th,.card.scroll thead th{padding:10px 12px;background:light-dark(#f1f6fa,#0d2232)}
+table td{padding:11px 12px}
+
+/* uppladdningsytan: tydligare yta i ljust läge */
+.drop{background:light-dark(rgba(0,174,239,.05),rgba(0,174,239,.07));border-width:2px}
+
+/* luft mellan modulens block */
+main>.card,main>.grid,main>.tabs{margin-bottom:20px}
+
+/* =====================================================================
+   REN VIT ARBETSYTA i ljust läge. Den blå tonen i bakgrunden togs bort;
+   korten skiljs i stället med kant och mjuk skugga. Blått finns kvar som
+   accent (rubriker, aktivt läge, nyckeltal). Mörkt läge förblir mörkt.
+   ===================================================================== */
+body{background:light-dark(#fff,
+  linear-gradient(180deg,#070f17,#040a11)) !important;background-attachment:fixed}
+body::before{display:none}
+body::after{display:none}
+
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme=light]) body::after{display:block;opacity:.25}
+}
+:root[data-theme=dark] body::after{display:block;opacity:.25}
+
+/* kort mot vit yta: tydlig neutral kant, mjuk skugga, ingen färgton */
+.card{background:light-dark(#fff,rgba(16,34,49,.78));
+  border:1px solid light-dark(#e3e9ef,var(--line));
+  box-shadow:light-dark(0 1px 2px rgb(16 24 40/.04),0 1px 2px rgb(6 20 33/.06)),
+             light-dark(0 8px 24px -16px rgb(16 24 40/.28),0 12px 28px -14px rgb(6 20 33/.30))}
+.card:hover{border-color:light-dark(#cfd9e2,rgb(0 174 239/.35));
+  box-shadow:light-dark(0 2px 4px rgb(16 24 40/.05),0 1px 2px rgb(6 20 33/.07)),
+             light-dark(0 14px 32px -18px rgb(16 24 40/.34),0 20px 44px -18px rgb(6 20 33/.38))}
+
+/* nyckeltal: vit yta, accenten kvar som tunn linje överst */
+.kpi{background:light-dark(#fff,rgba(16,34,49,.8));border:1px solid light-dark(#e3e9ef,var(--line));border-top:3px solid transparent}
+
+/* uppladdningsytan: neutral i ljust läge */
+.drop{background:light-dark(#fafcfd,rgba(0,174,239,.07));border-color:light-dark(#c8d6e2,color-mix(in srgb,var(--dahl) 55%,var(--line)))}
+.drop:hover,.drop.over{border-color:var(--dahl)}
+.drop::after{display:none}
+
+/* tabellrubrik: neutral grå i ljust läge */
+table thead th,.card.scroll thead th{background:light-dark(#f7f9fb,#0d2232)}
+table tbody tr:hover td{background:light-dark(#f7fafc,rgba(0,174,239,.09))}
+
+/* ---------- rörelse: lutning, mjuk återgång och in-tona med djup ---------- */
+.kpi,.card.tilt,.card.lift{transform-style:preserve-3d;will-change:transform;
+  transition:transform .35s var(--ease),box-shadow .3s var(--ease),border-color .3s var(--ease)}
+.kpi:hover{box-shadow:0 2px 6px rgb(16 24 40/.06),0 22px 44px -20px rgb(16 24 40/.40)}
+.kpi .v{display:block;font-variant-numeric:tabular-nums}
+
+@keyframes fxIn{from{opacity:0;transform:perspective(1000px) translateY(14px) rotateX(5deg)}to{opacity:1;transform:none}}
+main>*{animation:fxIn .55s var(--ease) both}
+.grid>.card,.grid>.kpi{animation:fxIn .5s var(--ease) both}
+.grid>*:nth-child(2){animation-delay:.06s}.grid>*:nth-child(3){animation-delay:.12s}
+.grid>*:nth-child(4){animation-delay:.18s}.grid>*:nth-child(5){animation-delay:.24s}
+
+@media (prefers-reduced-motion:reduce){
+  .kpi,.card.tilt,.card.lift,main>*,.grid>*{animation:none!important;transition:none!important;transform:none!important}
+}
+
+/* ---------- analysvy vid uppladdning: filerna som kort i 3D med skanningsstråle ---------- */
+.drop.analyzing{min-height:260px}
+.fxan{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;border-radius:inherit;overflow:hidden;
+  background:light-dark(rgba(255,255,255,.96),rgba(7,20,31,.96));backdrop-filter:blur(6px)}
+.fxan::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
+  background-image:linear-gradient(rgb(0 174 239/.10) 1px,transparent 1px),linear-gradient(90deg,rgb(0 174 239/.10) 1px,transparent 1px);
+  background-size:26px 26px}
+.fxan-stage{position:relative;flex:1;display:flex;align-items:center;justify-content:center;
+  perspective:1000px;perspective-origin:50% 45%}
+.fxan-sheet{position:absolute;width:min(46%,210px);padding:12px 14px;border-radius:12px;
+  background:light-dark(#fff,#0f2231);border:1px solid light-dark(#dbe4ec,#20394b);
+  box-shadow:0 10px 30px -14px rgb(6 20 33/.45);text-align:left;
+  transform:translateX(calc((var(--i) - 1.2) * 30px)) translateZ(calc(var(--i) * -34px)) rotateY(-22deg) rotateX(6deg);
+  animation:fxanFloat 3.6s var(--ease) infinite alternate;animation-delay:calc(var(--i) * .22s)}
+.fxan-sheet b{display:block;font:700 11px var(--text);color:var(--dahl);letter-spacing:.08em;text-transform:uppercase}
+.fxan-sheet span{display:block;font-size:12.5px;margin:3px 0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fxan-sheet em{font-style:normal;font-size:11.5px;color:var(--mute)}
+@keyframes fxanFloat{
+  from{transform:translateX(calc((var(--i) - 1.2) * 30px)) translateZ(calc(var(--i) * -34px)) rotateY(-22deg) rotateX(6deg) translateY(0)}
+  to{transform:translateX(calc((var(--i) - 1.2) * 30px)) translateZ(calc(var(--i) * -34px)) rotateY(-14deg) rotateX(2deg) translateY(-10px)}}
+.fxan-more{position:absolute;right:14%;bottom:18%;font-size:12px;color:var(--mute)}
+.fxan-beam{position:absolute;left:0;right:0;height:120px;pointer-events:none;
+  background:linear-gradient(transparent,rgb(0 174 239/.28),transparent);animation:fxanScan 2.2s linear infinite}
+@keyframes fxanScan{from{top:-120px}to{top:100%}}
+.fxan-cap{position:relative;padding:12px 16px 16px;text-align:center}
+.fxan-cap strong{display:block;font-family:var(--display);font-size:16px}
+.fxan-step{display:block;font-size:13px;color:var(--mute);margin-top:3px}
+.fxan-step::after{content:" …"}
+.fxan.still .fxan-sheet,.fxan.still .fxan-beam{animation:none}
+@media (prefers-reduced-motion:reduce){.fxan-sheet,.fxan-beam{animation:none!important}}
+
+/* =====================================================================
+   KALKYO-UTTRYCK. Mörkt läge blir helsvart med wireframe-känsla; ljust läge
+   förblir vitt för tabellarbete. Typografi, luft, numrerade avsnitt och
+   pillerknappar gäller i båda lägena.
+   ===================================================================== */
+
+/* ---------- mörkt läge: ren svart med tunt rutnät ---------- */
+body{background:light-dark(#fff,#000) !important}
+:root[data-theme=dark] body::after,
+:root[data-theme=dark] body::before{display:none}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) body::after,:root:not([data-theme=light]) body::before{display:none}}
+:root[data-theme=dark]{--card:#0a0a0a;--glass:rgba(10,10,10,.86);--line:#1c1c1c;--hair:#141414;
+  --bg:#000;--bg2:#050505;--panel:#070707;--ink:#f2f4f6;--mute:#8b9298;--surf-soft:#0c0c0c}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--card:#0a0a0a;--glass:rgba(10,10,10,.86);
+  --line:#1c1c1c;--hair:#141414;--bg:#000;--bg2:#050505;--panel:#070707;--ink:#f2f4f6;--mute:#8b9298;--surf-soft:#0c0c0c}}
+
+/* wireframe-rutnät som bara syns i mörkt läge */
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;display:none;
+  background-image:linear-gradient(rgba(90,140,200,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(90,140,200,.07) 1px,transparent 1px);
+  background-size:64px 64px;mask-image:radial-gradient(ellipse at 50% 20%,#000 20%,transparent 78%)}
+:root[data-theme=dark] body::after{display:block}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) body::after{display:block}}
+
+:root[data-theme=dark] .card,:root[data-theme=dark] .kpi{background:#0a0a0a;border-color:#1c1c1c;box-shadow:none}
+:root[data-theme=dark] .card:hover{border-color:rgb(0 174 239/.4);box-shadow:0 0 0 1px rgb(0 174 239/.18)}
+:root[data-theme=dark] nav.side{background:#000;border-right:1px solid #161616}
+:root[data-theme=dark] table thead th{background:#0c0c0c;color:#7c858c}
+:root[data-theme=dark] table tbody tr:hover td{background:rgba(0,174,239,.07)}
+
+/* ---------- typografi: stora rubriker, tajt avstånd, mycket luft ---------- */
+h1{font-size:clamp(34px,4.6vw,58px);letter-spacing:-.04em;line-height:.98;font-weight:800}
+h2{font-size:clamp(22px,2.2vw,30px);letter-spacing:-.03em;line-height:1.04;font-weight:800}
+h3{font-size:15px;letter-spacing:-.01em;font-weight:700}
+main{padding:clamp(22px,3.4vw,52px) clamp(18px,3vw,44px)}
+main>.card,main>.grid,main>.tabs{margin-bottom:26px}
+.card{padding:clamp(16px,1.6vw,24px)}
+.head{margin-bottom:10px}
+p,.mute{max-width:78ch}
+
+/* liten versal etikett med brett teckenavstånd, som Kalkyos "KALKYL FÖR TOTALENTREPRENAD" */
+.head .mute:first-of-type,nav.side .grp{text-transform:uppercase;letter-spacing:.16em;font-size:10.5px;font-weight:700}
+
+/* ---------- numrerade avsnitt: 01, 02, 03 i kanten ---------- */
+main{counter-reset:avsnitt}
+main>.card>h3:first-child{counter-increment:avsnitt;display:flex;align-items:baseline;gap:12px}
+main>.card>h3:first-child::before{content:counter(avsnitt,decimal-leading-zero);
+  font:700 11px var(--num);letter-spacing:.1em;color:var(--dahl);flex:none}
+
+/* ---------- pillerknappar ---------- */
+button,.btn{border-radius:999px;padding:9px 20px;font-weight:600;letter-spacing:-.005em}
+button.pri,.btn.pri{background:linear-gradient(135deg,var(--dahl2),var(--dahl));color:#00182a;border-color:transparent}
+:root[data-theme=dark] button:not(.pri):not(:disabled),
+:root[data-theme=dark] .btn:not(.pri){background:transparent;border-color:#2a2a2a;color:var(--ink)}
+:root[data-theme=dark] button:not(.pri):hover:not(:disabled){border-color:#4a4a4a}
+.tabs{border-radius:999px}
+.tabs button,.tabs a{border-radius:999px}
+input,select,textarea{border-radius:999px;padding-inline:14px}
+textarea{border-radius:16px}
+
+/* ---------- wireframe: tunna linjer i blått och gult på mörkt ---------- */
+:root[data-theme=dark] .fxan{background:rgba(0,0,0,.96)}
+:root[data-theme=dark] .fxan-sheet{background:#070707;border-color:#1e2a34;box-shadow:0 0 0 1px rgba(90,140,200,.10)}
+:root[data-theme=dark] .fxan-sheet b{color:#ffd400}
+:root[data-theme=dark] .fxan::before{background-image:linear-gradient(rgba(90,140,200,.12) 1px,transparent 1px),linear-gradient(90deg,rgba(90,140,200,.12) 1px,transparent 1px)}
+:root[data-theme=dark] .drop{background:rgba(0,174,239,.04);border-color:#243240}
+
+/* ---------- temaväxel i sidomenyn ---------- */
+/* Knappen sitter på den mörka sidomenyn i båda lägena, så den har egna färger.
+   Utan dem ärvde den knappens vita hovringsbakgrund och ljus text blev osynlig. */
+.temavxl{display:flex;align-items:center;gap:10px;width:100%;margin-top:18px;padding:10px 14px;
+  background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.18);color:#dce7f0;font-size:13px;
+  border-radius:999px;cursor:pointer;min-height:40px}
+.temavxl:hover,.temavxl:hover:not(:disabled){background:rgba(255,255,255,.16);border-color:var(--dahl2);
+  color:#fff;transform:none;box-shadow:none}
+.temavxl:focus-visible{outline:2px solid var(--dahl2);outline-offset:2px}
+.temavxl .tvi{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid currentColor;
+  background:linear-gradient(90deg,currentColor 50%,transparent 50%)}
+.temavxl[data-lage=light] .tvi{background:currentColor}
+.temavxl[data-lage=dark] .tvi{background:transparent}
+@media(max-width:900px){.temavxl{width:auto;margin:0 0 0 auto;padding:8px 12px}.temavxl .tvt{display:none}}
+
+/* =====================================================================
+   MÖRKT LÄGE: explicita färger. Tidigare lutade sig reglerna mot variabler
+   och light-dark(), och då blev rubriker och knapptext nästan osynliga.
+   Varje regel skrivs för både den valda inställningen och systemets.
+   ===================================================================== */
+:root[data-theme=dark],
+:root[data-theme=dark] body{background:#000;color:#f2f4f6}
+
+:root[data-theme=dark] h1,
+:root[data-theme=dark] h2,
+:root[data-theme=dark] h3,
+:root[data-theme=dark] h4{color:#f7f9fa}
+:root[data-theme=dark] p,
+:root[data-theme=dark] td,
+:root[data-theme=dark] li,
+:root[data-theme=dark] label,
+:root[data-theme=dark] .card{color:#e4e8eb}
+:root[data-theme=dark] .mute,
+:root[data-theme=dark] .small,
+:root[data-theme=dark] th{color:#949aa0}
+:root[data-theme=dark] a{color:#5fd0ff}
+
+/* knappar: konturerad som standard, vit fylld som primär */
+:root[data-theme=dark] button,
+:root[data-theme=dark] .btn{background:transparent;border:1px solid #2e2e2e;color:#f2f4f6}
+:root[data-theme=dark] button:hover:not(:disabled),
+:root[data-theme=dark] .btn:hover{background:#0e0e0e;border-color:#4a4a4a;color:#fff}
+:root[data-theme=dark] button.pri,
+:root[data-theme=dark] .btn.pri,
+:root[data-theme=dark] .tabs button.on,
+:root[data-theme=dark] .tabs button[aria-selected=true],
+:root[data-theme=dark] .tabs a.on{background:#fff;color:#000;border-color:#fff;font-weight:700}
+:root[data-theme=dark] button.pri:hover:not(:disabled){background:#e6e6e6;color:#000}
+:root[data-theme=dark] .tabs{background:#0a0a0a;border-color:#1c1c1c}
+:root[data-theme=dark] .tabs button{color:#949aa0;border:0}
+:root[data-theme=dark] .tabs button:hover{color:#f2f4f6;background:#141414}
+
+/* fält */
+:root[data-theme=dark] input,
+:root[data-theme=dark] select,
+:root[data-theme=dark] textarea{background:#070707;color:#f2f4f6;border:1px solid #232323}
+:root[data-theme=dark] input::placeholder,
+:root[data-theme=dark] textarea::placeholder{color:#6d7479}
+
+/* nyckeltal: vit siffra utan gradient, som Kalkyo */
+:root[data-theme=dark] .kpi .v{background:none;-webkit-background-clip:border-box;background-clip:border-box;
+  -webkit-text-fill-color:#fff;color:#fff}
+:root[data-theme=dark] .kpi .l{color:#949aa0}
+
+/* märken, flaggor och noteringar */
+:root[data-theme=dark] .badge{background:#141414;color:#c9ced3;border:1px solid #242424}
+:root[data-theme=dark] .flag{background:#1a0e0d;border-left-color:#e8251a;color:#f3d6d3}
+:root[data-theme=dark] .note{background:#06202e;border-left-color:#1f6fd1;color:#cfe4f2}
+:root[data-theme=dark] .ok{background:#07200f;border-left-color:#1e9e5a;color:#cfe9da}
+:root[data-theme=dark] .t-ok{background:#07200f;color:#6fd49a}
+:root[data-theme=dark] .t-warn{background:#1d1606;color:#f0b45a}
+:root[data-theme=dark] .t-bad{background:#1a0e0d;color:#ff9d90}
+:root[data-theme=dark] .t-info{background:#06202e;color:#5fd0ff}
+
+/* utvecklingsraden högst upp */
+:root[data-theme=dark] .devbar{background:#15120a;border-bottom:1px solid #2a2415;color:#e8c983}
+:root[data-theme=dark] .devbar b{color:#ffd400}
+:root[data-theme=dark] .devbar a{color:#ffd400}
+
+/* uppladdningsytan och analysvyn */
+:root[data-theme=dark] .drop{background:rgba(0,174,239,.04);border-color:#243240;color:#e4e8eb}
+:root[data-theme=dark] .drop b,:root[data-theme=dark] .drop strong{color:#f7f9fa}
+
+/* temaväxeln */
+:root[data-theme=dark] .temavxl{background:rgba(255,255,255,.05);border-color:#2e2e2e;color:#dce7f0}
+:root[data-theme=dark] .temavxl:hover{background:rgba(255,255,255,.12);color:#fff}
+
+@media (prefers-color-scheme:dark){
+/* =====================================================================
+   SAMMA REGLER när systemet står i mörkt läge och inget val gjorts. Tidigare lutade sig reglerna mot variabler
+   och light-dark(), och då blev rubriker och knapptext nästan osynliga.
+   Varje regel skrivs för både den valda inställningen och systemets.
+   ===================================================================== */
+:root:not([data-theme=light]),
+:root:not([data-theme=light]) body{background:#000;color:#f2f4f6}
+
+:root:not([data-theme=light]) h1,
+:root:not([data-theme=light]) h2,
+:root:not([data-theme=light]) h3,
+:root:not([data-theme=light]) h4{color:#f7f9fa}
+:root:not([data-theme=light]) p,
+:root:not([data-theme=light]) td,
+:root:not([data-theme=light]) li,
+:root:not([data-theme=light]) label,
+:root:not([data-theme=light]) .card{color:#e4e8eb}
+:root:not([data-theme=light]) .mute,
+:root:not([data-theme=light]) .small,
+:root:not([data-theme=light]) th{color:#949aa0}
+:root:not([data-theme=light]) a{color:#5fd0ff}
+
+/* knappar: konturerad som standard, vit fylld som primär */
+:root:not([data-theme=light]) button,
+:root:not([data-theme=light]) .btn{background:transparent;border:1px solid #2e2e2e;color:#f2f4f6}
+:root:not([data-theme=light]) button:hover:not(:disabled),
+:root:not([data-theme=light]) .btn:hover{background:#0e0e0e;border-color:#4a4a4a;color:#fff}
+:root:not([data-theme=light]) button.pri,
+:root:not([data-theme=light]) .btn.pri,
+:root:not([data-theme=light]) .tabs button.on,
+:root:not([data-theme=light]) .tabs button[aria-selected=true],
+:root:not([data-theme=light]) .tabs a.on{background:#fff;color:#000;border-color:#fff;font-weight:700}
+:root:not([data-theme=light]) button.pri:hover:not(:disabled){background:#e6e6e6;color:#000}
+:root:not([data-theme=light]) .tabs{background:#0a0a0a;border-color:#1c1c1c}
+:root:not([data-theme=light]) .tabs button{color:#949aa0;border:0}
+:root:not([data-theme=light]) .tabs button:hover{color:#f2f4f6;background:#141414}
+
+/* fält */
+:root:not([data-theme=light]) input,
+:root:not([data-theme=light]) select,
+:root:not([data-theme=light]) textarea{background:#070707;color:#f2f4f6;border:1px solid #232323}
+:root:not([data-theme=light]) input::placeholder,
+:root:not([data-theme=light]) textarea::placeholder{color:#6d7479}
+
+/* nyckeltal: vit siffra utan gradient, som Kalkyo */
+:root:not([data-theme=light]) .kpi .v{background:none;-webkit-background-clip:border-box;background-clip:border-box;
+  -webkit-text-fill-color:#fff;color:#fff}
+:root:not([data-theme=light]) .kpi .l{color:#949aa0}
+
+/* märken, flaggor och noteringar */
+:root:not([data-theme=light]) .badge{background:#141414;color:#c9ced3;border:1px solid #242424}
+:root:not([data-theme=light]) .flag{background:#1a0e0d;border-left-color:#e8251a;color:#f3d6d3}
+:root:not([data-theme=light]) .note{background:#06202e;border-left-color:#1f6fd1;color:#cfe4f2}
+:root:not([data-theme=light]) .ok{background:#07200f;border-left-color:#1e9e5a;color:#cfe9da}
+:root:not([data-theme=light]) .t-ok{background:#07200f;color:#6fd49a}
+:root:not([data-theme=light]) .t-warn{background:#1d1606;color:#f0b45a}
+:root:not([data-theme=light]) .t-bad{background:#1a0e0d;color:#ff9d90}
+:root:not([data-theme=light]) .t-info{background:#06202e;color:#5fd0ff}
+
+/* utvecklingsraden högst upp */
+:root:not([data-theme=light]) .devbar{background:#15120a;border-bottom:1px solid #2a2415;color:#e8c983}
+:root:not([data-theme=light]) .devbar b{color:#ffd400}
+:root:not([data-theme=light]) .devbar a{color:#ffd400}
+
+/* uppladdningsytan och analysvyn */
+:root:not([data-theme=light]) .drop{background:rgba(0,174,239,.04);border-color:#243240;color:#e4e8eb}
+:root:not([data-theme=light]) .drop b,:root:not([data-theme=light]) .drop strong{color:#f7f9fa}
+
+/* temaväxeln */
+:root:not([data-theme=light]) .temavxl{border-color:#2e2e2e;color:#cfe0ec}
+
+}
+
+/* =====================================================================
+   SISTA ORDET OM FÄRGERNA. Reglerna ovan kunde överskuggas av portalens
+   grundstil i vissa lägen. Här sätts texten fast, och den utgår från
+   färdiga värden i stället för variabler som kan falla bort.
+   ===================================================================== */
+:root[data-theme=dark] main h1,:root[data-theme=dark] main h2,
+:root[data-theme=dark] main h3,:root[data-theme=dark] main h4,
+:root[data-theme=dark] .head h1,:root[data-theme=dark] .head h2{color:#f7f9fa !important}
+:root[data-theme=dark] main,:root[data-theme=dark] main p,
+:root[data-theme=dark] main li,:root[data-theme=dark] main td,
+:root[data-theme=dark] main label,:root[data-theme=dark] main span{color:#e4e8eb}
+:root[data-theme=dark] main .mute,:root[data-theme=dark] .head p,
+:root[data-theme=dark] main .small,:root[data-theme=dark] main th{color:#9aa1a7 !important}
+:root[data-theme=dark] main button,:root[data-theme=dark] main .btn{color:#f2f4f6 !important}
+:root[data-theme=dark] main button.pri,:root[data-theme=dark] main .btn.pri,
+:root[data-theme=dark] .tabs button.on{color:#000 !important}
+
+:root[data-theme=light] main h1,:root[data-theme=light] main h2,
+:root[data-theme=light] main h3,:root[data-theme=light] main h4{color:#0a1a27 !important}
+:root[data-theme=light] main,:root[data-theme=light] main p,
+:root[data-theme=light] main li,:root[data-theme=light] main td,
+:root[data-theme=light] main label{color:#15202b}
+:root[data-theme=light] main button,:root[data-theme=light] main .btn{color:#15202b !important}
+:root[data-theme=light] main button.pri,:root[data-theme=light] main .btn.pri{color:#00182a !important}
+:root[data-theme=light] body{background:#fff !important}
+
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme=light]) main h1,:root:not([data-theme=light]) main h2,
+  :root:not([data-theme=light]) main h3,:root:not([data-theme=light]) main h4{color:#f7f9fa !important}
+  :root:not([data-theme=light]) main button,:root:not([data-theme=light]) main .btn{color:#f2f4f6 !important}
+  :root:not([data-theme=light]) main button.pri,:root:not([data-theme=light]) .tabs button.on{color:#000 !important}
+}
+
+/* ---------- sidomenyn ----------
+   Portalen körs i en iframe som är lika hög som sitt innehåll. Då finns ingen egen vy att
+   fästa mot, så height:100vh gjorde att menyn tog slut mitt på sidan. I stället får menyn
+   växa med hela sidan, medan innehållet i den fäster högst upp när man rullar. */
+nav.side{display:block;height:auto;min-height:100vh;max-height:none;overflow:visible;
+  align-self:stretch;padding:0;background:#00182a;border-right:1px solid rgba(255,255,255,.08)}
+:root[data-theme=dark] nav.side{background:#000;border-right-color:#161616}
+nav.side .navinner{position:sticky;top:0;max-height:100vh;overflow-y:auto;overscroll-behavior:contain;
+  display:flex;flex-direction:column;padding:18px 14px 24px;scrollbar-width:thin}
+nav.side .navinner>.temavxl{margin-top:auto}
+.app{align-items:stretch}
+
+@media(max-width:900px){
+  nav.side{min-height:0;position:sticky;top:0;z-index:12}
+  nav.side .navinner{position:static;max-height:none;overflow:visible;flex-direction:row;
+    align-items:center;gap:4px;padding:8px 10px;overflow-x:auto}
+  nav.side .navinner>.temavxl{margin:0 0 0 auto}
+}
+
+/* =====================================================================
+   IN-TONINGEN FÅR INTE KUNNA FASTNA. Med fill-mode "both" ligger blocken
+   kvar på opacity 0 om animationen aldrig startar eller avbryts – då blir
+   rubrik, text och knappramar nästan osynliga. Nu är utgångsläget alltid
+   fullt synligt, och animationen rör bara förflyttningen.
+   ===================================================================== */
+@keyframes fxIn{from{opacity:.001;transform:translateY(12px)}to{opacity:1;transform:none}}
+main>*,.grid>.card,.grid>.kpi{animation-fill-mode:none !important;opacity:1 !important}
+main>*{animation:fxIn .45s var(--ease)}
+.grid>.card,.grid>.kpi{animation:fxIn .4s var(--ease)}
+main>*:nth-child(2),main>*:nth-child(3),main>*:nth-child(4),
+.grid>*:nth-child(2),.grid>*:nth-child(3),.grid>*:nth-child(4),.grid>*:nth-child(5){animation-delay:0s}
+@media (prefers-reduced-motion:reduce){main>*,.grid>*{animation:none !important;opacity:1 !important}}
+
+/* ---------- formulärdialog (APP.form) ---------- */
+dialog.dlg{
+  border:0;padding:0;border-radius:16px;max-width:min(560px,92vw);width:100%;
+  background:light-dark(#fff,#0b0b0b);color:light-dark(#0b1b2b,#f2f2f2);
+  box-shadow:0 24px 70px rgba(0,0,0,.34);
+}
+:root[data-theme=dark] dialog.dlg{background:#0b0b0b;color:#f2f2f2;border:1px solid #1d1d1d}
+dialog.dlg::backdrop{background:rgba(2,10,20,.55);backdrop-filter:blur(3px)}
+dialog.dlg form{padding:22px 24px 18px;display:block}
+dialog.dlg h3{margin:0 0 4px;font-size:1.22rem;letter-spacing:-.015em}
+dialog.dlg>form>p.small{margin:0 0 14px}
+.dlgf{display:flex;flex-direction:column;gap:13px;margin:14px 0 4px}
+.dlgr{display:flex;flex-direction:column;gap:5px}
+.dlgr>span:first-child{font-size:.84rem;font-weight:600;letter-spacing:.01em}
+.dlgr.rad{flex-direction:row-reverse;align-items:center;justify-content:flex-end;gap:9px}
+.dlgr.rad>span:first-child{font-weight:500}
+.dlgr input,.dlgr select,.dlgr textarea{
+  width:100%;padding:9px 11px;border-radius:9px;font:inherit;
+  border:1px solid light-dark(#d4dde6,#262626);
+  background:light-dark(#fff,#111);color:inherit;
+}
+.dlgr input[type=checkbox]{width:auto;accent-color:#0077c8}
+.dlgr input:focus,.dlgr select:focus,.dlgr textarea:focus{outline:2px solid #0077c8;outline-offset:1px;border-color:#0077c8}
+.dlgr .req{color:#c8102e}
+.dlgfel{margin:12px 0 0;padding:9px 11px;border-radius:9px;color:#c8102e;
+  background:light-dark(#fdeaec,#2a1114);border:1px solid light-dark(#f3c3c9,#4a1c22)}
+.dlgk{display:flex;justify-content:flex-end;gap:9px;margin-top:20px}
+.dlgk button{padding:9px 17px;border-radius:999px;font:inherit;font-weight:600;cursor:pointer;border:1px solid transparent}
+.dlgk .ghost{background:transparent;border-color:light-dark(#d4dde6,#2b2b2b);color:inherit}
+.dlgk .ghost:hover{background:light-dark(#f1f5f9,#161616)}
+.dlgk .pri{background:#0077c8;color:#fff}
+.dlgk .pri:hover{background:#0069b0}
+@media (max-width:520px){ .dlgk{flex-direction:column-reverse} .dlgk button{width:100%} }
+
+/* ---------- intern chatt ---------- */
+.chatt{display:grid;grid-template-columns:260px 1fr;gap:16px;align-items:start;margin-top:12px}
+@media (max-width:900px){ .chatt{grid-template-columns:1fr} }
+.ch-lista{background:light-dark(#fff,#0b0b0b);border:1px solid light-dark(#e3eaf1,#1d1d1d);border-radius:14px;padding:12px}
+.ch-rub{font-size:.72rem;letter-spacing:.09em;text-transform:uppercase;color:light-dark(#64748b,#8a8a8a);margin:0 0 7px 2px}
+.ch-k{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;padding:9px 10px;border-radius:10px;
+  border:1px solid transparent;background:transparent;color:inherit;cursor:pointer;font:inherit;margin-bottom:3px}
+.ch-k:hover{background:light-dark(#f1f5f9,#151515)}
+.ch-k.pa{background:light-dark(#e8f3fb,#0e1b25);border-color:#0077c8}
+.ch-sist{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.ch-a{display:flex;gap:8px;align-items:flex-start;padding:7px 8px;border-radius:10px}
+.ch-a span:last-child{display:flex;flex-direction:column;line-height:1.25}
+.ch-em{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;flex:0 0 26px;font-size:.95rem}
+.ch-rum{display:flex;flex-direction:column;min-height:62vh;background:light-dark(#fff,#0b0b0b);
+  border:1px solid light-dark(#e3eaf1,#1d1d1d);border-radius:14px;overflow:hidden}
+.ch-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:13px 16px;
+  border-bottom:1px solid light-dark(#e9eef4,#1a1a1a)}
+.ch-med{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.ch-chip{font-size:.74rem;padding:2px 9px;border-radius:999px;background:light-dark(#f1f5f9,#161616);
+  border:1px solid light-dark(#e3eaf1,#242424)}
+.ch-chip.agent{background:color-mix(in srgb,var(--f) 14%,transparent);border-color:color-mix(in srgb,var(--f) 42%,transparent)}
+.ch-flode{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:13px;max-height:58vh}
+.ch-m{display:flex;gap:10px}
+.ch-av{width:30px;height:30px;border-radius:9px;flex:0 0 30px;display:grid;place-items:center;font-size:.78rem;
+  font-weight:700;background:light-dark(#e8f3fb,#13202a);color:#0077c8}
+.ch-h{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.ch-bot{font-size:.64rem;letter-spacing:.07em;text-transform:uppercase;padding:1px 6px;border-radius:999px;
+  background:light-dark(#eef2f7,#1a1a1a);color:light-dark(#64748b,#9a9a9a)}
+.ch-t{white-space:pre-wrap;line-height:1.5;margin-top:2px}
+.ch-sys{text-align:center;padding:3px 0}
+.tagg{background:light-dark(#e8f3fb,#102029);color:#0077c8;border-radius:5px;padding:0 4px;font-weight:600}
+.tagg.agent{background:light-dark(#f3ecff,#1a1226);color:#7c3aed}
+.ch-vt{margin-top:7px;border:1px solid light-dark(#e3eaf1,#242424);border-radius:9px;background:light-dark(#f8fafc,#101010)}
+.ch-vt.fel{border-color:light-dark(#f3c3c9,#4a1c22)}
+.ch-vt summary{cursor:pointer;padding:6px 10px;font-size:.8rem}
+.ch-vt pre{margin:0;padding:0 10px 9px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+.ch-vt button{margin:0 10px 10px}
+.ch-skriv{display:flex;gap:9px;padding:12px 14px;border-top:1px solid light-dark(#e9eef4,#1a1a1a);align-items:flex-end}
+.ch-skriv textarea{flex:1;resize:vertical;padding:9px 11px;border-radius:10px;font:inherit;
+  border:1px solid light-dark(#d4dde6,#262626);background:light-dark(#fff,#111);color:inherit}
+.ch-skriv textarea:focus{outline:2px solid #0077c8;outline-offset:1px;border-color:#0077c8}
+.ch-skriv button{padding:9px 18px;border-radius:999px;border:0;background:#0077c8;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.ch-tom{display:grid;place-items:center;min-height:40vh;padding:24px;text-align:center}
+
+/* En note med löpande text: flex gör varje textnod till ett eget objekt, så raderna
+   lägger sig bredvid varandra i stället för att flyta. Prosa-varianten är ett vanligt block. */
+.note.prosa{display:block;line-height:1.55}
+.note.prosa .mono{display:inline;word-break:break-all}
+
+/* ---------- live-vy för mängdning av ritning ---------- */
+.lm-box{margin:14px 0}
+.lm{display:flex;flex-direction:column;gap:12px;align-items:center;padding:14px;border-radius:14px;
+  background:light-dark(#f8fafc,#0b0b0b);border:1px solid light-dark(#e3eaf1,#1d1d1d)}
+.lm-scen{position:relative;max-width:100%;border-radius:10px;overflow:hidden;
+  box-shadow:0 10px 36px -14px rgba(2,12,27,.4);background:#fff}
+.lm-scen canvas{position:absolute;inset:0;display:block}
+.lm-scen canvas:first-child{position:relative;opacity:0;transition:opacity .35s var(--ease)}
+.lm-scen canvas:first-child.lm-in{opacity:1}
+.lm-panel{width:100%;max-width:960px;display:flex;flex-direction:column;gap:9px}
+.lm-steg{font-size:.92rem;font-weight:600;min-height:1.3em}
+.lm-tal{display:flex;gap:26px;flex-wrap:wrap}
+.lm-tal div{display:flex;flex-direction:column;line-height:1.15}
+.lm-tal b{font-size:1.5rem;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.lm-tal span{font-size:.76rem;color:light-dark(#64748b,#8a8a8a)}
+.lm-kat{display:flex;flex-wrap:wrap;gap:6px}
+.lm-chip{display:inline-flex;align-items:center;gap:6px;font-size:.76rem;padding:3px 10px;border-radius:999px;
+  background:light-dark(#fff,#141414);border:1px solid light-dark(#e3eaf1,#242424)}
+.lm-chip i{width:9px;height:9px;border-radius:3px;display:inline-block}
+@media (prefers-reduced-motion:reduce){ .lm-scen canvas:first-child{transition:none} }
+
+/* ---------- offertens positioner med alternativ ---------- */
+.tblwrap{overflow-x:auto;margin-top:8px}
+table.postbl{width:100%;border-collapse:collapse;font-size:.88rem}
+table.postbl th{text-align:left;font-size:.7rem;letter-spacing:.07em;text-transform:uppercase;
+  color:light-dark(#64748b,#8a8a8a);font-weight:650;padding:7px 8px;white-space:nowrap;
+  border-bottom:1px solid light-dark(#e3eaf1,#242424)}
+table.postbl td{padding:7px 8px;border-bottom:1px solid light-dark(#eef2f7,#1a1a1a);vertical-align:top}
+table.postbl .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+table.postbl .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.84em}
+table.postbl tr.altrad td{background:light-dark(#f8fafc,#101010)}
+table.postbl tr.altrad td:nth-child(3){padding-left:18px}
+table.postbl tr.vald td{background:light-dark(#e8f3fb,#0e1b25)}
+table.postbl tr.altrad.vald td{background:light-dark(#e2f0fa,#0c1922)}
+.altpil{color:light-dark(#94a3b8,#6a6a6a);margin-right:2px}
+table.postbl select{padding:3px 6px;border-radius:7px;font:inherit;font-size:.84rem;
+  border:1px solid light-dark(#d4dde6,#262626);background:light-dark(#fff,#111);color:inherit}
+table.postbl input[type=checkbox]{width:17px;height:17px;accent-color:#0077c8;cursor:pointer}
+table.postbl button.small{padding:3px 9px;font-size:.78rem;border-radius:999px;
+  border:1px solid light-dark(#d4dde6,#2b2b2b);background:transparent;color:inherit;cursor:pointer}
+table.postbl button.small:hover{border-color:#0077c8}
+table.postbl .tag{font-size:.72rem;padding:1px 7px;border-radius:999px;margin-left:5px;
+  background:light-dark(#eef2f7,#161616);border:1px solid light-dark(#e3eaf1,#242424)}
+
+/* Normtid VVS: tilläggen som kryssbara etiketter, grupperade som i boken */
+.ntgrp{margin:8px 0}
+.ntgrp .btns{flex-wrap:wrap;gap:6px;margin-top:4px}
+label.chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--line);
+  border-radius:999px;font-size:.85rem;cursor:pointer;background:var(--card)}
+label.chip:hover{border-color:var(--dahl)}
+label.chip input{accent-color:var(--dahl);cursor:pointer}
+label.chip:has(input:checked){border-color:var(--dahl);background:color-mix(in srgb,var(--dahl) 14%,transparent)}
+
+/* Lägesmärken: används på flera håll i portalen men har hittills saknat färg, så
+   verkställd och avslagen har sett likadana ut. */
+.badge.ok{background:color-mix(in srgb,var(--pos) 16%,transparent);color:var(--pos);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--pos) 32%,transparent)}
+.badge.warn{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--warn) 32%,transparent)}
+.badge.neg{background:color-mix(in srgb,var(--neg) 16%,transparent);color:var(--neg);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--neg) 32%,transparent)}

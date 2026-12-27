@@ -14,6 +14,77 @@ APP.save = (k, v) => { try { localStorage.setItem('dahl.' + k, JSON.stringify(v)
 APP.load = (k, d) => { try { const v = localStorage.getItem('dahl.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
 APP.settings = APP.load('settings', { reviewThreshold: 100, inkopsfaktor: 0.62, timpris: 650 });
 
+// Platshållare tills Dahl lagt in sina egna värden. Så länge något av dem är kvar visas utvecklingsbanderollen,
+// och den namnger exakt vad som saknas. Siffrorna gissas aldrig: de ska komma från Dahl.
+APP.PLACEHOLDER = { inkopsfaktor: 0.62, timpris: 650 };
+APP.saknarVerkligaVarden = () => {
+  const s = APP.settings || {};
+  if (s.verkligaVarden) return [];
+  const kvar = [];
+  if (+s.inkopsfaktor === APP.PLACEHOLDER.inkopsfaktor) kvar.push('inköpsfaktor (' + APP.PLACEHOLDER.inkopsfaktor + ')');
+  if (+s.timpris === APP.PLACEHOLDER.timpris) kvar.push('timpris (' + APP.PLACEHOLDER.timpris + ' kr/h)');
+  return kvar;
+};
+APP.devbar = () => {
+  const bar = document.querySelector('.devbar'); if (!bar) return;
+  const kvar = APP.saknarVerkligaVarden();
+  if (!kvar.length) { bar.hidden = true; return; }
+  bar.hidden = false;
+  bar.querySelector('span:last-child').innerHTML = '<b>Utvecklingsvärden</b> — ' + kvar.join(' och ') +
+    ' är fortfarande portalens startvärden, inte Dahls. Artikelpriser och rabatter kommer ur Dahls egna filer. ' +
+    'Ändra under <a href="#krav">Data &amp; antaganden</a> så försvinner den här raden.';
+};
+
+// ---------- CRM-API ----------
+// Portalen och CRM ligger på samma server, så anropen går mot samma ursprung. Token kommer från Lovable-embedden
+// (?t=) och sparas i sessionen så att den finns kvar när man byter vy.
+(function () {
+  const t = new URLSearchParams(location.search).get('t');
+  try { if (t) sessionStorage.setItem('dahl.token', t); APP.token = t || sessionStorage.getItem('dahl.token') || ''; }
+  catch (e) { APP.token = t || ''; }
+})();
+// bas: '/api/crm' som förval, '/api/chat' för chatten. Samma felhantering för båda.
+APP.crmBas = (bas) => bas || '/api/crm';
+APP.crm = async (method, path, body, bas) => {
+  const headers = { Accept: 'application/json' };
+  if (APP.token) headers.Authorization = 'Bearer ' + APP.token;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const r = await fetch(APP.crmBas(bas) + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (r.status === 404 && /claude\.ai|claude\.com/.test(location.hostname))
+    throw new Error('Det här körs på servern och syns inte i den här förhandsvisningen. Öppna portalen via Lovable-länken.');
+  if (r.status === 401) throw new Error('Din inloggning har gått ut. Logga in igen.');
+  if (r.status === 403) throw new Error('Din roll får inte göra det här.');
+  if (r.status === 204) return {};
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Det gick inte (' + r.status + ').');
+  return j;
+};
+
+// ---------- tema ----------
+// Tre lägen: följ systemet, ljust och mörkt. Ljust är gjort för tabellarbete, mörkt för 3D och demo.
+(function () {
+  const LAGEN = [['auto', 'Följer systemet'], ['light', 'Ljust'], ['dark', 'Mörkt']];
+  const las = () => { try { return localStorage.getItem('dahl.tema') || 'auto'; } catch (e) { return 'auto'; } };
+  const satt = v => {
+    const r = document.documentElement;
+    if (v === 'auto') r.removeAttribute('data-theme'); else r.dataset.theme = v;
+    try { localStorage.setItem('dahl.tema', v); } catch (e) {}
+    const b = document.getElementById('temavxl');
+    if (b) { const n = LAGEN.find(l => l[0] === v); b.querySelector('.tvt').textContent = n ? n[1] : 'Tema'; b.dataset.lage = v; }
+    // Moduler som ligger i egen iframe (projekteringen, besparingskalkylen) följer med.
+    document.querySelectorAll('iframe').forEach(f => {
+      try { f.contentWindow.postMessage({ dahlTema: v }, '*'); } catch (e) { /* laddar ännu */ }
+    });
+  };
+  APP.tema = satt;
+  const start = () => {
+    satt(las());
+    const b = document.getElementById('temavxl');
+    if (b) b.onclick = () => { const i = LAGEN.findIndex(l => l[0] === las()); satt(LAGEN[(i + 1) % LAGEN.length][0]); };
+  };
+  if (document.readyState !== 'loading') start(); else document.addEventListener('DOMContentLoaded', start);
+})();
+
 // ---------- toast & progress ----------
 APP.toast = (msg, ms = 3800) => { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), ms); };
 APP.progress = f => { $('#load').style.transform = 'scaleX(' + Math.max(0, Math.min(1, f)) + ')'; if (f >= 1) setTimeout(() => $('#load').style.transform = 'scaleX(0)', 400); };
@@ -51,9 +122,9 @@ APP.search = (q, limit = 30, filter) => {
 APP.art = rsk => APP.data.artMap ? APP.data.artMap.get(String(rsk)) : null;
 
 // ---------- kunder & rabattmatris ----------
-// Testkund = Sebastians prisfil 261120 (riktig rabattmatris per kalkylgrupp). Övriga kunder simulerade som avvikelse.
+// Testkund = prisfil 261120 (riktig rabattmatris per kalkylgrupp). Övriga kunder simulerade som avvikelse.
 APP.customers = [
-  { nr: '261120', namn: 'Testkund – Prisfil 261120 (Sebastian W)', adj: 0, bonus: [[0, 0], [2e6, 1], [5e6, 2], [10e6, 3]], src: 'Riktig rabattmatris ur prisfil' },
+  { nr: '261120', namn: 'Testkund – Prisfil 261120', adj: 0, bonus: [[0, 0], [2e6, 1], [5e6, 2], [10e6, 3]], src: 'Riktig rabattmatris ur prisfil' },
   { nr: '100245', namn: 'Rörfirma Syd AB (simulerad)', adj: -3, bonus: [[0, 0], [1e6, 0.5], [3e6, 1.5]], src: 'Simulerad: testkundens matris −3 %-enheter' },
   { nr: '100877', namn: 'VVS-Bolaget Mälardalen (simulerad)', adj: 2, bonus: [[0, 0], [4e6, 2], [8e6, 3.5]], src: 'Simulerad: testkundens matris +2 %-enheter' },
   { nr: 'X', namn: 'Kund X – Rabattbrev kund X', adj: 0, rb: 'rabattbrevX', bonus: [[0, 0]], src: 'Kundens rabattbrev (Rabattbrev kund X.txt), slås upp på 6, 4 och 2 tecken av kalkylgruppen' }
@@ -148,10 +219,18 @@ APP.dropzone = (el, accept, onFiles) => {
   el.addEventListener('click', e => { if (e.target.closest('button,a,select,input:not([type=file])')) return; inp.click(); });
   el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inp.click(); } });
   el.tabIndex = 0;
-  inp.addEventListener('change', () => { if (inp.files.length) onFiles([...inp.files]); inp.value = ''; });
+  // Medan en modul bearbetar filerna visas analysläget (skanningslinje + text); det släpps när löftet är klart.
+  const run = files => {
+    const done = window.FX ? (FX.analyze ? FX.analyze(el, files)
+      : FX.busy(el, 'Läser ' + files.length + (files.length === 1 ? ' fil' : ' filer') + ' …')) : () => {};
+    let r; try { r = onFiles(files); } catch (e) { done(); throw e; }
+    if (r && typeof r.finally === 'function') return r.finally(done);
+    done(); return r;
+  };
+  inp.addEventListener('change', () => { if (inp.files.length) run([...inp.files]); inp.value = ''; });
   el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('over'); });
   el.addEventListener('dragleave', () => el.classList.remove('over'));
-  el.addEventListener('drop', e => { e.preventDefault(); el.classList.remove('over'); if (e.dataTransfer.files.length) onFiles([...e.dataTransfer.files]); });
+  el.addEventListener('drop', e => { e.preventDefault(); el.classList.remove('over'); if (e.dataTransfer.files.length) run([...e.dataTransfer.files]); });
 };
 
 // ---------- tabell-hjälp ----------
@@ -160,12 +239,92 @@ APP.tabs = (el, names, cur, on) => { el.innerHTML = names.map(([k, l]) => `<butt
 // ---------- router ----------
 APP.route = () => {
   const r = (location.hash || '#mangd').slice(1); const mod = APP.mods[r] || APP.mods.mangd;
+  // Moduler som håller något öppet (en ström, en timer) får städa innan nästa ritas.
+  if (APP._vy && APP._vy !== mod && typeof APP._vy.lamna === 'function') {
+    try { APP._vy.lamna(); } catch (e) { console.warn('Modulen kunde inte städa:', e); }
+  }
+  APP._vy = mod;
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.r === (APP.mods[r] ? r : 'mangd')));
-  try { mod.render($('#main')); } catch (e) { console.error(e); $('#main').innerHTML = '<div class="flag">Fel i modulen: ' + esc(e.message) + '</div>'; }
+  try { mod.render($('#main')); } catch (e) {
+    console.error(e);
+    // Felrutan ska säga var det small. Bara meddelandet gör felet omöjligt att hitta,
+    // och "Cannot read properties of undefined" kan komma från vilken rad som helst.
+    const spar = String(e.stack || '').split('\n').slice(1, 4)
+      .map(r => r.trim().replace(/^at\s+/, '').replace(location.origin, ''))
+      .filter(Boolean);
+    $('#main').innerHTML = '<div class="flag"><b>Fel i modulen ' + esc(r) + ':</b> ' + esc(e.message) + '</div>'
+      + (spar.length ? '<details class="card" style="margin-top:10px"><summary class="small">Var i koden</summary><pre class="small" style="white-space:pre-wrap">'
+          + esc(spar.join('\n')) + '</pre><p class="small mute">Ladda om med tom cache (Cmd+Shift+R) om portalen nyss uppdaterades – en halvt cachad version ger ofta det här felet.</p></details>' : '');
+  }
   window.scrollTo(0, 0);
 };
 // inbäddad i Dahls plattform (Lovable): ?embed=1 döljer portalens egen meny – plattformen har sin egen
 APP.embed = /[?&]embed=1\b/.test(location.search); if (APP.embed) document.documentElement.classList.add('embed');
-APP.start = () => { window.addEventListener('hashchange', APP.route); APP.route(); document.addEventListener('dahl-data', () => { const r = (location.hash || '#mangd').slice(1); const m = APP.mods[r] || APP.mods.mangd; if (m.onData) m.onData(); }); };
+APP.start = () => { APP.devbar(); window.addEventListener('hashchange', APP.route); APP.route(); document.addEventListener('dahl-data', () => { const r = (location.hash || '#mangd').slice(1); const m = APP.mods[r] || APP.mods.mangd; if (m.onData) m.onData(); }); };
 APP.waitData = (el) => { if (APP.data.arts) return true; el.innerHTML = '<div class="card"><h3>Läser in Dahls artikelregister …</h3><p class="mute">104 089 artiklar och 3 090 rabattgrupper ur prisfilen 261120.</p></div>'; return false; };
 }
+
+/* ---------- formulärdialog ----------
+   Ersätter webbläsarens prompt(): den tar ett fält i taget, kan inte visa vad som är
+   obligatoriskt, går inte att formge och blockerar hela fliken. Här är ett riktigt formulär.
+
+   APP.form(titel, fält, val) → Promise<värden | null>   (null = avbrutet)
+   fält: [{ k, l, t, v, opt, req, hint, ph }]
+     t: text (förval) | number | date | datetime | select | textarea | checkbox
+     opt: [[värde, etikett], …] för select
+   val: { spara: 'Spara', avbryt: 'Avbryt', text: 'inledande rad' } */
+APP.form = (titel, falt, val = {}) => new Promise(klar => {
+  const d = document.createElement('dialog');
+  d.className = 'dlg';
+  const id = k => 'f_' + String(k).replace(/\W/g, '_');
+  const falt2 = falt.filter(Boolean);
+  const kontroll = f => {
+    const a = `id="${id(f.k)}" name="${APP.esc(f.k)}"${f.req ? ' required' : ''}${f.ph ? ` placeholder="${APP.esc(f.ph)}"` : ''}`;
+    if (f.t === 'select') return `<select ${a}>${(f.opt || []).map(([v, l]) =>
+      `<option value="${APP.esc(v)}"${String(v) === String(f.v ?? '') ? ' selected' : ''}>${APP.esc(l)}</option>`).join('')}</select>`;
+    if (f.t === 'textarea') return `<textarea ${a} rows="4">${APP.esc(f.v ?? '')}</textarea>`;
+    if (f.t === 'checkbox') return `<input type="checkbox" ${a}${f.v ? ' checked' : ''}>`;
+    const typ = f.t === 'number' ? 'number' : f.t === 'date' ? 'date' : f.t === 'datetime' ? 'datetime-local' : 'text';
+    return `<input type="${typ}" ${a} value="${APP.esc(f.v ?? '')}">`;
+  };
+  d.innerHTML = `<form method="dialog">
+    <h3>${APP.esc(titel)}</h3>
+    ${val.text ? `<p class="small mute">${APP.esc(val.text)}</p>` : ''}
+    <div class="dlgf">${falt2.map(f => `<label class="dlgr${f.t === 'checkbox' ? ' rad' : ''}">
+      <span>${APP.esc(f.l)}${f.req ? ' <b class="req" title="Måste fyllas i">*</b>' : ''}</span>
+      ${kontroll(f)}
+      ${f.hint ? `<span class="small mute">${APP.esc(f.hint)}</span>` : ''}</label>`).join('')}</div>
+    <p class="dlgfel small" hidden></p>
+    <div class="dlgk">
+      <button value="avbryt" class="ghost" type="button" id="dlgAv">${APP.esc(val.avbryt || 'Avbryt')}</button>
+      <button value="spara" class="pri" id="dlgOk">${APP.esc(val.spara || 'Spara')}</button>
+    </div></form>`;
+  document.body.appendChild(d);
+
+  let svarat = false;
+  const stang = v => { if (svarat) return; svarat = true; d.close(); d.remove(); klar(v); };
+  const fel = m => { const p = d.querySelector('.dlgfel'); p.textContent = m; p.hidden = false; };
+
+  d.querySelector('#dlgAv').onclick = () => stang(null);
+  d.addEventListener('cancel', e => { e.preventDefault(); stang(null); });   // Escape
+  d.querySelector('form').addEventListener('submit', e => {
+    e.preventDefault();
+    const ut = {};
+    for (const f of falt2) {
+      const el = d.querySelector('#' + id(f.k));
+      let v = f.t === 'checkbox' ? el.checked : el.value;
+      if (typeof v === 'string') v = v.trim();
+      if (f.req && (v === '' || v == null)) { fel(f.l + ' måste fyllas i.'); el.focus(); return; }
+      if (f.t === 'number' && v !== '') {
+        v = Number(String(v).replace(',', '.'));
+        if (!isFinite(v)) { fel(f.l + ' måste vara ett tal.'); el.focus(); return; }
+      }
+      ut[f.k] = v;
+    }
+    stang(ut);
+  });
+
+  d.showModal();
+  const forsta = d.querySelector('input,select,textarea');
+  if (forsta) forsta.focus();
+});

@@ -5,6 +5,16 @@ import threading
 from pathlib import Path
 
 
+def base_url():
+    """Valfri OpenAI-kompatibel gateway i stället för OpenAI direkt.
+
+    Lovables AI-gateway talar samma protokoll, så en installation som redan betalar för
+    Lovable kan peka hit med OPENAI_BASE_URL=https://ai.gateway.lovable.dev/v1 och lägga
+    sin LOVABLE_API_KEY i OPENAI_API_KEY. Tomt värde = OpenAI som vanligt.
+    """
+    return os.environ.get('OPENAI_BASE_URL','').strip() or None
+
+
 def connection_settings():
     key=os.environ.get('OPENAI_API_KEY','').strip()
     model=os.environ.get('OPENAI_MODEL','gpt-6-astra')
@@ -233,4 +243,8 @@ def transport(model=None):
     from openai import OpenAI
     # A request that has not answered in a minute is split and asked again in smaller pieces by the assignment
     # (engine source_rules/dual.py), which is faster than waiting on it or letting the client repeat it whole.
-    return AssignmentTransport(OpenAI(api_key=key, timeout=60, max_retries=0), model)
+    kwargs = {'api_key': key, 'timeout': 60, 'max_retries': 0}
+    bas = base_url()
+    if bas:
+        kwargs['base_url'] = bas
+    return AssignmentTransport(OpenAI(**kwargs), model)

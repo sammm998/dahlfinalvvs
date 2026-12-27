@@ -62,6 +62,10 @@ async def _lifespan(_app: FastAPI):
         except Exception:           # noqa: BLE001
             import logging
             logging.getLogger("vvs").warning("Budgetens ingående förbrukning kunde inte föras in", exc_info=True)
+    # CRM-jobben (regler, påminnelser, rensning var 5:e minut) startar efter engångsåterställningen: startade de
+    # före kunde de fråga mot tabeller som just höll på att tas bort och byggas upp igen.
+    from . import crm_jobs
+    crm_jobs.start()                # CRM: regler, påminnelser, rensning var 5:e minut
     # Var data bor, sagt i loggen vid varje uppstart. Den som letar efter försvunna ritningar hittar svaret här
     # i stället för att gissa, och den som driftsätter ser det innan den första ritningen laddas upp.
     try:
@@ -202,6 +206,49 @@ app.include_router(kam_negotiation.router)
 # Motorn: Dahl Kalkylportalen (artefakten) som API, för Lovable-frontenden – se motor/README.md
 from . import motor_proxy  # noqa: E402
 app.include_router(motor_proxy.router)
+from . import crm_api, crm_models  # noqa: E402  (crm_models registrerar tabellerna på Base före init_db)
+app.include_router(crm_api.router)
+app.include_router(crm_api.public)
+from . import crm_page  # noqa: E402
+app.include_router(crm_page.page)
+from . import crm_sales_api  # noqa: E402
+app.include_router(crm_sales_api.router)
+app.include_router(crm_sales_api.public_router)
+from . import crm_fas1_api  # noqa: E402
+app.include_router(crm_fas1_api.router)
+app.include_router(crm_fas1_api.public)
+app.include_router(crm_fas1_api.pixel)
+from . import crm_gdpr, crm_security, crm_fas2  # noqa: E402
+app.include_router(crm_fas2.router)
+app.include_router(crm_gdpr.router)
+from . import crm_fas3  # noqa: E402
+app.include_router(crm_fas3.router)
+
+from . import crm_crud  # noqa: E402
+app.include_router(crm_crud.router)
+
+from . import crm_leads  # noqa: E402
+app.include_router(crm_leads.router)
+
+from . import crm_positioner  # noqa: E402
+app.include_router(crm_positioner.router)
+
+from . import normtid_api  # noqa: E402
+app.include_router(normtid_api.router)
+
+from . import crm_prisanpassning  # noqa: E402
+app.include_router(crm_prisanpassning.router)
+
+from . import crm_leverans  # noqa: E402
+app.include_router(crm_leverans.router)
+
+from . import crm_forfragan  # noqa: E402
+app.include_router(crm_forfragan.router)
+app.include_router(crm_forfragan.public)
+
+from . import chat_api  # noqa: E402
+app.include_router(chat_api.router)
+crm_security.install(app)
 
 
 # ---------------------------------------------------------------- health / auth

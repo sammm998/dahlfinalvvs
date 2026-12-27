@@ -6,9 +6,10 @@ const S = R.st = { files: [], sel: null };
 
 R.render = (el) => {
   el.innerHTML = `
-  <div class="head"><div><h1>PDF → DWG → mängd</h1>
-  <p>Varje uppladdad ritning konverteras först till CAD med originalets lager, text och verklig skala (mm). Sedan följs varje rör från sin beteckning, mäts, markeras i färg per kategori och läggs på egna lager <span class="mono">MÄNGD_&lt;kategori&gt;_&lt;beteckning&gt;</span> i samma fil, med mängdtabell bredvid bladet.</p></div></div>
-  <div class="grid g2">
+  <div class="head"><div><h1>Mängdning från ritning</h1>
+  <p>Varje uppladdad ritning läses med originalets lager, text och verklig skala (mm). Varje rör följs från sin beteckning, mäts, markeras i färg per kategori och läggs på egna lager <span class="mono">MÄNGD_&lt;kategori&gt;_&lt;beteckning&gt;</span> i samma fil, med mängdtabell bredvid bladet.</p></div></div>
+<div id="livebox" class="lm-box" hidden></div>
+    <div class="grid g2">
    <div class="drop" id="dz"><b>Släpp ritningar (PDF) här</b><br><span class="small">Allt körs i webbläsaren – filerna lämnar inte datorn</span><div id="dzs" class="small" style="margin-top:6px"></div></div>
    <div class="card small"><h3>Så blir konverteringen korrekt</h3>
     <ol style="margin:8px 0 0 18px;padding:0">
@@ -26,6 +27,24 @@ R.render = (el) => {
   renderList(); renderLev();
 };
 
+// Spelar upp mängdningen av bladet: beteckningar, hänvisningslinjer och rör, ur det
+// riktiga resultatet. Hoppas över om rutan inte finns eller om användaren byter vy.
+async function visaLive(fe, st) {
+  const box = document.querySelector('#livebox');
+  if (!box) return;
+  try {
+    const mk = PIPEMARK.mark(fe.pg, fe.scale, {}, fe.raster);
+    fe.mk = mk; fe.mkSig = null;
+    const sida = await fe.doc.getPage(fe.page);
+    box.hidden = false;
+    await LIVEMARK.spela(box, sida, mk, { raster: fe.raster, skala: '1:' + fe.scale,
+                                          bredd: box.clientWidth || 860 });
+  } catch (e) {
+    console.warn('Live-vyn kunde inte spelas:', e);
+    box.hidden = true;
+  } finally { st.textContent = ''; }
+}
+
 async function addFiles(files, st) {
   for (const f of files) {
     try {
@@ -37,7 +56,14 @@ async function addFiles(files, st) {
         const fe = { name: f.name.replace(/\.pdf$/i, '') + (doc.numPages > 1 ? '_s' + String(i).padStart(2, '0') : ''), src: f, srcName: f.name, doc, page: i, pg, cal, rs, scale: rs.scale, manual: false };
         // Beteckningar som bara är ritade streck (SHX utan text) läses med OCR direkt, annars kan inget rör namnges
         if (await APP.autoOcr(pg, await doc.getPage(i), m => st.textContent = f.name + ': blad ' + i + '/' + doc.numPages + ' – ' + m)) { fe.ocr = true; const cal2 = PDF2DXF.calibrateFromLabels(pg); fe.cal = cal2; fe.rs = PDF2DXF.resolveScale(pg, cal2); fe.scale = fe.rs.scale; }
+        // Skrafferade ytor ur den renderade sidan, och sedan mätningen – båda behövs för live-vyn
+        if (window.HATCH) {
+          st.textContent = f.name + ': blad ' + i + '/' + doc.numPages + ' – läser skrafferade ytor';
+          try { fe.raster = await HATCH.fromPage(await doc.getPage(i)); }
+          catch (e) { console.warn('Skrafferingen kunde inte läsas ur bilden:', e); }
+        }
         S.files.push(fe);
+        if (window.LIVEMARK) await visaLive(fe, st);
       }
     } catch (e) { console.error(e); APP.toast('Kunde inte läsa ' + f.name + ': ' + e.message); }
   }
@@ -61,7 +87,7 @@ function renderList() {
   el.querySelectorAll('[data-dxf]').forEach(b => b.onclick = () => saveDxf(S.files[+b.dataset.dxf]));
   // flera filer = en zip och en enda bekräftelse
   const all = $('#allDxf'); if (all) all.onclick = async () => { const enc = new TextEncoder(); const files = [];
-    for (const f of S.files) if (f.pg.kind !== 'raster' && f.scale) { const mk = marks(f); const { dxf } = PDF2DXF.toDxf([mk ? PIPEMARK.dxfOverlay(f.pg, mk) : f.pg], { scale: f.scale }); files.push({ name: f.name + '.dxf', data: enc.encode(dxf) }); }
+    for (const f of S.files) if (f.pg.kind !== 'raster' && f.scale) { const mk = outMarks(f); const { dxf } = PDF2DXF.toDxf([mk ? PIPEMARK.dxfOverlay(f.pg, mk) : f.pg], { scale: f.scale }); files.push({ name: f.name + '.dxf', data: enc.encode(dxf) }); }
     files.push({ name: 'rormangd-alla-blad.csv', data: enc.encode(csvText(S.files.filter(f => marks(f)))) });
     await APP.download('ritningar_dxf_med_mangd.zip', APP.zip(files)); };
   el.querySelectorAll('[data-mpdf]').forEach(b => b.onclick = () => saveMarkedPdf(S.files[+b.dataset.mpdf].src));
@@ -73,6 +99,13 @@ function renderList() {
 
 const rgb = c => `rgb(${(c || [100, 116, 139]).join(',')})`;
 // rören följs om när skalan eller texten (OCR) ändras – annars används senaste läsningen
+// Det som exporteras: rörmarkeringen med korrigeringar (längd, kategori, borttagna) och egna rör med sin geometri.
+function outMarks(f) {
+  const mk = marks(f); if (!mk) return mk; const out = applyCorr(mk, f);
+  if (!(f.manual || []).length) return out;
+  const runs = new Map(mk.runs); for (const m of f.manual) runs.set('EGET|' + m.id, egnaSegs(m));
+  return { ...out, runs, rows: out.rows.map(r => r.manual ? { ...r, layer: 'MÄNGD_EGET', state: 'ok', labels: 'eget rör' } : r) };
+}
 function marks(f) {
   if (f.pg.kind === 'raster' || !f.scale) return null;
   const sig = f.scale + '|' + f.pg.texts.length;
@@ -81,14 +114,14 @@ function marks(f) {
 }
 function csvText(files) {
   const L = [['Blad', 'Kategori', 'Beteckning', 'System', 'DN', 'Meter', 'Etiketter', 'Status', 'CAD-lager'].join(';')];
-  for (const f of files) for (const r of marks(f).rows) L.push([f.name, r.category, r.display, r.sys || '', r.dn ?? '', r.m.toFixed(2).replace('.', ','), r.labels, r.state === 'ok' ? 'Uppmätt' : 'Granska', r.layer].join(';'));
+  for (const f of files) for (const r of outMarks(f).rows) L.push([f.name, r.category, r.display, r.sys || '', r.dn ?? '', r.m.toFixed(2).replace('.', ','), r.labels, r.state === 'ok' ? 'Uppmätt' : 'Granska', r.layer].join(';'));
   return '\ufeff' + L.join('\r\n');
 }
 function saveCsv(files, name) { return APP.download(name, new Blob([csvText(files)], { type: 'text/csv' })); }
 
 // Markerad PDF: hela originalfilen, varje blad med följda rör i kategorifärg + mängdförteckning efter bladet
 async function buildMarked(src) {
-  const sheets = S.files.filter(f => f.src === src && f.pg.kind !== 'raster' && f.scale).map(f => ({ page: f.page, name: f.name, scale: f.scale, scaleSource: f.manual ? 'manuellt satt/kalibrerad' : f.rs.source, mk: marks(f) })).filter(s => s.mk);
+  const sheets = S.files.filter(f => f.src === src && f.pg.kind !== 'raster' && f.scale).map(f => ({ page: f.page, name: f.name, scale: f.scale, scaleSource: f.manual ? 'manuellt satt/kalibrerad' : f.rs.source, mk: outMarks(f) })).filter(s => s.mk);
   if (!sheets.length) { APP.toast('Inga blad med skala och rör att markera'); return null; }
   try {
     return await PDFMARK.build(new Uint8Array(await src.arrayBuffer()), sheets, { title: 'Markerad – ' + src.name });
@@ -102,7 +135,7 @@ async function saveMarkedPdf(src) {
 R.saveMarkedPdf = saveMarkedPdf;
 
 async function saveDxf(f, plain) {
-  const mk = plain ? null : marks(f);
+  const mk = plain ? null : outMarks(f);
   const { dxf, stats } = PDF2DXF.toDxf([mk ? PIPEMARK.dxfOverlay(f.pg, mk) : f.pg], { scale: f.scale });
   await APP.download(f.name + '.dxf', new Blob([dxf], { type: 'application/dxf' }));
   return stats;
@@ -113,36 +146,136 @@ async function renderDetail() {
   const q = f.scale ? PDF2DXF.quantify(f.pg, f.scale) : null;
   const mk = marks(f);
   el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2>${esc(f.name)}</h2>
-   <div class="row"><label>Skala 1: <input id="sc" type="number" step="any" value="${f.scale || ''}"></label><button id="cal">Kalibrera med två punkter</button><button id="ocr">Läs SHX/etiketter med OCR</button></div></div>
+   <div class="row"><label>Skala 1: <input id="sc" type="number" step="any" value="${f.scale || ''}"></label><button id="cal">Kalibrera med två punkter</button><button id="drawRor">Rita rör</button><button id="ocr">Läs SHX/etiketter med OCR</button></div></div>
    <p class="small mute" id="calHelp">Klicka två punkter på ritningen med känt avstånd (t.ex. skalstockens 0 och 5 m eller ett rutnätsavstånd).</p>
    <div class="row small" style="margin:6px 0"><label><input type="checkbox" id="showMk" ${S.hideMk ? '' : 'checked'}> Visa markerade rör</label>
      <span class="mute">Färg per kategori · svart streckat = ej namngivet (granska)</span>
      <button id="dxfPlain">DXF utan mängd</button><button id="dxfMk" class="pri">DXF med mängd</button><button id="csvMk">Rörmängd (CSV)</button><button id="pdfMk" class="pri">Markerad PDF</button></div>
-   <div style="position:relative"><canvas class="pdf" id="cv"></canvas><canvas id="ov" style="position:absolute;left:0;top:0;pointer-events:none"></canvas></div><div id="ocrs" class="small"></div></div>
-   ${mk ? pipeCard(mk) : ''}
+   <div class="row small" style="gap:6px;margin:4px 0;align-items:center"><span class="mute">Visning:</span><button id="zOut" title="Zooma ut">−</button><button id="zIn" title="Zooma in">+</button><button id="zFit">Anpassa</button><span class="mute">· scrolla = zooma · dra = panorera · klicka på ett rör för att rätta det</span></div>
+   <div id="stage" style="position:relative;overflow:auto;max-height:74vh;border:1px solid var(--line);border-radius:12px;background:light-dark(#f6fafc,#0a1722);cursor:grab;box-shadow:var(--sh-1)"><div id="zw" style="position:relative;transform-origin:0 0;width:max-content"><canvas class="pdf" id="cv" style="display:block;border:0;border-radius:0"></canvas><canvas id="ov" style="position:absolute;left:0;top:0;pointer-events:none"></canvas></div><div id="pmenu"></div></div><div id="ocrs" class="small"></div></div>
+   <div id="pcard">${mk ? pipeCard(applyCorr(mk, f)) : ''}</div>
    ${q ? `<div class="grid g2" style="margin-top:14px"><div class="card"><h3>Mängd per CAD-lager</h3><p class="small mute">Längd i verklig skala. "Sammanfogad" fyller glapp i streckade linjer (≤ 4 mm på papperet) – använd den för rör.</p>
    <div class="scroll" style="max-height:420px"><table><thead><tr><th>Lager</th><th class="n">Ritad (m)</th><th class="n">Sammanfogad (m)</th><th class="n">Texter</th></tr></thead><tbody>
    ${q.layers.filter(l => l.raw_m > 0.01 || l.texts).map(l => `<tr><td class="mono">${esc(l.layer)}${l.dashed ? ' <span class="tag t-info">streckad</span>' : ''}</td><td class="n">${nf1.format(l.raw_m)}</td><td class="n"><b>${nf1.format(l.bridged_m)}</b></td><td class="n">${l.texts || ''}</td></tr>`).join('')}</tbody></table></div></div>
    <div class="card"><h3>Räkna beteckningar</h3><p class="small mute">Söker i ritningens text (inkl. SHX och OCR). Exempel: TPv4, B201B, TS, KV01-K1.</p>
    <div class="row"><input id="q" placeholder="Beteckning eller del av text" value="${esc(S.q || '')}"><button id="qb">Räkna</button></div><div id="qr" style="margin-top:8px"></div></div></div>` : ''}`;
   $('#sc', el).onchange = e => { f.scale = +e.target.value || null; f.manual = true; renderList(); renderDetail(); };
-  // rendera sidan
+  // rendera sidan i hög upplösning; zoom via knappar/hjul, panorering via scroll/drag
   const page = await f.doc.getPage(f.page); const cv = $('#cv', el);
-  const vp0 = page.getViewport({ scale: 1 }); const w = Math.min(1400, el.clientWidth - 40); const vp = page.getViewport({ scale: w / vp0.width });
+  const vp0 = page.getViewport({ scale: 1 });
+  const fitW = Math.min(1500, (el.clientWidth || 1200) - 44);
+  const RES = Math.min(3, Math.max(1.6, 2600 / vp0.width));
+  const vp = page.getViewport({ scale: RES });
   cv.width = vp.width; cv.height = vp.height; await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
-  const ov = $('#ov', el); ov.width = cv.width; ov.height = cv.height; ov.style.width = cv.clientWidth + 'px'; ov.style.height = cv.clientHeight + 'px';
+  const ov = $('#ov', el); ov.width = cv.width; ov.height = cv.height; ov.style.width = cv.width + 'px'; ov.style.height = cv.height + 'px';
+  const zw = $('#zw', el), stage = $('#stage', el);
+  let zoom = Math.min(1, fitW / cv.width); const applyZoom = () => zw.style.transform = 'scale(' + zoom + ')';
+  const setZoom = (z, cx, cy) => { z = Math.max(0.12, Math.min(6, z)); const r = stage.getBoundingClientRect(); const px = cx == null ? r.width / 2 : cx, py = cy == null ? r.height / 2 : cy; const ox = (stage.scrollLeft + px) / zoom, oy = (stage.scrollTop + py) / zoom; zoom = z; applyZoom(); stage.scrollLeft = ox * zoom - px; stage.scrollTop = oy * zoom - py; };
+  applyZoom();
+  $('#zIn', el).onclick = () => setZoom(zoom * 1.25); $('#zOut', el).onclick = () => setZoom(zoom / 1.25);
+  $('#zFit', el).onclick = () => { zoom = Math.min(1, fitW / cv.width); applyZoom(); stage.scrollTo(0, 0); };
+  stage.onwheel = e => { e.preventDefault(); const r = stage.getBoundingClientRect(); setZoom(zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12), e.clientX - r.left, e.clientY - r.top); };
+  let pan = null; stage.onpointerdown = e => { if (calOn || (e.target.closest && e.target.closest('#pmenu'))) return; pan = { x: e.clientX, y: e.clientY, sl: stage.scrollLeft, st: stage.scrollTop, moved: 0 }; stage.style.cursor = 'grabbing'; };
+  stage.onpointermove = e => { if (!pan) return; pan.moved += Math.abs(e.movementX) + Math.abs(e.movementY); stage.scrollLeft = pan.sl - (e.clientX - pan.x); stage.scrollTop = pan.st - (e.clientY - pan.y); };
+  stage.onpointerup = stage.onpointerleave = () => { if (pan) stage.style.cursor = 'grab'; pan = null; };
   const drawMk = (only) => { const g = ov.getContext('2d'); g.clearRect(0, 0, ov.width, ov.height); if (!mk || S.hideMk) return;
-    const sx = cv.clientWidth / cv.width || 1; g.lineCap = 'round';
-    for (const r of mk.rows) { if (only && r.key !== only) continue; const segs = mk.runs.get(r.key) || []; const un = r.key.startsWith('EJ_');
-      g.strokeStyle = un ? 'rgba(0,0,0,.85)' : rgb(r.color); g.lineWidth = (un ? 2 : 3.2) / sx; g.setLineDash(un ? [5 / sx, 4 / sx] : []); g.beginPath();
-      for (const [a, b] of segs) { const p = vp.convertToViewportPoint(a[0], a[1]), q2 = vp.convertToViewportPoint(b[0], b[1]); g.moveTo(p[0], p[1]); g.lineTo(q2[0], q2[1]); } g.stroke(); } };
+    const M = applyCorr(mk, f); const sx = cv.clientWidth / cv.width || 1; g.lineCap = 'round';
+    for (const r of M.rows) { if (only && r.key !== only) continue; const segs = mk.runs.get(r.key) || []; const un = r.key.startsWith('EJ_');
+      g.strokeStyle = un ? 'rgba(0,0,0,.85)' : rgb(r.color); g.lineWidth = (un ? 2 : 3.2) * 1.4 / sx; g.setLineDash(un ? [6 / sx, 5 / sx] : []); g.beginPath();
+      for (const [a, b] of segs) { const p = vp.convertToViewportPoint(a[0], a[1]), q2 = vp.convertToViewportPoint(b[0], b[1]); g.moveTo(p[0], p[1]); g.lineTo(q2[0], q2[1]); } g.stroke(); }
+    for (const m of (f.manual || [])) { if (only && only !== 'EGET|' + m.id) continue; const row = M.rows.find(rw => rw.key === 'EGET|' + m.id);
+      g.strokeStyle = row ? rgb(row.color) : '#888'; g.lineWidth = 3.2 * 1.4 / sx; g.setLineDash([]); g.beginPath();
+      for (const [a, b] of egnaSegs(m)) { const p = vp.convertToViewportPoint(a[0], a[1]), q2 = vp.convertToViewportPoint(b[0], b[1]); g.moveTo(p[0], p[1]); g.lineTo(q2[0], q2[1]); }
+      g.stroke(); } };
   drawMk();
   $('#showMk', el).onchange = e => { S.hideMk = !e.target.checked; drawMk(); };
   $('#dxfPlain', el).onclick = () => saveDxf(f, true); $('#dxfMk', el).onclick = () => saveDxf(f); $('#csvMk', el).onclick = () => mk && saveCsv([f], f.name + '-rormangd.csv'); $('#pdfMk', el).onclick = () => saveMarkedPdf(f.src);
-  el.querySelectorAll('[data-hl]').forEach(tr => { tr.onmouseenter = () => drawMk(tr.dataset.hl); tr.onmouseleave = () => drawMk(); });
+  const bindHover = () => el.querySelectorAll('[data-hl]').forEach(tr => { tr.onmouseenter = () => drawMk(tr.dataset.hl); tr.onmouseleave = () => drawMk(); });
+  bindHover();
+  const pmenu = $('#pmenu', el);
+  const openMenu = (r, e) => {
+    const sr = stage.getBoundingClientRect(); const cats = Object.keys(PIPEMARK.COLORS || {}); const cur = (f.corr || {})[r.key] || {};
+    pmenu.innerHTML = `<div style="min-width:216px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--sh-3);padding:8px;font-size:13px">
+      <div style="font-weight:700;padding:4px 6px 6px">${esc(r.display || r.category)} ${r.m ? '<span class="mute">' + nf1.format(r.m) + ' m</span>' : ''}</div>
+      <button data-act="rm" class="${cur.remove ? 'pri' : ''}" style="width:100%;text-align:left;margin:2px 0">${cur.remove ? '↩︎ Återställ – räkna med' : '✕ Ta bort – räkna inte'}</button>
+      <div class="mute" style="padding:6px 6px 2px;font-size:11px">Ändra kategori</div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;padding:2px 4px 4px">${cats.map(c => `<button data-cat="${esc(c)}" style="padding:4px 8px;${(cur.cat || r.category) === c ? 'background:var(--acc);color:var(--onacc);border-color:var(--acc)' : ''}"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${rgb(PIPEMARK.COLORS[c])};margin-right:5px"></span>${esc(c)}</button>`).join('')}</div>
+      <div class="mute" style="padding:6px 6px 2px;font-size:11px">Längd</div>
+      <div class="row" style="gap:4px;padding:2px 4px 4px"><button data-act="short">− 1 m</button><button data-act="ext">+ 1 m</button><button data-act="len">Ange…</button></div>
+      <button data-act="reset" style="width:100%;text-align:left;margin:2px 0">Återställ denna</button><button data-act="close" style="width:100%;text-align:left;margin:2px 0">Stäng</button></div>`;
+    pmenu.style.position = 'absolute'; pmenu.style.zIndex = 6; pmenu.style.left = (e.clientX - sr.left + stage.scrollLeft + 6) + 'px'; pmenu.style.top = (e.clientY - sr.top + stage.scrollTop + 6) + 'px'; pmenu.style.display = 'block';
+    const apply = () => { drawMk(); const pc = $('#pcard', el); if (pc) { pc.innerHTML = pipeCard(applyCorr(mk, f)); bindHover(); } pmenu.style.display = 'none'; };
+    pmenu.querySelector('[data-act=rm]').onclick = () => { if (r.manual) { f.manual = (f.manual || []).filter(m => 'EGET|' + m.id !== r.key); apply(); return; }
+      f.corr = f.corr || {}; if (f.corr[r.key] && f.corr[r.key].remove) delete f.corr[r.key]; else f.corr[r.key] = { remove: true }; apply(); };
+    const setLen = nm => { nm = Math.max(0.1, Math.round(nm * 10) / 10);
+      if (r.manual) { const m = (f.manual || []).find(m => 'EGET|' + m.id === r.key); if (m) m.m = nm; }
+      else { f.corr = f.corr || {}; f.corr[r.key] = { ...(f.corr[r.key] || {}), m: nm }; }
+      apply(); };
+    pmenu.querySelector('[data-act=short]').onclick = () => setLen((r.m || 0) - 1);
+    pmenu.querySelector('[data-act=ext]').onclick = () => setLen((r.m || 0) + 1);
+    pmenu.querySelector('[data-act=len]').onclick = () => { const v = prompt('Ny längd i meter:', String(Math.round((r.m || 0) * 10) / 10)); const n = parseFloat(String(v || '').replace(',', '.')); if (isFinite(n) && n > 0) setLen(n); };
+    pmenu.querySelector('[data-act=reset]').onclick = () => { if (f.corr) delete f.corr[r.key]; apply(); };
+    pmenu.querySelector('[data-act=close]').onclick = () => pmenu.style.display = 'none';
+    pmenu.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { f.corr = f.corr || {}; f.corr[r.key] = { cat: b.dataset.cat }; apply(); });
+  };
+  const pipeClick = (e) => {
+    const rect = cv.getBoundingClientRect(); if (!rect.width) return;
+    const x = (e.clientX - rect.left) * cv.width / rect.width, y = (e.clientY - rect.top) * cv.height / rect.height;
+    const M = applyCorr(mk, f); let best = null, bd = 16 * cv.width / rect.width;
+    for (const r of M.rows) { const segs = mk.runs.get(r.key) || []; for (const [a, b] of segs) { const p = vp.convertToViewportPoint(a[0], a[1]), q = vp.convertToViewportPoint(b[0], b[1]); const d = distToSeg(x, y, p[0], p[1], q[0], q[1]); if (d < bd) { bd = d; best = r; } } }
+    for (const m of (f.manual || [])) for (const [a, b] of egnaSegs(m)) { const p = vp.convertToViewportPoint(a[0], a[1]), q = vp.convertToViewportPoint(b[0], b[1]); const d = distToSeg(x, y, p[0], p[1], q[0], q[1]); if (d < bd) { bd = d; best = M.rows.find(rw => rw.key === 'EGET|' + m.id) || best; } }
+    if (best) openMenu(best, e); else pmenu.style.display = 'none';
+  };
+  stage.onpointerup = e => { const was = pan; if (pan) stage.style.cursor = 'grab'; pan = null; if (was && was.moved < 6 && !calOn && !S.draw && mk && !(e.target && e.target.closest && e.target.closest('#pmenu'))) pipeClick(e); };
+  stage.onpointerleave = () => { if (pan) stage.style.cursor = 'grab'; pan = null; };
   let pts = [], calOn = false;
   $('#cal', el).onclick = () => { calOn = true; pts = []; $('#calHelp', el).innerHTML = '<b>Kalibrering:</b> klicka punkt 1.'; };
+  // Mängdning i Bluebeam-stil: klicka punkt för punkt längs röret, se längden växa, avsluta med
+  // dubbelklick, Enter eller Escape. Varje avslutad polylinje blir ett eget rör i mängden.
+  let drawPts = [];
+  const langd = pts => { let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return L * PDF2DXF.PT2MM * (f.scale || 0) / 1000; };
+  const ritaSkiss = () => {
+    drawMk();
+    if (drawPts.length < 1) return;
+    const g = ov.getContext('2d'), sx = cv.clientWidth / cv.width || 1;
+    g.strokeStyle = '#00AEEF'; g.lineWidth = 3.2 * 1.4 / sx; g.setLineDash([8 / sx, 5 / sx]); g.beginPath();
+    drawPts.forEach((p, i) => { const q = vp.convertToViewportPoint(p[0], p[1]); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); });
+    g.stroke(); g.setLineDash([]);
+    for (const p of drawPts) { const q = vp.convertToViewportPoint(p[0], p[1]); g.fillStyle = '#00AEEF'; g.beginPath(); g.arc(q[0], q[1], 4 / sx, 0, 7); g.fill(); }
+  };
+  const visaLangd = () => { const h = $('#calHelp', el); if (h) h.innerHTML = drawPts.length < 2
+    ? '<b>Mängda rör:</b> klicka längs röret. Dubbelklick, Enter eller Escape avslutar.'
+    : '<b>Mängda rör:</b> ' + nf1.format(langd(drawPts)) + ' m på ' + (drawPts.length - 1) + ' delsträckor. Dubbelklick, Enter eller Escape avslutar.'; };
+  const avslutaRor = () => {
+    if (drawPts.length >= 2) {
+      f.manual = f.manual || [];
+      f.manual.push({ id: Date.now().toString(36), a: drawPts[0], b: drawPts[drawPts.length - 1], pts: drawPts.slice(),
+                      cat: 'Värme', m: Math.round(langd(drawPts) * 10) / 10 });
+      APP.toast(nf1.format(langd(drawPts)) + ' m tillagt – klicka på röret för att välja system');
+    }
+    drawPts = [];
+    drawMk();
+    const pc = $('#pcard', el); if (pc) { pc.innerHTML = pipeCard(applyCorr(mk, f)); bindHover(); }
+    visaLangd();
+  };
+  const drawClick = ev => {
+    if (!f.scale) { APP.toast('Sätt skalan först – den läses ur titelblocket eller kalibreras'); return; }
+    const r = cv.getBoundingClientRect();
+    const x = (ev.clientX - r.left) * cv.width / r.width, y = (ev.clientY - r.top) * cv.height / r.height;
+    drawPts.push(vp.convertToPdfPoint(x, y));
+    ritaSkiss(); visaLangd();
+  };
+  cv.ondblclick = ev => { if (S.draw) { ev.preventDefault(); avslutaRor(); } };
+  const tangent = ev => { if (!S.draw) return; if (ev.key === 'Enter') avslutaRor(); else if (ev.key === 'Escape') { drawPts = []; drawMk(); visaLangd(); } };
+  document.addEventListener('keydown', tangent);
+  $('#drawRor', el).onclick = e => {
+    S.draw = !S.draw; drawPts = []; e.currentTarget.classList.toggle('pri', S.draw);
+    stage.style.cursor = S.draw ? 'crosshair' : 'grab';
+    drawMk();
+    if (S.draw) visaLangd(); else { const h = $('#calHelp', el); if (h) h.innerHTML = ''; }
+  };
   cv.onclick = ev => {
+    if (S.draw) { drawClick(ev); return; }
     if (!calOn) return; const r = cv.getBoundingClientRect(); const x = (ev.clientX - r.left) * cv.width / r.width, y = (ev.clientY - r.top) * cv.height / r.height;
     const [px, py] = vp.convertToPdfPoint(x, y); pts.push([px, py]);
     const g = cv.getContext('2d'); g.fillStyle = '#e8251a'; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill();
@@ -155,6 +288,31 @@ async function renderDetail() {
   const qb = $('#qb', el); if (qb) { const run = () => { S.q = $('#q', el).value.trim(); const hits = f.pg.texts.filter(t => S.q && t.str.toUpperCase().includes(S.q.toUpperCase())); const by = {}; hits.forEach(h => by[h.str] = (by[h.str] || 0) + 1);
     $('#qr', el).innerHTML = `<div class="kpi"><div class="v">${hits.length}</div><div class="l">träffar</div></div><table><tbody>${Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v}</td></tr>`).join('')}</tbody></table>`; }; qb.onclick = run; if (S.q) run(); }
 }
+
+// rättningar som användaren gjort genom att klicka på ett rör: ta bort (räkna inte) eller byt kategori.
+// Ändrar inte markeringsmotorn – läggs ovanpå dess resultat för visning och mängd.
+// Ett eget rör kan vara en polylinje: segmenten är punkterna parvis, annars start→slut.
+function egnaSegs(m) {
+  const pts = (m.pts && m.pts.length > 1) ? m.pts : [m.a, m.b];
+  const out = []; for (let i = 1; i < pts.length; i++) out.push([pts[i - 1], pts[i]]);
+  return out;
+}
+function applyCorr(mk, f) {
+  const corr = (f && f.corr) || {}; const manual = (f && f.manual) || [];
+  if (!Object.keys(corr).length && !manual.length) return mk;
+  const rows = []; for (const r of mk.rows) { const c = corr[r.key]; if (c && c.remove) continue;
+    let row = r;
+    if (c && c.cat && !r.key.startsWith('EJ_')) row = { ...row, category: c.cat, color: PIPEMARK.COLORS[c.cat] || r.color };
+    if (c && c.m != null && !r.key.startsWith('EJ_')) row = { ...row, m: c.m, src: 'Längd ändrad manuellt' + (r.src ? ' · ' + r.src : '') };
+    rows.push(row); }
+  // egna rör: ritade i bladet, med system som väljs i menyn
+  for (const m of manual) { const cat = m.cat || 'Värme';
+    rows.push({ key: 'EGET|' + m.id, kind: 'rör', id: 'EGET', code: 'PN', text: 'Eget rör', display: 'Eget rör · ' + cat, category: cat,
+      color: PIPEMARK.COLORS[cat] || [100, 116, 139], m: m.m, unit: 'm', src: 'Ritat manuellt i bladet', manual: true }); }
+  const by = {}; for (const r of rows) { if (r.key.startsWith('EJ_')) continue; const k = r.category; (by[k] = by[k] || { category: k, m: 0 }).m += r.m || 0; }
+  return { ...mk, rows, categories: Object.values(by).sort((a, b) => b.m - a.m) };
+}
+function distToSeg(px, py, ax, ay, bx, by) { const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy; let t = l2 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(px - (ax + t * dx), py - (ay + t * dy)); }
 
 function pipeCard(mk) {
   return `<div class="card" style="margin-top:14px"><h3>Rör – uppmätta, markerade och kategoriserade</h3>

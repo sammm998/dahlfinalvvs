@@ -23,6 +23,7 @@ import LearnPage, { LearnCoursePage, LearnLessonPage } from "./pages/LearnPage";
 import MaterialPage from "./pages/Material";
 import KamPage from "./pages/Kam";
 import KamHomePage from "./pages/KamHome";
+import PortalPage from "./pages/Portal";
 import KamNegotiationPage from "./pages/KamNegotiation";
 import RadiatorListPage from "./pages/RadiatorList";
 import CreditsPage from "./pages/Credits";
@@ -219,6 +220,8 @@ const ROUTES = (
     <Route path="/lar/:modul/:lektion" element={<Guard><LearnLessonPage /></Guard>} />
     <Route path="/agent" element={<Guard><AgentPage /></Guard>} />
     <Route path="/material" element={<Guard><MaterialPage /></Guard>} />
+    {/* Kalkylportalen: offert, CRM, säljportal, Prefab Avlopp och Smart Hangers i en och samma sida. */}
+    <Route path="/portal" element={<Guard><PortalPage /></Guard>} />
     <Route path="/kam" element={<Guard><KamHomePage /></Guard>} />
     <Route path="/kam/enkel" element={<Guard><KamPage /></Guard>} />
     <Route path="/kam/:id" element={<Guard><KamNegotiationPage /></Guard>} />
@@ -236,7 +239,7 @@ export default function App() {
   // webbläsaren kan hitta på. Att dölja länken är ingen spärr - spärren sitter på varje route i tjänsten -
   // men en länk som leder till ett nej är ett dåligt gränssnitt.
   const [role, setRole] = useState<string | null>(null);
-  const { pathname } = useLocation();
+  const { pathname, hash: locHash } = useLocation();
   useEffect(() => {
     if (!getToken()) { setRole(""); return; }
     api.myRole().then((r) => setRole(r.role)).catch(() => setRole(""));
@@ -331,6 +334,12 @@ export default function App() {
           </Link>
           <Link to="/material" className={path.startsWith("/material") ? "on" : ""}>
             <IconMaterial /> <span className="wide">{tr("Material")}</span>
+          </Link>
+          <Link to="/portal#guide" className={path.startsWith("/portal") && locHash !== "#crm-dag" ? "on" : ""} title={tr("Offert, säljportal, prefab och projektering")}>
+            <IconMaterial /> <span className="wide">{tr("Kalkylportal")}</span>
+          </Link>
+          <Link to="/portal#crm-dag" className={path.startsWith("/portal") && locHash === "#crm-dag" ? "on" : ""} title={tr("Förfrågningar, pipeline, kunder och hitrate")}>
+            <IconAgent /> <span className="wide">CRM</span>
           </Link>
           <Link to="/kam" className={path.startsWith("/kam") ? "on" : ""} title={tr("Prisjustering för KAM-kund")}>
             <IconKam /> <span className="wide">KAM</span>

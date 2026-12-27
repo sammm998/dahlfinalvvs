@@ -1,4 +1,4 @@
-/* mod_kam.js – KAM: årlig prisförhandling (Mikael Cederholm)
+/* mod_kam.js – KAM: årlig prisförhandling
    Samma räkneregler som Dahls arbetsbok för årlig prisförhandling (lib/kam_engine.js, verifierad mot arbetsbokens
    summor på öret): Justeringsvy per kalkylgrupp, kundens varukorg mot riksare, BRV nu/NY, prisdiff mot inprisdiff,
    stöttningar, bonusscenarier, kundunika priser, månadspris. Egen data läses in (korg, rabattbrev, Dahlpris,
@@ -38,7 +38,7 @@ KM.render = async (el) => {
   ({ over: tabOver, just: tabJust, art: tabArt, sig: tabSig, pres: tabPres, und: tabUnd, io: tabIo }[S.tab])(T, el);
   const rs = $('#reset', el); if (rs) rs.onclick = () => { if (!confirm('Ta bort alla ändrade rabatter?')) return; S.rabNy = {}; save(); recalc(); KM.render(el); };
 };
-const kpi = (l, v, s, bad) => `<div class="card kpi"><div class="v" style="font-size:20px">${v}</div><div class="l">${l}<br><span style="color:${bad ? '#b42318' : 'inherit'}">${s}</span></div></div>`;
+const kpi = (l, v, s, bad) => `<div class="card kpi"><div class="v" style="font-size:20px">${v}</div><div class="l">${l}<br><span style="color:${bad ? 'var(--neg)' : 'inherit'}">${s}</span></div></div>`;
 const groups = () => [...R.grp.values()].filter(g => g.kg !== '---');
 
 function tabOver(T, el) {
@@ -47,7 +47,7 @@ function tabOver(T, el) {
   const mx = Math.max(...B.map(b => b.nnNu));
   T.innerHTML = `<div class="card" style="margin-top:8px"><h3>Kundens varukorg per produktområde</h3><p class="small mute">Stapel = netnet nu. Prisdiff mot inprisdiff: lägre prisförändring än inpriset betyder att marginalen krymper. Klicka för justeringsvyn.</p>
   <table><thead><tr><th>Område</th><th style="width:30%">Netnet nu</th><th class="n">BRV nu</th><th class="n">BRV NY</th><th class="n">Δ BRV</th><th class="n">Prisdiff</th><th class="n">Inprisdiff</th></tr></thead><tbody>
-  ${B.map(b => `<tr data-a="${b.a}" style="cursor:pointer"><td><span class="mono">${b.a}</span> ${esc(AREA[b.a] || '')}</td><td><div style="display:flex;align-items:center;gap:6px"><i style="display:block;height:10px;width:${b.nnNu / mx * 100}%;background:var(--ink,#1d2939)"></i><span class="small">${mkr(b.nnNu)}</span></div></td><td class="n">${p1(b.brvNu)}</td><td class="n">${p1(b.brvNy)}</td><td class="n" style="color:${b.brvNy < b.brvNu ? '#b42318' : '#067647'}">${pp(b.brvNy - b.brvNu)}</td><td class="n">${p1(b.pd)}</td><td class="n" style="color:${b.ip > b.pd ? '#b42318' : 'inherit'}">${p1(b.ip)}</td></tr>`).join('')}</tbody></table></div>`;
+  ${B.map(b => `<tr data-a="${b.a}" style="cursor:pointer"><td><span class="mono">${b.a}</span> ${esc(AREA[b.a] || '')}</td><td><div style="display:flex;align-items:center;gap:6px"><i style="display:block;height:10px;width:${b.nnNu / mx * 100}%;background:var(--ink,var(--ink-strong))"></i><span class="small">${mkr(b.nnNu)}</span></div></td><td class="n">${p1(b.brvNu)}</td><td class="n">${p1(b.brvNy)}</td><td class="n" style="color:${b.brvNy < b.brvNu ? 'var(--neg)' : 'var(--pos)'}">${pp(b.brvNy - b.brvNu)}</td><td class="n">${p1(b.pd)}</td><td class="n" style="color:${b.ip > b.pd ? 'var(--neg)' : 'inherit'}">${p1(b.ip)}</td></tr>`).join('')}</tbody></table></div>`;
   T.querySelectorAll('[data-a]').forEach(tr => tr.onclick = () => { S.tab = 'just'; S.q = tr.dataset.a; KM.render(el); });
 }
 function filtered() {
@@ -68,12 +68,12 @@ function tabJust(T, el) {
    <select id="sort"><option value="nnNu">Störst volym först</option><option value="brv" ${S.sort === 'brv' ? 'selected' : ''}>Störst BRV-tapp först</option><option value="kg" ${S.sort === 'kg' ? 'selected' : ''}>Kalkylgrupp</option></select>
    <span class="mute">${G.length} grupper. "Håll BRV" sätter den rabatt som behåller kundens BRV; "Följ inpris" ger samma prisförändring som inpriset.</span></div>
   <div class="card scroll" style="padding:0"><table class="stack"><thead><tr><th>Kalkylgrupp NY</th><th></th><th class="n">Rabatt nu</th><th class="n">Rabatt NY</th><th></th><th class="n">Netnet nu (kund)</th><th class="n">BRV nu → NY</th><th class="n">Δ BRV</th><th class="n">Prisdiff</th><th class="n">Inpris</th><th class="n">BRV riksare nu → NY</th><th>Info</th></tr></thead><tbody>
-  ${show.map(g => { const ch = g.kg in S.rabNy, j = M.jv[g.kg] || []; return `<tr${ch ? ' style="background:#fffaeb"' : ''}><td><span class="mono"><b>${esc(g.kg)}</b></span><div class="small mute">${esc(g.namn)}</div></td><td>${g.mk === 'Månadspris' ? '<span class="tag">Månadspris</span>' : g.mk !== '---' ? `<span class="tag">${esc(g.mk)}</span>` : ''}</td>
+  ${show.map(g => { const ch = g.kg in S.rabNy, j = M.jv[g.kg] || []; return `<tr${ch ? ' style="background:var(--tint-amb)"' : ''}><td><span class="mono"><b>${esc(g.kg)}</b></span><div class="small mute">${esc(g.namn)}</div></td><td>${g.mk === 'Månadspris' ? '<span class="tag">Månadspris</span>' : g.mk !== '---' ? `<span class="tag">${esc(g.mk)}</span>` : ''}</td>
    <td class="n">${nf1.format(g.rabNu)}</td><td class="n"><input data-kg="${esc(g.kg)}" type="number" step="0.1" value="${+g.rabNy.toFixed(2)}" style="width:70px;text-align:right"></td>
    <td style="white-space:nowrap"><button class="small" data-hold="${esc(g.kg)}" title="Rabatt som behåller kundens BRV nu">Håll BRV</button> <button class="small" data-inp="${esc(g.kg)}" title="Rabatt som ger samma prisförändring som inpriset">Följ inpris</button></td>
    <td class="n">${g.kund.nnNu ? nf0.format(g.kund.nnNu) : '–'}</td><td class="n">${g.kund.nnNu ? p1(g.kund.brvNu) + ' → ' + p1(g.kund.brvNy) : '–'}</td>
-   <td class="n" style="color:${g.kund.brvDiff < -0.0005 ? '#b42318' : g.kund.brvDiff > 0.0005 ? '#067647' : 'inherit'}">${g.kund.nnNu ? pp(g.kund.brvDiff) : '–'}</td>
-   <td class="n">${g.kund.nnNu ? p1(g.kund.prisDiff) : '–'}</td><td class="n" style="color:${g.kund.inprisDiff > g.kund.prisDiff + 0.0005 ? '#b42318' : 'inherit'}">${g.kund.pgNu ? p1(g.kund.inprisDiff) : '–'}</td>
+   <td class="n" style="color:${g.kund.brvDiff < -0.0005 ? 'var(--neg)' : g.kund.brvDiff > 0.0005 ? 'var(--pos)' : 'inherit'}">${g.kund.nnNu ? pp(g.kund.brvDiff) : '–'}</td>
+   <td class="n">${g.kund.nnNu ? p1(g.kund.prisDiff) : '–'}</td><td class="n" style="color:${g.kund.inprisDiff > g.kund.prisDiff + 0.0005 ? 'var(--neg)' : 'inherit'}">${g.kund.pgNu ? p1(g.kund.inprisDiff) : '–'}</td>
    <td class="n small">${g.riks.nnNu ? p1(g.riks.brvNu) + ' → ' + p1(g.riks.brvNy) : '–'}</td>
    <td class="small">${g.nyskapad ? '<span class="tag t-warn">Nyskapad grupp</span> ' : ''}${g.flytt ? '<span class="tag t-warn">Innehåller kalkylgruppsflyttar</span> ' : ''}${j[2] ? esc(j[2]) : ''}${j[3] ? `<div class="mute">${esc(j[3])}</div>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
   ${G.length > S.limit ? `<div class="row" style="margin-top:8px"><button id="more">Visa ${Math.min(200, G.length - S.limit)} till</button></div>` : ''}`;
@@ -83,8 +83,21 @@ function tabJust(T, el) {
   const mo = $('#more', T); if (mo) mo.onclick = () => { S.limit += 200; KM.render(el); };
   const setR = (kg, v) => { const jv = M.jv[kg] ? +M.jv[kg][0] : 0; if (v == null || isNaN(v) || Math.abs(v - jv) < 1e-9) delete S.rabNy[kg]; else S.rabNy[kg] = Math.round(v * 100) / 100; save(); recalc(); KM.render(el); };
   T.querySelectorAll('input[data-kg]').forEach(i => i.onchange = () => setR(i.dataset.kg, parseFloat(i.value.replace(',', '.'))));
-  T.querySelectorAll('[data-hold]').forEach(b => b.onclick = () => { const g = R.grp.get(b.dataset.hold); const x = KAMENG.solve(g, 'kund', 'brv'); if (x == null) APP.toast('Gruppen har bara kundunika nettopriser eller ingen försäljning – rabatten påverkar inte.'); else setR(g.kg, x); });
-  T.querySelectorAll('[data-inp]').forEach(b => b.onclick = () => { const g = R.grp.get(b.dataset.inp); const x = KAMENG.solve(g, 'kund', 'inpris'); if (x == null) APP.toast('Gruppen har bara kundunika nettopriser eller ingen försäljning – rabatten påverkar inte.'); else setR(g.kg, x); });
+  // Knapparna säger alltid vad de gjorde. Ligger rabatten redan rätt ändras ingenting, och
+  // utan besked såg det ut som att knappen var trasig.
+  const mal = (kg, goal) => {
+    const g = R.grp.get(kg);
+    if (!g) { APP.toast('Gruppen finns inte i underlaget.'); return; }
+    const x = KAMENG.solve(g, 'kund', goal);
+    if (x == null) { APP.toast(g.kg + ': bara kundunika nettopriser eller ingen försäljning – rabatten påverkar inte priset.'); return; }
+    const nu = S.rabNy[g.kg] != null ? S.rabNy[g.kg] : (M.jv[g.kg] ? +M.jv[g.kg][0] : 0);
+    const vad = goal === 'brv' ? 'håller BRV' : 'följer inpriset';
+    if (Math.abs(x - nu) < 0.05) { APP.toast(g.kg + ': rabatten ligger redan rätt på ' + nf1.format(x) + ' % – ' + vad + ' utan ändring.'); return; }
+    APP.toast(g.kg + ': rabatt ' + nf1.format(nu) + ' % → ' + nf1.format(x) + ' %, ' + vad + '.');
+    setR(g.kg, x);
+  };
+  T.querySelectorAll('[data-hold]').forEach(b => b.onclick = () => mal(b.dataset.hold, 'brv'));
+  T.querySelectorAll('[data-inp]').forEach(b => b.onclick = () => mal(b.dataset.inp, 'inpris'));
 }
 function tabArt(T, el) {
   const kgs = groups().filter(g => g.kund.nnNu > 0).sort((a, b) => b.kund.nnNu - a.kund.nnNu);

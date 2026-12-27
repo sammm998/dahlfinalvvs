@@ -1,4 +1,4 @@
-/* mod_hangers.js – Smart Hangers (Dahl Prefab) enligt kravspecifikation v0.2 (Sebastian 2026-12) och fynden från testkörningen 2026-12-07.
+/* mod_hangers.js – Smart Hangers (Dahl Prefab) enligt kravspecifikation v0.2 (2026-12) och fynden från testkörningen 2026-12-07.
    Grundprincip: Novipro-takjärn (U 30×30×3) i taket med färdiga hål och fasta kapmått, nitmutter M8 och EN gängstång (pendel) per rör
    kapad i unik längd, med klammer eller svep nertill. Inte trapets. Varje systemfamilj har egna hangers; samordning mellan familjer
    föreslås bara där beräkningen visar besparing, och beslutas av användaren. Alla gränsvärden ligger i tabeller Dahl förvaltar. */
@@ -49,7 +49,7 @@ const PARAM0 = {
 const SVEPNAMN = { trad: 'Traditionellt svep (gummiklammer)', kyl: 'Kylsvep', isol: 'Isolersvep' };
 const clone = o => JSON.parse(JSON.stringify(o));
 const S = H.st = {
-  models: [], demo: true, view: 'over', sel: null,
+  models: [], demo: false, view: 'over', sel: null,
   par: Object.assign(clone(PARAM0), APP.load('shPar', {})),
   sys: APP.load('shSys', {}),            // per system: { fam, ent, etapp, vis, scope, svep, undantag }
   ukMan: APP.load('shUK', {}),           // per plan (nyckel '17') eller per stråk ('17-S03'): { uk, hang, av, godkand }
@@ -178,6 +178,42 @@ function parseIfc(text, name) {
   return { name, schema, hdr: hdr.split(',').slice(0, 6).map(s => s.replace(/'/g, '').trim()), unit, storeys, pipes, pipeCount, noGeom, elems, grid, slabs: elems.filter(x => x.t === 'SLAB'), supports, ducts, proxies, dupGuid, kind: ducts > 20 && pipes.length < ducts ? 'VENT' : kindOf(name, pipes.length, elems.length) };
 }
 H.parseIfc = parseIfc;
+
+// Parsar i en web worker så stora filer inte fryser gränssnittet. Säker fallback till huvudtråden
+// om workern saknas eller fallerar; riktigt stora filer som kraschar workern rapporteras tydligt.
+function parseIfcWorker(file, onStage) {
+  return new Promise((resolve) => {
+    const big = file.size > 120 * 1024 * 1024;
+    const fallback = async () => { try { resolve(parseIfc(await file.text(), file.name)); } catch (e) { resolve({ __err: String((e && e.message) || e), name: file.name }); } };
+    const tooBig = () => resolve({ __err: 'för stor för webbläsaren', tooBig: true, name: file.name });
+    let w;
+    try { w = new Worker(new URL('lib/ifc_worker.js', location.href)); }
+    catch (e) { return big ? tooBig() : fallback(); }
+    let done = false;
+    const fin = (fn) => { if (done) return; done = true; try { w.terminate(); } catch (_) {} fn(); };
+    w.onmessage = (ev) => {
+      const d = ev.data || {};
+      if (d.stage) { if (onStage) onStage(d.stage); return; }
+      if (d.ok) fin(() => resolve(d.model));
+      else fin(() => resolve({ __err: d.error || 'okänt fel', name: file.name }));
+    };
+    w.onerror = () => fin(() => big ? tooBig() : fallback());   // t.ex. slut på minne
+    try { w.postMessage({ file, name: file.name }); } catch (e) { fin(() => big ? tooBig() : fallback()); }
+  });
+}
+H.parseIfcWorker = parseIfcWorker;
+async function ingestIfc(files, after) {
+  for (const f of files) {
+    const mb = Math.round(f.size / 1048576);
+    APP.toast('Läser ' + f.name + (mb ? ' (' + mb + ' MB)' : '') + ' …');
+    const m = await parseIfcWorker(f, stage => APP.toast(f.name + (stage === 'parse' ? ': tolkar modellen …' : ': läser filen …')));
+    if (m && m.__err) { APP.toast(f.name + ': ' + (m.tooBig ? 'för stor för webbläsaren – exportera en lättare IFC (t.ex. per våning eller coordination view).' : 'kunde inte läsas (' + m.__err + ')')); continue; }
+    S.models = S.models.filter(x => x.name !== m.name).concat([m]);
+    APP.toast(f.name + ': ' + m.kind + ', ' + m.pipes.length + ' rör, ' + m.elems.length + ' bärande element');
+  }
+  dirty(); if (after) after();
+}
+H.ingestIfc = ingestIfc;
 
 // ---------------- testmodell: Marievik plan 16–17 (pilotens korridorstråk, simulerad) ----------------
 function demoModels() {
@@ -413,7 +449,7 @@ function compute(models, ukLegacy) {
   return res;
 }
 H.compute = compute;
-// ---------------- Dahl Prefab – besparing (samma formler som Sebastians kalkyl prefab/besparing.html) ----------------
+// ---------------- Dahl Prefab – besparing (samma formler som kalkylen i prefab/besparing.html) ----------------
 // Rörstråk VS + KB, fyra rör dim 54, en upphängning per 2,5 m. Fiktiva startvärden – kalibreras senare.
 const BES_P = { cc: 2.5, ror: 4 };
 const BES_D = { mp: 112, hm: 451, hl: 375, nt: 0.35, an: 0.35, am: 0.35, tp: 0.25, rp: 89.58, df: 2, lr: false };
@@ -463,6 +499,14 @@ const prodGodkand = () => !!(S.appr.prod && S.par.verifierad);
 
 H.render = (el) => {
   if (S.demo && !S.models.length) { const d = demoModels(); S.models = d.models; }
+  if (!S.models.length) {
+    el.innerHTML = `<div class="head"><div><h1>Smart Hangers</h1><p>Novipro-takjärn i taket och en pendel per rör, kapad i unik längd. Rören delas i gator per systemfamilj; samordning mellan familjer föreslås bara där det sparar pengar och tid, och du beslutar. Underlag: kravspecifikation v0.2.</p></div></div>
+    <div class="drop" id="dz"><b>Ladda upp IFC-modeller</b><div class="small mute" style="margin-top:6px">Släpp arkitekt- och installationsmodeller här (A, K, KP, VS). Rören läses ut automatiskt och delas i gator per systemfamilj.</div></div>
+    <div class="row" style="margin-top:14px;gap:10px"><button class="pri" id="demo">Visa testmodellen</button><span class="small mute">Testmodell: Marievik plan 16–17, simulerad efter pilotens korridorstråk (KB20, VS20, KV10, sprinkler, spillvatten).</span></div>`;
+    APP.dropzone($('#dz', el), '.ifc', async files => { await ingestIfc(files, () => H.render(el)); });
+    const dm = $('#demo', el); if (dm) dm.onclick = () => { S.demo = true; S.models = []; dirty(); H.render(el); };
+    return;
+  }
   const res = result(); const P = S.par; H.last = res;
   const hsAll = res.hangers.filter(h => !h.bort); const hs = filtered(res);
   const tjm = hs.reduce((s, h) => s + h.L, 0) / 1000, pendN = hs.reduce((s, h) => s + h.rr.filter(r => !r.bort).length, 0), pendM = hs.reduce((s, h) => s + h.rr.filter(r => !r.bort).reduce((t, r) => t + (r.pend || 0), 0), 0) / 1000;
@@ -492,11 +536,7 @@ H.render = (el) => {
   const setF = (k, v) => { S.filt[k] = v; if (k === 'plan') S.filt.strak = ''; rr(); };
   $('#fSys', el).onchange = e => setF('sys', e.target.value); $('#fPlan', el).onchange = e => setF('plan', e.target.value); $('#fStrak', el).onchange = e => setF('strak', e.target.value);
   $('#fQ', el).onkeydown = e => { if (e.key === 'Enter') { const q = e.target.value.trim(); S.filt.q = q; const hit = res.hangers.find(h => h.id.toUpperCase() === q.toUpperCase().replace(/^P(?=\d)/, '')); if (hit) go(hit.id); else { if (S.view === 'hanger') S.view = 'list'; rr(); } } };
-  APP.dropzone($('#dz', el), '.ifc', async files => {
-    if (S.demo) { S.demo = false; S.models = []; }
-    for (const f of files) { try { APP.toast('Läser ' + f.name + ' …'); const m = parseIfc(await f.text(), f.name); S.models = S.models.filter(x => x.name !== m.name).concat([m]); APP.toast(f.name + ': ' + m.kind + ', ' + m.pipes.length + ' rör, ' + m.elems.length + ' bärande element'); } catch (e) { console.error(e); APP.toast('Kunde inte läsa ' + f.name); } }
-    dirty(); rr();
-  });
+  APP.dropzone($('#dz', el), '.ifc', async files => { if (S.demo) { S.demo = false; S.models = []; } await ingestIfc(files, rr); });
   const dm = $('#demo', el); if (dm) dm.onclick = () => { S.demo = true; S.models = []; dirty(); rr(); };
 };
 
@@ -835,13 +875,40 @@ VIEWS.par = (T, res, { rr }) => {
   $('#pReset', T).onclick = e => { if (!e.target.dataset.arm) { e.target.dataset.arm = 1; e.target.textContent = 'Bekräfta återställning'; return; } S.par = clone(PARAM0); logg('Parametrar återställda'); saveAll(); dirty(); rr(); };
 };
 
-// ---------------- Dahl Prefab – besparingskalkyl (Sebastians kalkyl, prefab/besparing.html) ----------------
-APP.mods.besparing = { title: 'Besparingskalkyl', render(el) { const n = H.last ? H.last.hangers.filter(h => !h.bort).length : 0;
-  el.innerHTML = `<iframe title="Dahl Prefab – besparingskalkyl" src="prefab/besparing.html${n ? '#n=' + n : ''}" style="width:100%;height:calc(100vh - 80px);border:0;border-radius:12px;background:#fff"></iframe>`; } };
+// ---------------- Dahl Prefab – besparingskalkyl (kalkylen i prefab/besparing.html) ----------------
+APP.mods.besparing = { title: 'Besparingskalkyl', render(el) {
+  // Antalet upphängningar plockas från senaste körningen i Smart Hangers när det finns. H.last kan vara
+  // en körning utan hangers-lista, och då ska kalkylen öppna på sitt eget utgångsvärde i stället för att
+  // modulen faller på en filter() mot undefined.
+  const hl = H.last && Array.isArray(H.last.hangers) ? H.last.hangers : null;
+  const n = hl ? hl.filter(h => !h.bort).length : 0;
+
+  // Sidan ligger i samma mapp som portalen (prefab/besparing.html) och adresseras absolut utifrån var
+  // portalen själv ligger. En relativ adress blir fel så snart portalen öppnas utan index.html i vägen:
+  // basen blir då /api/motor/ i stället för /api/motor/app/, och ramen hämtar en sida som inte finns.
+  const bas = location.pathname.replace(/[^/]*$/, '');
+  const url = bas + 'prefab/besparing.html' + (n ? '#n=' + n : '');
+
+  el.innerHTML = `<div id="bkWrap" style="position:relative">
+    <iframe id="bkF" title="Dahl Prefab – besparingskalkyl" src="${url}"
+      style="width:100%;height:calc(100vh - 80px);min-height:620px;border:0;border-radius:12px;background:var(--bg2)"></iframe>
+    <div id="bkFel" class="note" hidden style="margin-top:12px"></div></div>`;
+
+  // Går ramen inte att visa ska det synas i portalen, inte bara som en tom yta.
+  const f = APP.$('#bkF', el), fel = APP.$('#bkFel', el);
+  let laddad = false;
+  f.addEventListener('load', () => { laddad = true; });
+  setTimeout(() => {
+    if (laddad) return;
+    fel.hidden = false;
+    fel.innerHTML = '<div>Besparingskalkylen kunde inte laddas från <code>' + APP.esc(url) + '</code>. '
+      + 'Ladda om sidan, och hör av dig om det står kvar – adressen eller inloggningen till ramen är då fel.</div>';
+  }, 6000);
+} };
 VIEWS.kalk = (T, res, { rr }) => {
   const nH = res.hangers.filter(h => !h.bort).length;
-    const top = `<div class="card" style="padding:0;overflow:hidden;margin-bottom:14px"><div class="row" style="justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)"><div><b>Dahl Prefab – besparing för kunden</b> <span class="small mute">Sebastians kalkyl, förifylld med projektets ${nH} upphängningar</span></div><a class="btn" href="#besparing">Öppna i helsida</a></div>
-    <iframe title="Dahl Prefab – besparingskalkyl" src="prefab/besparing.html#n=${nH}" style="width:100%;height:1500px;border:0;display:block;background:#fff"></iframe></div>
+    const top = `<div class="card" style="padding:0;overflow:hidden;margin-bottom:14px"><div class="row" style="justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)"><div><b>Dahl Prefab – besparing för kunden</b> <span class="small mute">Dahls kalkyl, förifylld med projektets ${nH} upphängningar</span></div><a class="btn" href="#besparing">Öppna i helsida</a></div>
+    <iframe title="Dahl Prefab – besparingskalkyl" src="${location.pathname.replace(/[^/]*$/, '')}prefab/besparing.html#n=${nH}" style="width:100%;height:1500px;border:0;display:block;background:var(--bg2)"></iframe></div>
     <h3 style="margin:18px 0 8px">Produktionstid hos Knappens</h3>`;
   const n0 = res.hangers.filter(h => !h.bort).length; const K = Object.assign({ n: n0 || 142, t30: 20, t250: 7.5, mal: 3.5, perPall: 60, pallbyte: 17, order: 15, nOrder: 1, timProd: 520, tradMin: 45, montMin: 12, timMont: S.par.timkostnad, matTrad: 160 }, APP.load('shKalk', {}));
   const b = Math.log(K.t250 / K.t30) / Math.log(250 / 30); const tAt = n => Math.max(K.mal, K.t30 * Math.pow(Math.max(1, n) / 30, b));

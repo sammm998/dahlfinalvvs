@@ -3,7 +3,7 @@
 const { esc, kr, nf0, $ } = APP;
 const B = APP.mods.badrum = {};
 const S = B.st = { serie: APP.load('alternaSerie', ['ISE', 'ARI', 'RAY', 'LUSSO', 'PICTO', 'BASIC']), reqs: null, src: 'Ryttargården Kv. 2A – våtrumsuppställning A-46-4-101 (UTRUSTNING)', ai: {} };
-// Ur våtrumsuppställningen (förteckning UTRUSTNING), antal ur Sebastians manuella facit (ritningen redovisar typrum, inte antal)
+// Ur våtrumsuppställningen (förteckning UTRUSTNING), antal ur Dahls manuella facit (ritningen redovisar typrum, inte antal)
 const DEMO = [
   { nr: '11', krav: 'Spegel RWC, infälld, mått enligt ritning I 01', antal: 31, facit: '8948526' },
   { nr: '12', krav: 'Spegel WC, infälld, mått enligt ritning K 03', antal: 30, facit: '8948526' },
@@ -67,13 +67,13 @@ B.demo = () => DEMO.map(B.row);
 
 B.render = (el) => {
   if (!APP.waitData(el)) return;
-  const reqs = S.reqs || DEMO; const cust = APP.customers[0];
+  const reqs = S.reqs || (S.showEx ? DEMO : []); const cust = APP.customers[0];
   const res = reqs.map(r => { const m = match(r); const pick = S.ai[r.nr] ? APP.art(S.ai[r.nr]) : (m.cands[0] && m.cands[0].a); const p = pick ? APP.price(pick, cust, r.antal || 0) : null; return { r, m, pick, p }; });
   const tot = res.reduce((s, x) => s + (x.p ? x.p.summa : 0), 0);
   const diff = res.filter(x => x.r.facit && x.pick && x.pick[0] !== x.r.facit && !(S.facitOk || {})[x.r.nr]);
   const facitCheck = x => B.facitCheck(x.r, x.m);
   el.innerHTML = `<div class="head"><div><h1>Badrum → Alterna</h1><p>Byggbeskrivningen anger andra fabrikat och inga Dahl-artikelnummer. Kraven (bredd, funktion, belysning/eluttag, finish) tolkas och matchas mot Alternas sortiment. Likvärdighet fastställs aldrig automatiskt – varje rad granskas.</p></div>
-   <span class="drop" id="dz" style="padding:8px 12px">Egen beskrivning (PDF)</span></div>
+   <span class="drop" id="dz" style="padding:8px 12px">Egen beskrivning (PDF)</span><button id="bex">Visa exempel (Ryttargården)</button></div>
   <div class="grid g3"><div class="card kpi"><div class="v">${res.length}</div><div class="l">kravrader · ${esc(S.src)}</div></div><div class="card kpi"><div class="v">${res.filter(x => x.pick).length}</div><div class="l">med Alterna-förslag (${APP.data.alterna.length} Alterna-artiklar i registret)</div></div><div class="card kpi"><div class="v">${kr(tot)}</div><div class="l">netto, ${esc(cust.namn.split(' (')[0])}</div></div></div>
   ${diff.length && !S.reqs ? `<div class="note"><b>Jämfört med ert manuella facit skiljer ${diff.length} rad${diff.length > 1 ? 'er' : ''}:</b><table style="margin-top:6px"><tbody>${diff.map(x => { const f = APP.art(x.r.facit); const fel = facitCheck(x); return `<tr><td><b>Rad ${esc(x.r.nr)}</b></td><td class="small">Facit ${esc(x.r.facit)} "${esc(f ? f[1] : 'okänt')}"<br>${fel ? '<span class="tag t-bad">Troligen fel RSK i facit</span> ' + esc(fel) : '<span class="tag t-warn">Annat val</span> facit uppfyller också kravet'}</td><td class="small">Förslag ${esc(x.pick[0])} "${esc(x.pick[1])}"</td><td style="white-space:nowrap"><button data-fac="${esc(x.r.nr)}" data-rsk="${esc(x.r.facit)}">Använd facit</button> <button data-keep="${esc(x.r.nr)}">Behåll förslag</button></td></tr>`; }).join('')}</tbody></table></div>` : ''}
   <div class="card scroll" style="padding:0;margin-top:12px"><table class="stack"><thead><tr><th>Nr</th><th>Krav ur handlingen</th><th>Tolkat</th><th>Alterna-förslag</th><th>Andra kandidater</th><th class="n">Antal</th><th class="n">Netto</th><th></th></tr></thead><tbody>
@@ -91,6 +91,7 @@ B.render = (el) => {
     tr.querySelector('[data-ai]').onclick = () => aiReview(x, tr.querySelector('[data-aio]'), el);
   });
   $('#serie', el).onchange = e => { S.serie = e.target.value.toUpperCase().split(/[\s,]+/).filter(Boolean); APP.save('alternaSerie', S.serie); B.render(el); };
+  { const bx = $('#bex', el); if (bx) bx.onclick = () => { S.showEx = true; S.reqs = null; B.render(el); }; }
   el.querySelectorAll('[data-fac]').forEach(b => b.onclick = () => { S.ai[b.dataset.fac] = b.dataset.rsk; (S.facitOk = S.facitOk || {})[b.dataset.fac] = 1; B.render(el); });
   el.querySelectorAll('[data-keep]').forEach(b => b.onclick = () => { (S.facitOk = S.facitOk || {})[b.dataset.keep] = 1; B.render(el); });
   $('#csv', el).onclick = () => APP.download('alterna_matchning.csv', APP.csv([['Nr', 'Krav', 'Kategori', 'RSK', 'Alterna', 'Antal', 'Netto', 'Facit RSK'], ...res.map(x => [x.r.nr, x.r.krav, x.m.cat, x.pick && x.pick[0], x.pick && x.pick[1], x.r.antal, x.p && Math.round(x.p.summa), x.r.facit || ''])]), 'text/csv');
