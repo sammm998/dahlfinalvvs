@@ -66,6 +66,11 @@ async def _lifespan(_app: FastAPI):
     # före kunde de fråga mot tabeller som just höll på att tas bort och byggas upp igen.
     from . import crm_jobs
     crm_jobs.start()                # CRM: regler, påminnelser, rensning var 5:e minut
+    try:                            # administratörsåtkomst tillbaka via VVS_ADMIN_RECOVER_EMAIL (bara en adress, aldrig ett lösenord)
+        from .admin_recover import run as _recover_admin
+        _recover_admin()
+    except Exception as e:          # noqa: BLE001
+        print(f"[admin] återställningen kunde inte köras: {type(e).__name__}: {e}", flush=True)
     # Var data bor, sagt i loggen vid varje uppstart. Den som letar efter försvunna ritningar hittar svaret här
     # i stället för att gissa, och den som driftsätter ser det innan den första ritningen laddas upp.
     try:
