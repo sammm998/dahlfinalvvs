@@ -69,6 +69,8 @@ async def _lifespan(_app: FastAPI):
     try:                            # administratörsåtkomst tillbaka via VVS_ADMIN_RECOVER_EMAIL (bara en adress, aldrig ett lösenord)
         from .admin_recover import run as _recover_admin
         _recover_admin()
+        from .admin_recover import skapa_aterstallning as _reset_link
+        _reset_link()
     except Exception as e:          # noqa: BLE001
         print(f"[admin] återställningen kunde inte köras: {type(e).__name__}: {e}", flush=True)
     try:                            # Prefab Avlopp: tillverkarkonton och parametrar från driftmiljön om databasen saknar dem
@@ -260,6 +262,8 @@ app.include_router(crm_leverans.router)
 
 from . import avlopp_api  # noqa: E402
 app.include_router(avlopp_api.router)
+from . import admin_recover  # noqa: E402
+app.include_router(admin_recover.router)
 from . import crm_uppdrag  # noqa: E402
 app.include_router(crm_uppdrag.router)
 from . import crm_hitrate  # noqa: E402
