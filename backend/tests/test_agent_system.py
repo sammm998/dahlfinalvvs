@@ -137,3 +137,38 @@ def test_claude_keeps_the_whole_conversation_itself(monkeypatch):
     assert [m["role"] for m in msgs] == ["user", "assistant", "user"]
     assert [b["tool_use_id"] for b in msgs[2]["content"]] == ["t1", "t2"]
     assert "EXTRA" in sent[0]["system"]
+
+
+def test_an_account_deletes_itself_and_what_is_only_its_own():
+    from app.db import CreditEntry, Drawing
+    c = TestClient(app)
+    mail = f"radera-{uuid.uuid4().hex[:6]}@example.com"
+    r = c.post("/api/auth/register", json={"email": mail, "password": "Losenord123!"})
+    h = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    pid = c.post("/api/projects", json={"name": "Raderas"}, headers=h).json()["id"]
+    assert c.post("/api/me/radera", json={"losenord": "fel"}, headers=h).status_code == 403
+    with SessionLocal() as db:
+        uid = db.query(User).filter_by(email=mail).one().id
+        n_kredit = db.query(CreditEntry).filter_by(user_id=uid).count()
+    r = c.post("/api/me/radera", json={"losenord": "Losenord123!"}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["projekt"] == 1
+    with SessionLocal() as db:
+        assert db.query(User).filter_by(email=mail).first() is None
+        assert db.get(Project, pid) is None
+        assert db.query(CreditEntry).filter_by(user_id=uid).count() == 0      # reskontran står kvar utan namn
+        assert db.query(CreditEntry).filter(CreditEntry.user_id.is_(None)).count() >= n_kredit
+    assert c.get("/api/projects", headers=h).status_code == 401
+    assert c.post("/api/auth/login", data={"username": mail, "password": "Losenord123!"}).status_code in (400, 401)
+
+
+def test_shared_work_stops_the_deletion():
+    from app.crm_models import CrmDeal
+    uid, h = _user()
+    with SessionLocal() as db:
+        db.add(CrmDeal(title="Delad affär", owner_id=uid)); db.commit()
+        u = db.get(User, uid); u.password_hash = __import__("app.auth", fromlist=["x"]).hash_password("Losenord123!"); db.commit()
+    r = TestClient(app).post("/api/me/radera", json={"losenord": "Losenord123!"}, headers=h)
+    assert r.status_code == 409 and "crm_deals" in r.json()["detail"]
+    from app.agent_system import _utfor
+    assert "fel" in _utfor(None, "POST", "/api/me/radera", data={"losenord": "x"})
