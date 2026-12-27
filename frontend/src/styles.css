@@ -3397,3 +3397,42 @@ button.d3-open:hover { box-shadow: 0 6px 20px rgba(18, 158, 176, 0.45), inset 0 
 .side nav .navsub a.here::before, .side nav .navsub a::before { display: none; }
 .app.railed .side nav .navsub { display: none; }
 .side { overflow-y: auto; }
+
+/* ---- Ritbordet som riktig CAD: band, hårkors, kommandorad med historik och statusrad ---- */
+.bcad-tools { flex-wrap: nowrap; }
+.rb { display: flex; align-items: stretch; gap: 0; min-width: 0; }
+.rb-g { display: flex; flex-direction: column; padding: 0 8px; border-right: 1px solid var(--line-2); }
+.rb-g:last-child { border-right: 0; }
+.rb-b { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); gap: 2px 3px; align-content: start; }
+.rb-t { font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); text-align: center; margin-top: 3px; white-space: nowrap; }
+.rb-s, .rb-big { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px 3px 5px; border: 1px solid transparent; background: transparent; border-radius: 4px; font: inherit; font-size: 11.5px; color: var(--ink); cursor: pointer; white-space: nowrap; text-transform: none; letter-spacing: 0; box-shadow: none; transform: none; }
+.rb-big { grid-row: span 2; flex-direction: column; justify-content: center; gap: 3px; padding: 4px 10px; }
+.rb-s:hover, .rb-big:hover { background: var(--bg); border-color: var(--line-2); }
+.rb-s.on, .rb-big.on { background: #e7f5fb; border-color: #00b5e2; color: #00506a; }
+.rb-s.mod svg { color: #c2410c; }
+.rb-s svg, .rb-big svg { flex: none; }
+.bcad-bottom { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; pointer-events: none; font-size: 11.5px; }
+.bcad-bottom > * { pointer-events: auto; }
+.bcad-hist { align-self: flex-start; margin: 0 8px 2px; padding: 3px 8px; border-radius: 4px; background: rgba(255,255,255,.82); color: #495057; font: 11px/1.45 ui-monospace, monospace; max-width: 70%; pointer-events: none; }
+.bcad-hist:empty { display: none; }
+.bcad-hist div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bcad-hist div:last-child { color: #212529; }
+.bcad-bottom .bcad-cmd { position: static; margin: 0; border-radius: 0; border: 0; border-top: 1px solid var(--line-2); background: #fff; padding: 4px 8px; display: flex; gap: 8px; align-items: center; }
+.bcad-status { display: flex; align-items: center; gap: 10px; padding: 3px 8px; background: #f1f3f5; border-top: 1px solid var(--line-2); font-size: 11px; white-space: nowrap; overflow-x: auto; }
+.bcad-xy { font: 11.5px ui-monospace, monospace; min-width: 150px; font-variant-numeric: tabular-nums; }
+.bcad-xy small { color: var(--muted); }
+.bcad-snapk { color: #e8590c; font: 10.5px ui-monospace, monospace; }
+.bcad-tg { display: inline-flex; gap: 2px; }
+.bcad-tg button, .bcad-st-r button { border: 1px solid transparent; background: transparent; padding: 1px 7px; border-radius: 3px; font: 600 10px ui-monospace, monospace; letter-spacing: .04em; color: #868e96; cursor: pointer; box-shadow: none; transform: none; text-transform: none; }
+.bcad-tg button.on { color: #00506a; background: #d9f2fa; border-color: #9edcf0; }
+.bcad-st-r { margin-left: auto; display: inline-flex; gap: 10px; align-items: center; color: #495057; }
+.bcad-st-r button { color: #343a40; border-color: var(--line-2); background: #fff; }
+.bcad-bottom.dark .bcad-hist { background: rgba(33,37,41,.85); color: #ced4da; }
+.bcad-bottom.dark .bcad-hist div:last-child { color: #fff; }
+.bcad-bottom.dark .bcad-cmd { background: #1e2227; border-color: #343a40; color: #dee2e6; }
+.bcad-bottom.dark .bcad-cmd input { background: #2b3035; color: #f8f9fa; border-color: #495057; }
+.bcad-bottom.dark .bcad-status { background: #25292e; border-color: #343a40; color: #adb5bd; }
+.bcad-bottom.dark .bcad-st-r { color: #ced4da; }
+.bcad-bottom.dark .bcad-st-r button { background: #2b3035; color: #e9ecef; border-color: #495057; }
+.bcad-bottom.dark .bcad-tg button.on { background: #0b4f63; color: #e3fafc; border-color: #1098ad; }
+.bcad .bcad-doing { bottom: 84px; }

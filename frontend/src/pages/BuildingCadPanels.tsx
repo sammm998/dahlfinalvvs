@@ -64,7 +64,7 @@ export function FileMenu({ sheetId, name, doc, viewId, scaleRatio, level, centre
       const haveLayer = new Set(doc.layers.map((l) => l.id));
       for (const ln of (r.layers ?? []) as string[]) {
         const id = `l_imp_${ln.replace(/[^A-Za-z0-9_-]/g, "_")}`;
-        if (!haveLayer.has(id)) { tx.add("layers", { id, name: ln, color: "#5f6b7a", visible: true, locked: false, width: 0.25, discipline: "ALLMAN" }); haveLayer.add(id); }
+        if (!haveLayer.has(id)) { tx.add("layers", { id, name: ln, color: (r.layer_colors ?? {})[ln] ?? "#5f6b7a", visible: true, locked: false, width: 0.25, discipline: "ALLMAN" }); haveLayer.add(id); }
       }
       const idMap = new Map<string, string>();
       for (const e of r.entities as any[]) idMap.set(e.id, e.id);
@@ -101,7 +101,8 @@ export function FileMenu({ sheetId, name, doc, viewId, scaleRatio, level, centre
     if (drawings) return;
     try {
       const sheets = await api.cadSheets();
-      const me = (sheets as any[]).find((s) => s.id === sheetId);
+      const rows: any[] = Array.isArray(sheets) ? sheets : (sheets?.rows ?? []);
+      const me = rows.find((s) => s.id === sheetId);
       const p = me ? await api.project(me.project_id) : null;
       setDrawings(p?.drawings ?? []);
     } catch (e: any) { onError(e.message); setDrawings([]); }
@@ -117,8 +118,8 @@ export function FileMenu({ sheetId, name, doc, viewId, scaleRatio, level, centre
           <p className="muted small">IFC och GLB är hela byggnaden; PDF, SVG och DXF är den aktiva vyn.</p>
           <div className="bcad-h">Importera</div>
           <div className="bcad-menu-row">
-            <button className="secondary small" disabled={!!busy} onClick={() => importRef.current?.click()}>{busy === "import" ? "Läser…" : "DXF / SVG / IFC / GLB / OBJ / STL"}</button>
-            <input ref={importRef} type="file" accept=".dxf,.svg,.ifc,.glb,.gltf,.obj,.stl" hidden onChange={(ev) => { const f = ev.target.files?.[0]; if (f) importFile(f); ev.target.value = ""; }} />
+            <button className="secondary small" disabled={!!busy} onClick={() => importRef.current?.click()}>{busy === "import" ? "Läser…" : "DXF / PDF / SVG / IFC / GLB / OBJ / STL"}</button>
+            <input ref={importRef} type="file" accept=".dxf,.pdf,.svg,.ifc,.glb,.gltf,.obj,.stl" hidden onChange={(ev) => { const f = ev.target.files?.[0]; if (f) importFile(f); ev.target.value = ""; }} />
           </div>
           <p className="muted small">{tr("Det som går att förstå blir byggobjekt, resten streck. DWG stöds inte - spara som DXF eller IFC.")}</p>
           <div className="bcad-h">Underlag</div>

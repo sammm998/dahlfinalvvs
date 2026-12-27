@@ -42,6 +42,8 @@ type Props = {
   transparency?: Partial<Record<Discipline, number>>;
   sectionBox?: { min: [number, number, number]; max: [number, number, number] } | null;
   standardView?: ViewName | null;
+  /** Räknas upp för att zooma allt i 3D. */
+  fitKey?: number;
   ortho?: boolean;
   wire?: boolean;
 };
@@ -121,7 +123,27 @@ const KIND_COLOUR: Record<string, string> = {
   foundation: "#cdc6ba", stair: "#ddd5c7", equipment: "#a9b3b8",
 };
 
-export default function BuildingView3D({ doc, view, selected, onSelect, onMove, transparency, sectionBox, standardView, ortho, wire }: Props) {
+/** Zooma allt: kameran ställs så att hela modellen ryms, sedd från riktningen `dir`. Mäts på det som faktiskt
+ * byggts i scenen, så att ett hus på 10 m och en stadsdel på 400 m båda hamnar mitt i bild. */
+function fitCamera(st: { group: THREE.Group; persp: THREE.PerspectiveCamera; orthoCam: THREE.OrthographicCamera; controls: OrbitControls; renderer: THREE.WebGLRenderer; span: number }, dir: THREE.Vector3) {
+  const box = new THREE.Box3().setFromObject(st.group);
+  if (box.isEmpty()) return;
+  const sph = box.getBoundingSphere(new THREE.Sphere());
+  const r = Math.max(1.5, sph.radius);
+  const rect = st.renderer.domElement.getBoundingClientRect(); const a = rect.width / Math.max(1, rect.height);
+  const half = (st.persp.fov * Math.PI) / 360;
+  const dist = (r / Math.sin(Math.min(half, Math.atan(Math.tan(half) * a)))) * 1.08;
+  st.controls.target.copy(sph.center);
+  st.persp.position.copy(sph.center).addScaledVector(dir.clone().normalize(), dist);
+  st.persp.near = Math.max(0.05, dist / 500); st.persp.far = dist * 20; st.persp.updateProjectionMatrix();
+  st.orthoCam.position.copy(st.persp.position); st.orthoCam.left = -r * a * 1.08; st.orthoCam.right = r * a * 1.08; st.orthoCam.top = r * 1.08; st.orthoCam.bottom = -r * 1.08;
+  st.orthoCam.near = -dist * 4; st.orthoCam.far = dist * 4; st.orthoCam.updateProjectionMatrix();
+  st.span = r;
+  st.controls.update();
+}
+const VIEW_DIR: Record<ViewName, [number, number, number]> = { iso: [1, 0.78, 1], top: [0, 1, 0.0001], bottom: [0, -1, 0.0001], front: [0, 0.0001, 1], back: [0, 0.0001, -1], left: [-1, 0.0001, 0], right: [1, 0.0001, 0] };
+
+export default function BuildingView3D({ doc, view, selected, onSelect, onMove, transparency, sectionBox, standardView, ortho, wire, fitKey }: Props) {
   const [, setLoaded] = useState(0);        // räknas upp när ett referensnät laddats, så att scenen byggs om
   const host = useRef<HTMLDivElement>(null);
   const state = useRef<{ scene: THREE.Scene; renderer: THREE.WebGLRenderer; persp: THREE.PerspectiveCamera; orthoCam: THREE.OrthographicCamera; controls: OrbitControls; gizmo: TransformControls; group: THREE.Group; key: THREE.DirectionalLight; raf: number; span: number; origin: [number, number]; picks: Map<THREE.Object3D, string>; dispose: () => void } | null>(null);
@@ -312,21 +334,21 @@ export default function BuildingView3D({ doc, view, selected, onSelect, onMove, 
     group.userData.built = true;
     if (refit) {
       group.userData.fitSpan = span;
-      st.persp.position.set(span * 1.9, span * 1.3, span * 1.9); st.controls.target.set(0, zmax / 2, 0); st.controls.update();
-      const r = st.renderer.domElement.getBoundingClientRect(); const a = r.width / Math.max(1, r.height);
-      st.orthoCam.left = -span * a; st.orthoCam.right = span * a; st.orthoCam.top = span; st.orthoCam.bottom = -span; st.orthoCam.updateProjectionMatrix();
+      void zmax;
+      fitCamera(st, new THREE.Vector3(...VIEW_DIR.iso));
     }
   }, [doc, view, selected, transparency, sectionBox, wire, onMove]);
 
   // ---- standardvyer och kamera
   useEffect(() => {
     const st = state.current; if (!st || !standardView) return;
-    const d = st.span * 1.6; const t = st.controls.target.clone();
-    const pos: Record<ViewName, [number, number, number]> = { iso: [d, d * 0.75, d], top: [0, d * 1.5, 0.0001], bottom: [0, -d * 1.5, 0.0001], front: [0, t.y, d * 1.5], back: [0, t.y, -d * 1.5], left: [-d * 1.5, t.y, 0], right: [d * 1.5, t.y, 0] };
-    const p = pos[standardView];
-    st.controls.object.position.set(t.x + p[0], t.y + p[1] - (standardView === "top" || standardView === "bottom" ? 0 : t.y), t.z + p[2]);
-    st.controls.update();
+    fitCamera(st, new THREE.Vector3(...VIEW_DIR[standardView]));
   }, [standardView]);
+  // Zooma allt utan att byta håll: samma riktning som kameran har nu
+  useEffect(() => {
+    const st = state.current; if (!st || !fitKey) return;
+    fitCamera(st, st.persp.position.clone().sub(st.controls.target));
+  }, [fitKey]);
 
   useEffect(() => {
     const st = state.current; if (!st) return;

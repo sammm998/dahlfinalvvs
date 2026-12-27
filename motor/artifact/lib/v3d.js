@@ -163,7 +163,7 @@ async function create(el, opt = {}) {
     if (V.onFrame) V.onFrame();
     if (dirty || moved || kvar > 0) {
       dirty = false; still = performance.now(); kvar = Math.max(0, kvar - 1);
-      R.render(scene, cam); L2.render(scene, cam); fin = false; return;
+      R.render(scene, cam); L2.render(scene, cam); if (cube) cube.draw(); if (meas.on || meas.list.length) measUpd(); fin = false; return;
     }
     if (!fin && comp && foto && performance.now() - still > 180) { comp.render(); fin = true; }
   };
@@ -185,13 +185,13 @@ async function create(el, opt = {}) {
     cam.near = Math.max(.01, r / 400); cam.far = r * 40; cam.updateProjectionMatrix();
     if (ao) ao.updateGtaoMaterial({ radius: Math.min(2, Math.max(.08, r / 18)) });
   }
-  function fit(dir, obj, instant) {
-    root.updateMatrixWorld(true); const b = bounds(obj); if (b.isEmpty()) return; ljus(obj ? bounds() : b);
+  function fit(dir, obj, instant, box) {
+    root.updateMatrixWorld(true); const b = box || bounds(obj); if (b.isEmpty()) return; ljus(obj || box ? bounds() : b);
     const c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3()); const r = Math.max(s.length() / 2, .3);
     const d = (dir && dir.clone ? dir : new THREE.Vector3(...(VY[dir] || VY.iso))).normalize();
     const dist = r / Math.sin(cam.fov * Math.PI / 360) * (opt.tight || .82);
     const nyPos = c.clone().addScaledVector(d, dist);
-    if (dir === 'top' || (d.y < -.99)) cam.up.set(0, 0, -1); else cam.up.set(0, 1, 0);
+    if (dir === 'top') cam.up.set(0, 0, -1); else cam.up.set(0, 1, 0);
     if (instant || !fitted) { cam.position.copy(nyPos); ctl.target.copy(c); cam.lookAt(c); ctl.update(); dirty = true; fitted = true; return Promise.resolve(); }
     return flyTo(nyPos, c, 1100);
   }
@@ -225,25 +225,224 @@ async function create(el, opt = {}) {
   R.clippingPlanes = [];
   function setClip(kind, v) { const p = snitt[kind]; if (v == null) { R.clippingPlanes = R.clippingPlanes.filter(q => q !== p); } else { p.constant = v; if (!R.clippingPlanes.includes(p)) R.clippingPlanes = R.clippingPlanes.concat([p]); } dirty = true; }
 
-  // val med musen
+  // val med musen. IFC-hinkarna (userData.el) har lådor per element, så att strålen bara prövar trianglarna i de
+  // element den faktiskt träffar; annars blir varje klick och varje mätrörelse en genomgång av miljontals trianglar.
   const ray = new THREE.Raycaster(); ray.firstHitOnly = true;
-  function pick(ev) {
-    const r = R.domElement.getBoundingClientRect(); const v = new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
-    ray.setFromCamera(v, cam); root.updateMatrixWorld(true); const hits = ray.intersectObjects(root.children, true).filter(x => x.object.visible && !x.object.userData.noPick && R.clippingPlanes.every(p => p.distanceToPoint(x.point) >= -1e-4) && visibleChain(x.object));
-    return hits[0] || null;
-  }
   const visibleChain = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+  const clipOk = pt => R.clippingPlanes.every(p => p.distanceToPoint(pt) >= -1e-4);
+  function elBoxes(mesh) {
+    if (mesh.userData.bx) return mesh.userData.bx;
+    const el = mesh.userData.el, pos = mesh.geometry.attributes.position.array, ix = mesh.userData.idx0 || mesh.geometry.index.array; const bx = new Float32Array(el.length * 6);
+    for (let i = 0; i < el.length; i++) {
+      const s0 = el[i][1], c = el[i][2]; let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+      for (let k = s0; k < s0 + c; k++) { const v = ix[k] * 3, x = pos[v], y = pos[v + 1], z = pos[v + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+      bx.set([x0, y0, z0, x1, y1, z1], i * 6);
+    }
+    return (mesh.userData.bx = bx);
+  }
+  const _inv = new THREE.Matrix4(), _lr = new THREE.Ray(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _pt = new THREE.Vector3(), _w = new THREE.Vector3();
+  function pickEl(wr, meshes) {
+    let best = null;
+    for (const mesh of meshes) {
+      const g = mesh.geometry; _inv.copy(mesh.matrixWorld).invert(); _lr.copy(wr).applyMatrix4(_inv);
+      if (g.boundingSphere && !_lr.intersectsSphere(g.boundingSphere)) continue;
+      const bx = elBoxes(mesh), el = mesh.userData.el, hid = mesh.userData.hid, ix = g.index.array, pos = g.attributes.position.array;
+      const ox = _lr.origin.x, oy = _lr.origin.y, oz = _lr.origin.z, ix_ = 1 / _lr.direction.x, iy_ = 1 / _lr.direction.y, iz_ = 1 / _lr.direction.z;
+      for (let i = 0; i < el.length; i++) {
+        if (hid && hid[i]) continue; const o = i * 6;
+        let t1 = (bx[o] - ox) * ix_, t2 = (bx[o + 3] - ox) * ix_; let tmin = Math.min(t1, t2), tmax = Math.max(t1, t2);
+        t1 = (bx[o + 1] - oy) * iy_; t2 = (bx[o + 4] - oy) * iy_; tmin = Math.max(tmin, Math.min(t1, t2)); tmax = Math.min(tmax, Math.max(t1, t2));
+        t1 = (bx[o + 2] - oz) * iz_; t2 = (bx[o + 5] - oz) * iz_; tmin = Math.max(tmin, Math.min(t1, t2)); tmax = Math.min(tmax, Math.max(t1, t2));
+        if (!(tmax >= Math.max(tmin, 0))) continue; if (best && tmin > best.ld) continue;
+        const s0 = el[i][1], c = el[i][2];
+        for (let k = s0; k < s0 + c; k += 3) {
+          const A = ix[k], B = ix[k + 1], C = ix[k + 2]; if (A === B && B === C) continue;
+          _a.fromArray(pos, A * 3); _b.fromArray(pos, B * 3); _c.fromArray(pos, C * 3);
+          if (!_lr.intersectTriangle(_a, _b, _c, false, _pt)) continue; const ld = _pt.distanceTo(_lr.origin); if (best && ld >= best.ld) continue;
+          _w.copy(_pt).applyMatrix4(mesh.matrixWorld); if (!clipOk(_w)) continue;
+          best = { ld, distance: _w.distanceTo(wr.origin), point: _w.clone(), object: mesh, faceIndex: k / 3, face: { a: A, b: B, c: C } };
+        }
+      }
+    }
+    return best;
+  }
+  function rayAt(ev) { const r = R.domElement.getBoundingClientRect(); const v = new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(v, cam); return ray; }
+  function pick(ev) {
+    rayAt(ev); root.updateMatrixWorld(true);
+    const elM = [], vanl = []; root.traverse(o => { if (!o.visible || o.userData.noPick) return; if (o.isMesh && o.userData.el) { if (!o.userData.allHid && visibleChain(o)) elM.push(o); } else if ((o.isMesh || o.isLine || o.isPoints) && !(o.parent && o.parent.userData && o.parent.userData.el)) vanl.push(o); });
+    const h1 = elM.length ? pickEl(ray.ray, elM) : null;
+    const h2 = vanl.length ? (ray.intersectObjects(vanl, false).find(x => clipOk(x.point) && visibleChain(x.object)) || null) : null;
+    return h1 && h2 ? (h1.distance <= h2.distance ? h1 : h2) : (h1 || h2);
+  }
   let downAt = null;
   R.domElement.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
-  R.domElement.addEventListener('pointerup', e => { if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return; downAt = null; if (V.onPick) V.onPick(pick(e), e); });
-  R.domElement.addEventListener('dblclick', e => { const hit = pick(e); if (hit) { const d = cam.position.clone().sub(ctl.target); flyTo(hit.point.clone().add(d.multiplyScalar(.45)), hit.point.clone(), 800); } });
+  R.domElement.addEventListener('pointerup', e => { if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return; downAt = null; if (e.button !== 0 && e.pointerType === 'mouse') return; if (meas.on) { measClick(e); return; } if (V.onPick) V.onPick(pick(e), e); });
+  R.domElement.addEventListener('dblclick', e => { if (meas.on) return; const hit = pick(e); if (hit) { const d = cam.position.clone().sub(ctl.target); flyTo(hit.point.clone().add(d.multiplyScalar(.45)), hit.point.clone(), 800); } });
+  R.domElement.addEventListener('pointermove', e => { if (!meas.on) return; meas.ev = e; if (!meas.raf) meas.raf = requestAnimationFrame(() => { meas.raf = 0; measHover(meas.ev); }); });
+  R.domElement.addEventListener('pointerleave', () => { if (meas.on) { meas.mk.style.display = 'none'; meas.cur = null; meas.rub.visible = false; dirty = true; } });
+
+  // ------------------------------------------------ stil för kub, fångstmarkör och mått (gemensam för alla vyer)
+  if (!document.getElementById('v3d-css')) { const st = document.createElement('style'); st.id = 'v3d-css'; st.textContent = `
+    .v3d-cube { position: absolute; width: 132px; height: 132px; z-index: 2; user-select: none; }
+    .v3d-cube canvas { display: block; width: 132px; height: 132px; cursor: pointer; }
+    .v3d-cube .hem { position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 8px !important; border: 1px solid #d3dae0 !important; background: rgba(255,255,255,.94) !important; cursor: pointer; display: grid; place-items: center; padding: 0 !important; color: #24323d !important; box-shadow: 0 1px 4px rgba(11,27,40,.12) !important; transform: none !important; }
+    .v3d-cube .hem:hover { border-color: #0b3a5c !important; color: #0b3a5c !important; }
+    .v3d-snap { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; pointer-events: none; z-index: 3; box-sizing: border-box; }
+    .v3d-snap.horn { border: 2px solid #ff7a00; background: rgba(255,122,0,.18); }
+    .v3d-snap.mitt { border: 0; width: 16px; height: 14px; margin: -9px 0 0 -8px; background: #ff7a00; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+    .v3d-snap.yta { border: 2px solid #ff7a00; border-radius: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; }
+    .v3d-snap .t { position: absolute; left: 14px; top: 12px; font: 600 10px/1 system-ui, sans-serif; color: #b45300; background: rgba(255,255,255,.9); padding: 2px 4px; border-radius: 4px; white-space: nowrap; }
+    .v3d-dim { font: 700 12px/1.25 system-ui, sans-serif; color: #fff; background: #d35f00; padding: 4px 8px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.25); white-space: nowrap; text-align: center; }
+    .v3d-dim small { display: block; font-weight: 500; font-size: 10.5px; opacity: .92; font-variant-numeric: tabular-nums; }
+  `; document.head.appendChild(st); }
+
+  // ------------------------------------------------ navigeringskub och axelkors
+  let cube = null;
+  function addViewCube(pos) {
+    if (cube) return cube;
+    const N = 132, box = document.createElement('div'); box.className = 'v3d-cube'; Object.assign(box.style, pos || { right: '14px', top: '14px' }); host.appendChild(box);
+    const CR = new THREE.WebGLRenderer({ antialias: true, alpha: true }); CR.setPixelRatio(Math.min(G.devicePixelRatio || 1, 2)); CR.setSize(N, N, false); CR.outputColorSpace = THREE.SRGBColorSpace; box.appendChild(CR.domElement);
+    const hem = document.createElement('button'); hem.className = 'hem'; hem.title = 'Hemvy (visa hela modellen)'; hem.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 7.5 8 2.5l6 5M3.8 6.3V13.5h8.4V6.3"/></svg>'; box.appendChild(hem);
+    const cs = new THREE.Scene(); const cc = new THREE.OrthographicCamera(-1.02, 1.02, 1.02, -1.02, .1, 10);
+    const face = (txt, rot) => { const t = canvasTex(T, 256, (g, n) => { const gr = g.createLinearGradient(0, 0, 0, n); gr.addColorStop(0, '#fbfcfd'); gr.addColorStop(1, '#e4e9ee'); g.fillStyle = gr; g.fillRect(0, 0, n, n); g.strokeStyle = '#9aa8b4'; g.lineWidth = 10; g.strokeRect(5, 5, n - 10, n - 10); g.save(); g.translate(n / 2, n / 2); g.rotate(rot || 0); g.fillStyle = '#24323d'; g.font = '700 46px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 0, 2); g.restore(); }); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return new THREE.MeshBasicMaterial({ map: t }); };
+    // BoxGeometry: +x, -x, +y, -y, +z, -z. Three: y uppåt, +z mot betraktaren i fasadvyn (IFC x = x, IFC y = -z, IFC z = y)
+    const kub = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), [face('HÖGER'), face('VÄNSTER'), face('OVAN'), face('UNDER', Math.PI), face('FRAM'), face('BAK')]); cs.add(kub);
+    kub.add(new THREE.LineSegments(new THREE.EdgesGeometry(kub.geometry), new THREE.LineBasicMaterial({ color: 0x6f7f8c })));
+    // väderstreck som en ring under kuben
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.78, .86, 64), new THREE.MeshBasicMaterial({ color: 0xb8c3cc, side: THREE.DoubleSide, transparent: true, opacity: .8 })); ring.rotation.x = -Math.PI / 2; ring.position.y = -.5; cs.add(ring);
+    const spr = (txt, col, p, sz) => { const t = canvasTex(T, 64, (g, n) => { g.clearRect(0, 0, n, n); g.fillStyle = col; g.font = '700 44px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, n / 2, n / 2 + 2); }); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); s.position.copy(p); s.scale.setScalar(sz || .26); s.renderOrder = 3; cs.add(s); return s; };
+    spr('N', '#24323d', new THREE.Vector3(0, -.5, -.98), .24);
+    // axelkors i kubens nedre vänstra främre hörn: IFC X röd, Y grön, Z blå
+    const o0 = new THREE.Vector3(-.5, -.5, .5); const L = 1.18;
+    [[new THREE.Vector3(1, 0, 0), 0xd62f2f, 'X'], [new THREE.Vector3(0, 0, -1), 0x2e9e4f, 'Y'], [new THREE.Vector3(0, 1, 0), 0x2266d6, 'Z']].forEach(([d, c, n]) => {
+      const a = new THREE.ArrowHelper(d, o0, L, c, .16, .09); a.line.material.linewidth = 2; a.traverse(x => { if (x.material) { x.material.depthTest = false; x.material.transparent = true; } x.renderOrder = 2; }); cs.add(a);
+      spr(n, '#' + c.toString(16).padStart(6, '0'), o0.clone().addScaledVector(d, L + .14), .22);
+    });
+    const hlM = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x1f8fff, transparent: true, opacity: .45, depthTest: false })); hlM.visible = false; hlM.renderOrder = 4; cs.add(hlM);
+    const rc = new THREE.Raycaster(), v2 = new THREE.Vector2(); const tmpD = new THREE.Vector3();
+    const region = ev => { const r = CR.domElement.getBoundingClientRect(); v2.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1); rc.setFromCamera(v2, cc); const h = rc.intersectObject(kub, false)[0]; if (!h) return null; const p = h.point; const q = [p.x, p.y, p.z].map(x => Math.abs(x) > .3 ? Math.sign(x) : 0); return q.some(Boolean) ? q : null; };
+    const show = q => { if (!q) { hlM.visible = false; return; } const n = q.filter(Boolean).length; const sz = q.map(x => x ? (n === 1 ? .04 : .22) : .6); const ps = q.map(x => x ? x * (n === 1 ? .51 : .4) : 0); hlM.scale.set(...sz); hlM.position.set(...ps); hlM.visible = true; };
+    let hov = null;
+    CR.domElement.addEventListener('pointermove', e => { const q = region(e); if (String(q) !== String(hov)) { hov = q; show(q); cube.draw(); } });
+    CR.domElement.addEventListener('pointerleave', () => { hov = null; show(null); cube.draw(); });
+    CR.domElement.addEventListener('click', e => { const q = region(e); if (!q) return; viewDir(new THREE.Vector3(...q)); });
+    hem.onclick = () => fit('iso');
+    cube = { box, draw() { tmpD.copy(cam.position).sub(ctl.target).normalize(); cc.position.copy(tmpD).multiplyScalar(4); cc.up.copy(cam.up); cc.lookAt(0, 0, 0); CR.render(cs, cc); }, dispose() { CR.dispose(); box.remove(); } };
+    cube.draw(); return cube;
+  }
+  // kameran mot modellen längs en riktning (kubens sida, kant eller hörn)
+  function viewDir(d) { d = d.clone().normalize(); if (Math.abs(d.y) > .99) d.set(0, Math.sign(d.y), .015).normalize(); return fit(d); }
+
+  // ------------------------------------------------ mätverktyget
+  const meas = { on: false, a: null, cur: null, list: [], grp: new THREE.Group(), raf: 0, ev: null, mk: null, rub: null, onChange: null };
+  meas.grp.userData.noFit = true; scene.add(meas.grp);
+  meas.mk = document.createElement('div'); meas.mk.className = 'v3d-snap'; meas.mk.style.display = 'none'; host.appendChild(meas.mk);
+  const dimMat = new THREE.LineBasicMaterial({ color: 0xff7a00, depthTest: false, transparent: true }); const dimMat2 = new THREE.LineDashedMaterial({ color: 0xff7a00, depthTest: false, transparent: true, opacity: .65, dashSize: .08, gapSize: .05 });
+  const ptMat = new THREE.PointsMaterial({ color: 0xff7a00, size: 9, sizeAttenuation: false, depthTest: false, transparent: true });
+  meas.rub = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), dimMat2); meas.rub.visible = false; meas.rub.renderOrder = 20; meas.rub.frustumCulled = false; meas.grp.add(meas.rub);
+  const scr = p => { const v = p.clone().project(cam); return [(v.x + 1) / 2 * w, (1 - v.y) / 2 * h, v.z]; };
+  function snapAt(ev) {
+    const hit = pick(ev); if (!hit) return null;
+    const r = R.domElement.getBoundingClientRect(); const mx = ev.clientX - r.left, my = ev.clientY - r.top;
+    const cand = [];
+    if (hit.face && hit.object.geometry && hit.object.geometry.attributes.position) {
+      const pos = hit.object.geometry.attributes.position, M = hit.object.matrixWorld;
+      const P = [hit.face.a, hit.face.b, hit.face.c].map(i => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(M));
+      P.forEach(p => cand.push([p, 'horn'])); for (let i = 0; i < 3; i++) cand.push([P[i].clone().add(P[(i + 1) % 3]).multiplyScalar(.5), 'mitt']);
+    }
+    let best = null, bd = 14; for (const [p, k] of cand) { const s = scr(p); const d = Math.hypot(s[0] - mx, s[1] - my); if (d < bd - (k === 'horn' ? 3 : 0)) { bd = d; best = { p, kind: k }; } }
+    return best || { p: hit.point.clone(), kind: 'yta' };
+  }
+  const KIND = { horn: 'Hörn', mitt: 'Mittpunkt', yta: 'Yta' };
+  function measHover(ev) {
+    const s = snapAt(ev); meas.cur = s;
+    if (!s) { meas.mk.style.display = 'none'; meas.rub.visible = false; dirty = true; return; }
+    const q = scr(s.p); meas.mk.className = 'v3d-snap ' + s.kind; meas.mk.style.left = q[0] + 'px'; meas.mk.style.top = q[1] + 'px'; meas.mk.style.display = 'block'; meas.mk.innerHTML = '<span class="t">' + KIND[s.kind] + '</span>';
+    if (meas.a) { const g = meas.rub.geometry; g.setFromPoints([meas.a, s.p]); meas.rub.computeLineDistances(); meas.rub.visible = true; } dirty = true;
+  }
+  const mm = v => Math.round(v * 1000).toLocaleString('sv-SE');
+  function measClick(ev) {
+    const s = snapAt(ev) || meas.cur; if (!s) return;
+    if (!meas.a) { meas.a = s.p.clone(); const pt = new THREE.Points(new THREE.BufferGeometry().setFromPoints([meas.a]), ptMat); pt.renderOrder = 21; pt.userData.tmp = true; meas.grp.add(pt); dirty = true; if (meas.onChange) meas.onChange(); return; }
+    const A = meas.a, B = s.p.clone(); meas.a = null; meas.rub.visible = false; meas.grp.children.filter(c => c.userData.tmp).forEach(c => { meas.grp.remove(c); c.geometry.dispose(); });
+    const g = new THREE.Group(); const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([A, B]), dimMat); ln.renderOrder = 20; g.add(ln);
+    const pt = new THREE.Points(new THREE.BufferGeometry().setFromPoints([A, B]), ptMat); pt.renderOrder = 21; g.add(pt);
+    // komponenterna som streckade hjälplinjer: först i plan (x, sedan y), sedan höjd
+    const C1 = new THREE.Vector3(B.x, A.y, A.z), C2 = new THREE.Vector3(B.x, A.y, B.z); const hj = new THREE.Line(new THREE.BufferGeometry().setFromPoints([A, C1, C2, B]), dimMat2); hj.computeLineDistances(); hj.renderOrder = 19; g.add(hj);
+    const d = B.clone().sub(A); const div = document.createElement('div'); div.className = 'v3d-dim';
+    div.innerHTML = mm(d.length()) + ' mm<small>ΔX ' + mm(Math.abs(d.x)) + ' · ΔY ' + mm(Math.abs(d.z)) + ' · ΔZ ' + mm(Math.abs(d.y)) + '</small>';
+    const lb = new T.CSS2DObject(div); lb.position.copy(A).add(B).multiplyScalar(.5); g.add(lb);
+    g.userData = { a: A, b: B, len: d.length(), dx: Math.abs(d.x), dy: Math.abs(d.z), dz: Math.abs(d.y) };
+    meas.grp.add(g); meas.list.push(g); dirty = true; if (meas.onChange) meas.onChange();
+  }
+  function measUpd() { /* etiketterna följer med CSS2D; markören flyttas vid nästa rörelse */ }
+  function measClear(all) {
+    meas.a = null; meas.rub.visible = false; meas.grp.children.filter(c => c.userData.tmp).forEach(c => { meas.grp.remove(c); c.geometry.dispose(); });
+    if (all) { meas.list.forEach(g => { g.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.element) o.element.remove(); }); meas.grp.remove(g); }); meas.list = []; }
+    dirty = true; if (meas.onChange) meas.onChange();
+  }
+  function measure(on) { meas.on = !!on; R.domElement.style.cursor = meas.on ? 'crosshair' : ''; if (!meas.on) { meas.mk.style.display = 'none'; measClear(false); } dirty = true; if (meas.onChange) meas.onChange(); }
+
+  // ------------------------------------------------ dölja enskilda element i hopslagna hinkar
+  // Ett dolt element får sina trianglar hopfallna (alla hörn på samma punkt): intervallen ligger kvar, så att val,
+  // markering och kantlinjer fortsätter att peka rätt, och ingen geometri behöver byggas om.
+  function setElementVis(mesh, fn) {
+    const el = mesh.userData.el; if (!el) return;
+    const run = (geo, ranges, key) => { const ix = geo.index; if (!ix) return 0;
+      if (!fn) { if (mesh.userData[key]) { ix.array.set(mesh.userData[key]); ix.needsUpdate = true; mesh.userData[key] = null; } return 0; }
+      if (!mesh.userData[key]) mesh.userData[key] = ix.array.slice(); const o = mesh.userData[key], a = ix.array; let nh = 0; const hid = new Uint8Array(ranges.length);
+      for (let i = 0; i < ranges.length; i++) { const s0 = ranges[i][1], c = ranges[i][2]; if (!c) continue; if (fn(ranges[i][0])) a.set(o.subarray(s0, s0 + c), s0); else { a.fill(o[s0], s0, s0 + c); hid[i] = 1; nh++; } }
+      ix.needsUpdate = true; if (key === 'idx0') { mesh.userData.hid = nh ? hid : null; mesh.userData.allHid = nh === ranges.length; } return nh; };
+    run(mesh.geometry, el, 'idx0'); if (!fn) { mesh.userData.hid = null; mesh.userData.allHid = false; }
+    const ed = mesh.userData.edges; if (ed) run(ed.geometry, ed.userData.eel, 'eidx0');
+    dirty = true;
+  }
+
+  // ------------------------------------------------ kantlinjer per element (egen kantsökning, delar hörnbufferten)
+  const edgeMat = new THREE.LineBasicMaterial({ color: 0x1b2229, transparent: true, opacity: .38, depthWrite: false });
+  function edgesOf(mesh, thrDeg) {
+    // Kanter ur elementets trianglar. Hörnen svetsas på läge (1 mm) så att diagonaler i plana ytor försvinner även när
+    // IFC-läsaren har gett varje triangel egna hörn; kvar blir ytornas ränder och veck skarpare än tröskelvinkeln.
+    const g = mesh.geometry, pos = g.attributes.position.array, ix = mesh.userData.idx0 || g.index.array, el = mesh.userData.el; const cosT = Math.cos((thrDeg || 35) * Math.PI / 180);
+    const bx = elBoxes(mesh); const out = []; const eel = []; const map = new Map(), weld = new Map(); const nx = [], ny = [], nz = []; const Q = 1000, B = 131072;
+    for (let i = 0; i < el.length; i++) {
+      const [eid, s0, c] = el[i]; map.clear(); weld.clear(); nx.length = ny.length = nz.length = 0;
+      const x0 = bx[i * 6], y0 = bx[i * 6 + 1], z0 = bx[i * 6 + 2]; const ok = (bx[i * 6 + 3] - x0) * Q < B && (bx[i * 6 + 4] - y0) * Q < B && (bx[i * 6 + 5] - z0) * Q < B;
+      const w = v => { if (!ok) return v; const k = (Math.round((pos[v * 3] - x0) * Q) * B + Math.round((pos[v * 3 + 1] - y0) * Q)) * B + Math.round((pos[v * 3 + 2] - z0) * Q); const e = weld.get(k); if (e !== undefined) return e; weld.set(k, v); return v; };
+      for (let k = s0; k < s0 + c; k += 3) {
+        const A = w(ix[k]), Bv = w(ix[k + 1]), C = w(ix[k + 2]); if (A === Bv || Bv === C || A === C) continue;
+        const ax = pos[A * 3], ay = pos[A * 3 + 1], az = pos[A * 3 + 2];
+        const ux = pos[Bv * 3] - ax, uy = pos[Bv * 3 + 1] - ay, uz = pos[Bv * 3 + 2] - az, vx = pos[C * 3] - ax, vy = pos[C * 3 + 1] - ay, vz = pos[C * 3 + 2] - az;
+        let qx = uy * vz - uz * vy, qy = uz * vx - ux * vz, qz = ux * vy - uy * vx; const l = Math.hypot(qx, qy, qz); if (l < 1e-12) continue; qx /= l; qy /= l; qz /= l; nx.push(qx); ny.push(qy); nz.push(qz); const fi = nx.length - 1;
+        for (const [p, q] of [[A, Bv], [Bv, C], [C, A]]) { const a = Math.min(p, q), b = Math.max(p, q); const key = a * 67108864 + b; const e = map.get(key); if (e === undefined) map.set(key, fi); else if (e >= 0) { const d = Math.abs(nx[e] * qx + ny[e] * qy + nz[e] * qz); map.set(key, d < cosT ? -2 : -1); } }
+      }
+      const st = out.length; for (const [key, v] of map) if (v !== -1) { const a = Math.floor(key / 67108864); out.push(a, key - a * 67108864); }
+      eel.push([eid, st, out.length - st]);
+    }
+    const eg = new THREE.BufferGeometry(); eg.setAttribute('position', g.getAttribute('position')); eg.setIndex(pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(out, 1) : new THREE.Uint16BufferAttribute(out, 1));
+    const ls = new THREE.LineSegments(eg, edgeMat); ls.userData = { noPick: true, noFit: true, eel }; ls.renderOrder = 1; ls.frustumCulled = mesh.frustumCulled; eg.boundingSphere = g.boundingSphere;
+    return ls;
+  }
+  let edgeJob = 0;
+  async function edges(on, meshes, onProgress) {
+    const job = ++edgeJob; edgeMat.visible = !!on;
+    if (!on) { dirty = true; return; }
+    const todo = meshes.filter(m => m.userData.el && !m.userData.edges); let done = 0; const tot = todo.reduce((s, m) => s + m.geometry.index.count, 0) || 1; let t0 = performance.now();
+    for (const m of todo) {
+      if (job !== edgeJob) return; const ls = edgesOf(m); m.add(ls); m.userData.edges = ls;
+      if (m.userData.hid) { const hid = m.userData.hid; setElementVis(m, null); const hidIds = new Set(m.userData.el.filter((r, i) => hid[i]).map(r => r[0])); setElementVis(m, eid => !hidIds.has(eid)); }
+      done += m.geometry.index.count; if (performance.now() - t0 > 40) { if (onProgress) onProgress(done / tot); dirty = true; await new Promise(r => setTimeout(r, 0)); t0 = performance.now(); }
+    }
+    if (onProgress) onProgress(1); dirty = true;
+  }
+
   R.domElement.addEventListener('pointerdown', () => { if (ctl.autoRotate) { ctl.autoRotate = false; if (V.onSpin) V.onSpin(false); } });
 
   function label(text, pos, cls) { const d = document.createElement('div'); d.className = 'v3d-lbl ' + (cls || ''); d.textContent = text; const o = new T.CSS2DObject(d); o.position.copy(pos); o.userData.noFit = true; return o; }
   function highlight(geom, matrix) { clearHl(); if (!geom) return; const m = new THREE.Mesh(geom, new THREE.MeshBasicMaterial({ color: 0x3aa0ff, transparent: true, opacity: .16, depthWrite: false, depthTest: true, polygonOffset: true, polygonOffsetFactor: -2 })); if (matrix) m.applyMatrix4(matrix); m.userData.noPick = true; m.renderOrder = 5; hl.add(m); const e = new THREE.LineSegments(new THREE.EdgesGeometry(geom, 30), new THREE.LineBasicMaterial({ color: 0x1f8fff, transparent: true, opacity: .95, depthTest: false })); if (matrix) e.applyMatrix4(matrix); hl.add(e); dirty = true; }
   function clearHl() { hl.children.slice().forEach(c => { hl.remove(c); c.geometry && c.geometry !== undefined && c.geometry.dispose && c.geometry.dispose(); }); dirty = true; }
   function shot(name) { comp && foto ? comp.render() : R.render(scene, cam); const a = document.createElement('a'); a.href = R.domElement.toDataURL('image/png'); a.download = (name || 'modell') + '.png'; a.click(); dirty = true; }
-  function dispose() { alive = false; ro.disconnect(); ctl.dispose(); root.traverse(o => { o.geometry && o.geometry.dispose(); }); mats.all().forEach(m => m.dispose()); env.dispose(); pmrem.dispose(); R.dispose(); R.forceContextLoss && R.forceContextLoss(); host.remove(); }
+  function dispose() { if (cube) cube.dispose(); alive = false; ro.disconnect(); ctl.dispose(); root.traverse(o => { o.geometry && o.geometry.dispose(); }); mats.all().forEach(m => m.dispose()); env.dispose(); pmrem.dispose(); R.dispose(); R.forceContextLoss && R.forceContextLoss(); host.remove(); }
 
   // ------------------------------------------------ byggklossar (mm in, meter ut; IFC-axlar x,y,z -> three x,z,-y)
   const V3 = (p) => new THREE.Vector3(p[0] / 1000, p[2] / 1000, -p[1] / 1000);
@@ -275,6 +474,8 @@ async function create(el, opt = {}) {
     render: () => { dirty = true; }, still: () => { kvar = 2; dirty = true; }, tween, flyTo, buildUp, explode,
     spin: (on) => { ctl.autoRotate = !!on; ctl.autoRotateSpeed = .7; dirty = true; }, onSpin: null,
     setFoto: (on) => { foto = !!on; dirty = true; }, setGround: (on) => { golv.visible = mark.visible = !!on; dirty = true; },
+    addViewCube, viewDir, measure, measClear, meas, setElementVis, edges, elBoxes, pick,
+    vertexColors(mesh, fn) { const g = mesh.geometry, n = g.attributes.position.count; let ca = g.getAttribute('color'); if (!ca) { ca = new THREE.BufferAttribute(new Float32Array(n * 3), 3); g.setAttribute('color', ca); } const ix = mesh.userData.idx0 || g.index.array, a = ca.array, c = new THREE.Color(); for (const [eid, s0, cnt] of mesh.userData.el) { c.set(fn(eid)); for (let k = s0; k < s0 + cnt; k++) { const v = ix[k] * 3; a[v] = c.r; a[v + 1] = c.g; a[v + 2] = c.b; } } ca.needsUpdate = true; dirty = true; },
     onPick: null, onFrame: null };
   return V;
 }
@@ -311,6 +512,14 @@ const DOLJ = /^IFC(SPACE|OPENINGELEMENT|OPENINGSTANDARDCASE|ANNOTATION|GRID|VIRT
 function katOf(typ) { for (const [re, k, m] of KAT) if (re.test(typ)) return [k, m]; return ['Övrigt', null]; }
 const disc = (name) => { const n = String(name || '').toUpperCase(); if (/(^|[-_ ])A\d?-\d{2}|ARK|(^|[-_ ])A([-_ .]|$)/.test(n)) return 'A'; if (/(^|[-_ ])KP-\d{2}/.test(n)) return 'KP'; if (/(^|[-_ ])K-\d{2}|KONSTR|(^|[-_ ])K([-_ .]|$)/.test(n)) return 'K'; if (/(^|[-_ ])(V-?57|VENT|LUFT)/.test(n)) return 'V'; if (/(^|[-_ ])(E-?6\d|EL)([-_ .]|$)/.test(n)) return 'E'; if (/SPRINK|(^|[-_ ])SPR/.test(n)) return 'SPR'; if (/(^|[-_ ])(V|VS|W)[-_ .]?\d{0,2}/.test(n)) return 'VS'; return 'Modell'; };
 
+// installationskategorier: får namn och objekttyp sparade per element (för systemfärger och rörtyp)
+const INSTKAT = new Set(['Rör', 'Ventilation', 'Värme & kyla', 'Sanitet & don', 'El', 'Upphängning']);
+// IFC-strängar: \X\HH (latin-1), \X2\HHHH…\X0\ (UTF-16) och \S\c
+function dec(s) {
+  s = s == null ? '' : String(s); if (s.indexOf('\\') < 0) return s;
+  return s.replace(/\\X2\\([0-9A-F]+)\\X0\\/gi, (m, h) => { let o = ''; for (let i = 0; i + 3 < h.length; i += 4) o += String.fromCharCode(parseInt(h.substr(i, 4), 16)); return o; })
+    .replace(/\\X\\([0-9A-F]{2})/gi, (m, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\S\\(.)/g, (m, c) => String.fromCharCode(c.charCodeAt(0) + 128));
+}
 /* Läser en IFC-fil till grupper i scenen. Geometrin slås ihop per våning, kategori och material så att även
    stora modeller ritas snabbt; varje element behåller sina triangelintervall för val och markering. */
 async function loadIfc(V, bytes, name, onProgress) {
@@ -319,7 +528,7 @@ async function loadIfc(V, bytes, name, onProgress) {
   const id = api.OpenModel(bytes, { COORDINATE_TO_ORIGIN: false, CIRCLE_SEGMENTS: 24 });
   const W = G.WebIFC;
   const typOf = new Map(); const namn = new Map(); const vaning = new Map(); const vaningar = [];
-  const lineName = (eid) => { try { const l = api.GetLine(id, eid); return { n: (l.Name && l.Name.value) || '', o: (l.ObjectType && l.ObjectType.value) || '', g: (l.GlobalId && l.GlobalId.value) || '', d: (l.Description && l.Description.value) || '', tag: (l.Tag && l.Tag.value) || '' }; } catch (e) { return { n: '', o: '', g: '', d: '', tag: '' }; } };
+  const lineName = (eid) => { try { const l = api.GetLine(id, eid); return { n: dec(l.Name && l.Name.value), o: dec(l.ObjectType && l.ObjectType.value), g: (l.GlobalId && l.GlobalId.value) || '', d: dec(l.Description && l.Description.value), tag: dec(l.Tag && l.Tag.value) }; } catch (e) { return { n: '', o: '', g: '', d: '', tag: '' }; } };
   // våningar
   try {
     const sids = api.GetLineIDsWithType(id, W.IFCBUILDINGSTOREY); for (let i = 0; i < sids.size(); i++) { const s = api.GetLine(id, sids.get(i)); vaningar.push({ id: sids.get(i), namn: (s.Name && s.Name.value) || ('Våning ' + (i + 1)), elev: s.Elevation ? +s.Elevation.value : i }); }
@@ -340,7 +549,7 @@ async function loadIfc(V, bytes, name, onProgress) {
   api.StreamAllMeshes(id, (mesh) => {
     const eid = mesh.expressID; const t = typ(eid); if (DOLJ.test(t)) return;
     let [kat, mat] = katOf(t); let info = null;
-    if (mat === 'pipe' || kat === 'Övrigt' || kat === 'Väggar' || kat === 'Bjälklag' || kat === 'Ytskikt' || kat === 'Stomme') info = lineName(eid);
+    if (mat === 'pipe' || INSTKAT.has(kat) || kat === 'Övrigt' || kat === 'Väggar' || kat === 'Bjälklag' || kat === 'Ytskikt' || kat === 'Stomme') info = lineName(eid);
     // plåt med färgord i namnet ("Rött plåttak") ritas som lackerad plåt i den färgen, även om modellen ger underlagets stil
     let plat = null; if (info && /PLÅT|PLAT\b|FALS/i.test(info.n + ' ' + info.o)) { const t2 = (info.n + ' ' + info.o).toLowerCase(); plat = /röd|rött|röda/.test(t2) ? '8a2e24' : /svart/.test(t2) ? '25272a' : /grön/.test(t2) ? '3d5a46' : /blå/.test(t2) ? '2f4a66' : /vit/.test(t2) ? 'e9e9e6' : '6d7176'; }
     if (mat === 'pipe') mat = pipeMat(info.n + ' ' + info.o + ' ' + info.d);
@@ -369,9 +578,26 @@ async function loadIfc(V, bytes, name, onProgress) {
       hk.el.push([eid, start, id3.length]); nTri += id3.length / 3;
       gm.delete();
     }
-    if (!el.has(eid)) { el.set(eid, { t, kat, st }); nEl++; if (onProgress && nEl % 400 === 0) onProgress(nEl); }
+    if (!el.has(eid)) { el.set(eid, INSTKAT.has(kat) && info ? { t, kat, st, o: [info.o, info.d].filter(Boolean).join(' '), n: info.n } : { t, kat, st }); nEl++; if (onProgress && nEl % 400 === 0) onProgress(nEl); }
   });
-  const grp = new THREE.Group(); grp.name = name; grp.userData = { ifc: true, name, disciplin, model: id, vaningar, el, api };
+  // system (IfcSystem/IfcDistributionSystem via IfcRelAssignsToGroup): namn och kod per element
+  const sysOf = new Map(); const system = [];
+  try {
+    const rg = api.GetLineIDsWithType(id, W.IFCRELASSIGNSTOGROUP);
+    for (let i = 0; i < rg.size(); i++) {
+      const r = api.GetLine(id, rg.get(i)); const gid = r.RelatingGroup && r.RelatingGroup.value; if (!gid || !/SYSTEM/.test(typ(gid))) continue;
+      const gl = api.GetLine(id, gid); const sx = system.length; let n = 0;
+      (r.RelatedObjects || []).forEach(e => { if (!sysOf.has(e.value) && el.has(e.value)) { sysOf.set(e.value, sx); n++; } });
+      system.push({ id: gid, namn: dec(gl.Name && gl.Name.value), kod: dec((gl.Description && gl.Description.value) || (gl.ObjectType && gl.ObjectType.value) || ''), n });
+    }
+  } catch (e) { /* modellen saknar system */ }
+  // isolering och andra beklädnader hör till röret de sitter på (IfcRelCoversBldgElements) och ärver dess system
+  const vardOf = new Map();
+  try {
+    const rc = api.GetLineIDsWithType(id, W.IFCRELCOVERSBLDGELEMENTS);
+    for (let i = 0; i < rc.size(); i++) { const r = api.GetLine(id, rc.get(i)); const h = r.RelatingBuildingElement && r.RelatingBuildingElement.value; if (h) (r.RelatedCoverings || []).forEach(c => { if (el.has(c.value)) vardOf.set(c.value, h); }); }
+  } catch (e) { /* inga beklädnader */ }
+  const grp = new THREE.Group(); grp.name = name; grp.userData = { ifc: true, name, disciplin, model: id, vaningar, el, api, system, sysOf, vardOf };
   for (const hk of hinkar.values()) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(hk.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(hk.nor, 3));
     g.setIndex(hk.nv > 65535 ? new THREE.Uint32BufferAttribute(hk.idx, 1) : new THREE.Uint16BufferAttribute(hk.idx, 1)); g.computeBoundingSphere();
@@ -381,7 +607,28 @@ async function loadIfc(V, bytes, name, onProgress) {
     grp.add(m);
   }
   grp.userData.stats = { element: nEl, trianglar: Math.round(nTri), vaningar: vaningar.length };
-  grp.userData.info = (eid) => { const l = lineName(eid); const s = vaningar.find(x => x.id === (vaning.get(eid) || 0)); const i = el.get(eid) || {}; return { id: eid, typ: i.t ? 'Ifc' + i.t.charAt(3) + i.t.slice(4).toLowerCase() : '', kat: i.kat, namn: l.n, objekttyp: l.o, beskrivning: l.d, guid: l.g, tag: l.tag, vaning: s ? s.namn : '' }; };
+  grp.userData.info = (eid) => { const l = lineName(eid); const s = vaningar.find(x => x.id === (vaning.get(eid) || 0)); const i = el.get(eid) || {}; const sy = system[sysOf.has(eid) ? sysOf.get(eid) : sysOf.get(vardOf.get(eid))]; return { id: eid, typ: i.t ? 'Ifc' + i.t.charAt(3) + i.t.slice(4).toLowerCase() : '', kat: i.kat, namn: l.n, objekttyp: l.o, beskrivning: l.d, guid: l.g, tag: l.tag, vaning: s ? s.namn : '', system: sy ? [sy.kod, sy.namn].filter(Boolean).join(' · ') : '' }; };
+  // egenskapsuppsättningar och material läses först när någon frågar (relationerna kan vara hundratusentals)
+  let relIx = null;
+  const relBygg = () => {
+    relIx = { p: new Map(), t: new Map(), m: new Map() }; const add = (M, k, v) => { const a = M.get(k); if (a) a.push(v); else M.set(k, [v]); };
+    try { const r = api.GetLineIDsWithType(id, W.IFCRELDEFINESBYPROPERTIES); for (let i = 0; i < r.size(); i++) { const l = api.GetLine(id, r.get(i)); const pd = l.RelatingPropertyDefinition && l.RelatingPropertyDefinition.value; if (pd) (l.RelatedObjects || []).forEach(o => add(relIx.p, o.value, pd)); } } catch (e) { /* inga */ }
+    try { const r = api.GetLineIDsWithType(id, W.IFCRELDEFINESBYTYPE); for (let i = 0; i < r.size(); i++) { const l = api.GetLine(id, r.get(i)); const tp = l.RelatingType && l.RelatingType.value; if (tp) (l.RelatedObjects || []).forEach(o => relIx.t.set(o.value, tp)); } } catch (e) { /* inga */ }
+    try { const r = api.GetLineIDsWithType(id, W.IFCRELASSOCIATESMATERIAL); for (let i = 0; i < r.size(); i++) { const l = api.GetLine(id, r.get(i)); const m = l.RelatingMaterial && l.RelatingMaterial.value; if (m) (l.RelatedObjects || []).forEach(o => add(relIx.m, o.value, m)); } } catch (e) { /* inga */ }
+  };
+  const val = v => { if (v == null) return ''; if (typeof v === 'object') { if ('value' in v) return val(v.value); return ''; } return typeof v === 'string' ? dec(v) : v; };
+  const psetOf = (pid) => { try { const l = api.GetLine(id, pid, true); const namn = dec(l.Name && l.Name.value) || 'Egenskaper'; const rows = [];
+    (l.HasProperties || []).forEach(q => { if (!q || !q.Name) return; const v = q.NominalValue != null ? val(q.NominalValue) : q.EnumerationValues ? (q.EnumerationValues || []).map(val).join(', ') : ''; rows.push([dec(q.Name.value), v]); });
+    (l.Quantities || []).forEach(q => { if (!q || !q.Name) return; const v = ['LengthValue', 'AreaValue', 'VolumeValue', 'CountValue', 'WeightValue', 'TimeValue'].map(k => q[k] && val(q[k])).find(x => x !== undefined && x !== ''); rows.push([dec(q.Name.value), v ?? '']); });
+    return rows.length ? { namn, rows } : null; } catch (e) { return null; } };
+  const namesIn = (o, d, out) => { if (!o || d > 5 || typeof o !== 'object') return out; if (Array.isArray(o)) { o.forEach(x => namesIn(x, d + 1, out)); return out; } if (o.Name && typeof o.Name.value === 'string' && /MATERIAL$/i.test(api.GetNameFromTypeCode ? (api.GetNameFromTypeCode(o.type) || '') : 'MATERIAL')) out.add(dec(o.Name.value)); for (const k of Object.keys(o)) if (k !== 'Name' && o[k] && typeof o[k] === 'object') namesIn(o[k], d + 1, out); return out; };
+  grp.userData.props = (eid) => {
+    if (!relIx) relBygg();
+    const ps = (relIx.p.get(eid) || []).map(psetOf).filter(Boolean);
+    const tp = relIx.t.get(eid); if (tp) { try { const t = api.GetLine(id, tp); (t.HasPropertySets || []).forEach(h => { const x = psetOf(h.value); if (x) { x.namn += ' (typ)'; ps.push(x); } }); } catch (e) { /* typen saknar egenskaper */ } }
+    const mat = new Set(); (relIx.m.get(eid) || []).forEach(m => { try { namesIn(api.GetLine(id, m, true), 0, mat); } catch (e) { /* okänt material */ } });
+    return { psets: ps, material: [...mat].filter(Boolean).join(', ') };
+  };
   grp.userData.geomOf = (mesh, eid) => { const r = mesh.userData.el.filter(x => x[0] === eid); if (!r.length) return null; const src = mesh.geometry; const idx = []; r.forEach(([, s, c]) => { for (let k = 0; k < c; k++) idx.push(src.index.getX(s + k)); }); const g = new THREE.BufferGeometry(); g.setAttribute('position', src.getAttribute('position')); g.setAttribute('normal', src.getAttribute('normal')); g.setIndex(idx); return g; };
   grp.userData.eidAt = (hit) => { const fi = hit.faceIndex * 3; const r = hit.object.userData.el; let lo = 0, hi = r.length - 1; while (lo <= hi) { const mid = (lo + hi) >> 1; const [, s, c] = r[mid]; if (fi < s) hi = mid - 1; else if (fi >= s + c) lo = mid + 1; else return r[mid][0]; } return null; };
   V.root.add(grp);
@@ -396,5 +643,5 @@ function unzipIfc(buf) {
   return out;
 }
 
-G.V3D = { load, create, loadIfc, unzipIfc, ifcInit, pipeMat, katOf, disc, MAT_DEF };
+G.V3D = { load, create, loadIfc, unzipIfc, ifcInit, pipeMat, katOf, disc, MAT_DEF, INSTKAT, dec };
 })(typeof window !== 'undefined' ? window : self);

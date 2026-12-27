@@ -164,7 +164,138 @@ def from_dxf(text: str, layer_prefix: str = "", level: str | None = None, text_r
         except (KeyError, IndexError, ValueError):
             continue
     assumptions = [] if unit else ["DXF utan $INSUNITS: millimeter antaget"]
-    return {"entities": out, "layers": sorted({e["layer"] for e in out}), "assumptions": assumptions, "unit_mm": k}
+    used = {e["layer"] for e in out}
+    lcol = {layer_prefix + n: ACI.get(abs(int(v.get("color", 7))), "#5f6b7a") for n, v in layers.items()}
+    return {"entities": out, "layers": sorted(used), "layer_colors": {n: c for n, c in lcol.items() if n in used},
+            "assumptions": assumptions, "unit_mm": k}
+
+
+# ---------------------------------------------------------------- PDF som vektorer
+
+# AutoCADs grundfärger (ACI 1-9) som lagerfärg; 7 är svart på ljust papper
+ACI = {1: "#e03131", 2: "#c9a400", 3: "#2f9e44", 4: "#0c8599", 5: "#1c3fd1", 6: "#ae3ec9", 7: "#1f2328", 8: "#808080", 9: "#b0b0b0"}
+
+
+def _hex(rgb) -> str | None:
+    if not rgb:
+        return None
+    r, g, b = (max(0, min(255, round(float(c) * 255))) for c in list(rgb)[:3])
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def from_pdf(data: bytes, page: int = 0, scale_ratio: float = 100.0, level: str | None = None, max_entities: int = 60000) -> dict:
+    """En vektor-PDF blir redigerbara linjer, polylinjer, cirklar och text i byggets millimeter, som AutoCADs
+    PDFIMPORT. Pappersmått (pt) räknas om med ritningens skala. Lager: PDF:ens egna (OCG) om de finns,
+    annars ett per streckfärg. Fyllda ytor utan kontur blir slutna polylinjer på ett eget fyllnadslager."""
+    import pymupdf
+    doc = pymupdf.open(stream=data, filetype="pdf")
+    if page < 0 or page >= doc.page_count:
+        raise ValueError(f"sidan finns inte (PDF:en har {doc.page_count} sidor)")
+    pg = doc[page]
+    # skalan står i ritningens namnruta ("SKALA 1:100", "1:50 (A1)"); den vanligaste vinner, annars vyns
+    found = re.findall(r"(?<![\d.,])1\s*:\s*(\d{1,4})(?![\d])", pg.get_text())
+    seen = [int(x) for x in found if int(x) in (1, 2, 5, 10, 20, 25, 50, 75, 100, 200, 250, 400, 500, 1000, 2000)]
+    detected = max(set(seen), key=seen.count) if seen else None
+    if detected:
+        scale_ratio = float(detected)
+    k = 25.4 / 72.0 * max(1.0, scale_ratio)          # pt → mm i bygget
+    rot = pg.rotation_matrix                          # ritningen visas som den ses, även på roterade sidor
+    out: list[dict] = []
+    colors: dict[str, str] = {}
+
+    def P(pt) -> list:
+        q = pymupdf.Point(pt) * rot
+        return [round(q.x * k, 2), round(q.y * k, 2)]
+
+    def lay_of(d) -> str:
+        name = d.get("layer") or ""
+        col = _hex(d.get("color")) or _hex(d.get("fill")) or "#1f2328"
+        if not name:
+            name = "PDF " + col
+        colors.setdefault(name, col if col not in ("#000000", "#ffffff") else "#1f2328")
+        return name
+
+    truncated = False
+    for d in pg.get_drawings():
+        if len(out) >= max_entities:
+            truncated = True
+            break
+        stroke = d.get("color") is not None
+        fill = d.get("fill")
+        if not stroke and (fill is None or min(fill[:3]) > 0.94):
+            continue                                  # vit fyllning är en mask i PDF:en, inte en ritad yta
+        lay = lay_of(d) if stroke else ((d.get("layer") or "PDF fyllning"))
+        if not stroke:
+            colors.setdefault(lay, _hex(d.get("fill")) or "#adb5bd")
+        chain: list[list] = []
+
+        def flush(closed=False):
+            nonlocal chain
+            if len(chain) >= 2:
+                if len(chain) == 2 and not closed:
+                    out.append(dict(_base(lay, "IMPORTED_PDF", level), type="line", p=chain))
+                else:
+                    out.append(dict(_base(lay, "IMPORTED_PDF", level), type="polyline", p=chain, closed=closed))
+            chain = []
+
+        for it in d.get("items", []):
+            op = it[0]
+            if op == "l":
+                a, b = P(it[1]), P(it[2])
+                if chain and abs(chain[-1][0] - a[0]) < 0.5 and abs(chain[-1][1] - a[1]) < 0.5:
+                    chain.append(b)
+                else:
+                    flush(); chain = [a, b]
+            elif op == "c":
+                a = P(it[1])
+                if not (chain and abs(chain[-1][0] - a[0]) < 0.5 and abs(chain[-1][1] - a[1]) < 0.5):
+                    flush(); chain = [a]
+                p0, c1, c2, p3 = (pymupdf.Point(x) for x in it[1:5])
+                for i in range(1, 9):
+                    t = i / 8
+                    q = p0 * (1 - t) ** 3 + c1 * (3 * (1 - t) ** 2 * t) + c2 * (3 * (1 - t) * t * t) + p3 * t ** 3
+                    chain.append(P(q))
+            elif op == "re":
+                flush()
+                r = pymupdf.Rect(it[1])
+                pts = [P(r.tl), P(r.tr), P(r.br), P(r.bl)]
+                out.append(dict(_base(lay, "IMPORTED_PDF", level), type="polyline", p=pts, closed=True))
+            elif op == "qu":
+                flush()
+                q = it[1]
+                out.append(dict(_base(lay, "IMPORTED_PDF", level), type="polyline", p=[P(q.ul), P(q.ur), P(q.lr), P(q.ll)], closed=True))
+        flush(bool(d.get("closePath")))
+
+    # cirklar: en polylinje ur fyra bezierbågar med samma avstånd till mitten blir en riktig cirkel
+    for i, e in enumerate(out):
+        if e["type"] == "polyline" and len(e["p"]) in (33, 34):
+            xs = [q[0] for q in e["p"]]; ys = [q[1] for q in e["p"]]
+            cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+            rs = [((q[0] - cx) ** 2 + (q[1] - cy) ** 2) ** 0.5 for q in e["p"]]
+            r = sum(rs) / len(rs)
+            if r > 0 and max(abs(x - r) for x in rs) < 0.03 * r:
+                out[i] = dict(_base(e["layer"], "IMPORTED_PDF", level), type="circle", p=[[round(cx, 2), round(cy, 2)]], r=round(r, 2))
+    n_txt = 0
+    for b in pg.get_text("dict").get("blocks", []):
+        for ln in b.get("lines", []):
+            dx, dy = ln.get("dir", (1, 0))
+            for sp in ln.get("spans", []):
+                t = (sp.get("text") or "").strip()
+                if not t or len(out) >= max_entities:
+                    continue
+                o = P(sp["origin"])
+                ang = -math.degrees(math.atan2(dy, dx))
+                h = max(0.5, float(sp.get("size", 2.5)) * 25.4 / 72.0 * 0.72)
+                out.append(dict(_base("PDF text", "IMPORTED_PDF", level), type="text", p=[o], text=t[:500], h=round(h, 2), rot=round(ang, 2)))
+                n_txt += 1
+    colors.setdefault("PDF text", "#1f2328")
+    ass = [f"Skala 1:{scale_ratio:g} ur ritningens namnruta" if detected else f"Skala 1:{scale_ratio:g} antagen (ingen skala hittades på sidan): kontrollera ett känt mått med MÄT"]
+    if truncated:
+        ass.append(f"PDF:en har fler än {max_entities} objekt; resten togs inte med")
+    if not out:
+        ass.append("Sidan har ingen vektorgrafik (inskannad?): lägg in den som underlag i stället")
+    return {"entities": out, "layers": sorted({e["layer"] for e in out}), "layer_colors": colors, "assumptions": ass,
+            "unit_mm": k, "pages": doc.page_count, "texts": n_txt, "scale_ratio": scale_ratio}
 
 
 # ---------------------------------------------------------------- SVG

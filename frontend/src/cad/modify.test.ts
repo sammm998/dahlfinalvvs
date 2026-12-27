@@ -1,6 +1,8 @@
 /* Ändringskommandona provade mot tal räknade för hand. Körs med node efter esbuild
  * (se engine/tests/test_the_cad_modify_commands_hold.py). */
 import { type CadDocument, type Entity, newDocument } from "./building";
+import { parsePoint, segInRect, cadAngle, shownXY } from "./input";
+import { Tx as Tx2, commit as commit2, emptyHistory as eh, undo as undo2 } from "./commands";
 import { apply, translation, rotation, mirroring, scaling, transformed, copies, arrayed, offsetPath, offsetEntity, trim, extend, measure, commandOf } from "./modify";
 
 declare const process: any;
@@ -67,4 +69,29 @@ check("mätt längd", near(m.length, 7000) && near(m.area!, 6e6));
 check("förkortningar", commandOf("CO") === "kopiera" && commandOf("mi") === "spegla" && commandOf("TR") === "trimma" && commandOf("Mät") === "mat" && commandOf("xyz") === null);
 
 console.log(failures ? `${failures} fel` : "alla ändringskommandon håller");
+
+// ---------------------------------------------------------------- kommandoraden och stora transaktioner
+{
+  const nd = newDocument;
+  const eq = (a: any, b: any) => !!a && !!b && Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6;
+  check("absolut punkt: y uppåt blir y nedåt i planen", eq(parsePoint("1200,300", null), [1200, -300]));
+  check("relativ punkt utgår från förra", eq(parsePoint("@500,-200", [1000, 1000]), [1500, 1200]));
+  check("polär 90° går uppåt på skärmen", eq(parsePoint("@6000<90", [0, 0]), [6000 * Math.cos(Math.PI / 2), -6000]));
+  check("text som inte är en punkt", parsePoint("KO", null) === null && parsePoint("12", null) === null);
+  check("vinkeln läses moturs", Math.abs(cadAngle([0, 0], [0, -10]) - 90) < 1e-9 && Math.abs(cadAngle([0, 0], [10, 0])) < 1e-9);
+  check("koordinaten visas med y uppåt", shownXY([12.4, -300.2])[1] === 300);
+  check("kryss: sträcka genom rutan utan ändar i den", segInRect([-10, 5], [20, 5], [0, 0, 10, 10]) && !segInRect([-10, 20], [20, 20], [0, 0, 10, 10]));
+  // 3 000 objekt i en transaktion, ett borttaget och tillagt igen: samma resultat som en och en, och ångra går tillbaka
+  const base = nd();
+  const items = Array.from({ length: 3000 }, (_, i) => ({ id: "x" + i, type: "line", layer: base.layers[0].id, discipline: "ALLMAN", phase: "NEW", provenance: "USER_MODELLED", version: 1, level: base.levels[0].id, p: [[i, 0], [i, 10]] } as any));
+  const tx = new Tx2("Import"); for (const it of items) tx.add("entities", it); tx.remove("entities", items[5]); tx.add("entities", items[5]);
+  const big = commit2(base, eh(), tx.build());
+  let seq = base; for (const it of items) seq = { ...seq, entities: [...seq.entities.filter((e) => e.id !== it.id), it] };
+  seq = { ...seq, entities: [...seq.entities.filter((e) => e.id !== "x5"), items[5]] };
+  check("stor transaktion: samma objekt i samma ordning", big.doc.entities.map((e) => e.id).join() === seq.entities.map((e) => e.id).join());
+  check("stor transaktion: ångra tömmer", undo2(big.doc, big.hist).doc.entities.length === base.entities.length);
+  const t0 = Date.now(); const huge = new Tx2("50k"); for (let i = 0; i < 50000; i++) huge.add("entities", { ...items[0], id: "h" + i }); commit2(base, eh(), huge.build());
+  check("50 000 objekt i en transaktion på under en sekund", Date.now() - t0 < 1000, Date.now() - t0);
+}
+
 if (failures) process.exit(1);

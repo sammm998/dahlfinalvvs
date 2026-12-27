@@ -57,16 +57,38 @@ export function invert(op: Op): Op {
   }
 }
 
+/** Många operationer på en gång (en import med 50 000 objekt): varje lista kopieras en gång och slås upp
+ * i ett index, i stället för att letas igenom och kopieras per operation. Ordningen blir densamma som när
+ * operationerna tillämpas en och en: det som tas bort och läggs till igen hamnar sist. */
+function applyOps(doc: CadDocument, ops: Op[]): CadDocument {
+  if (ops.length < 32) { let d = doc; for (const op of ops) d = applyOp(d, op); return d; }
+  const work = new Map<string, { list: (Item | undefined)[]; ix: Map<string, number> }>();
+  const get = (coll: string) => {
+    let w = work.get(coll);
+    if (!w) { const list = ((doc as any)[coll] as Item[]).slice(); w = { list, ix: new Map(list.map((x, i) => [idOf(x), i])) }; work.set(coll, w); }
+    return w;
+  };
+  let d: CadDocument = doc;
+  for (const op of ops) {
+    if (op.kind === "add" || op.kind === "update") {
+      const it = op.kind === "add" ? op.item : op.after; const w = get(op.coll); const id = idOf(it); const i = w.ix.get(id);
+      if (i === undefined) { w.ix.set(id, w.list.length); w.list.push(it); } else w.list[i] = it;
+    } else if (op.kind === "remove") {
+      const w = get(op.coll); const id = idOf(op.item); const i = w.ix.get(id);
+      if (i !== undefined) { w.list[i] = undefined; w.ix.delete(id); }
+    } else d = applyOp(d, op);
+  }
+  const out: any = { ...d };
+  for (const [coll, w] of work) out[coll] = w.list.filter((x) => x !== undefined);
+  return out;
+}
+
 export function applyTransaction(doc: CadDocument, tx: Transaction): CadDocument {
-  let d = doc;
-  for (const op of tx.ops) d = applyOp(d, op);
-  return { ...d, revision: doc.revision + 1 };
+  return { ...applyOps(doc, tx.ops), revision: doc.revision + 1 };
 }
 
 export function undoTransaction(doc: CadDocument, tx: Transaction): CadDocument {
-  let d = doc;
-  for (const op of [...tx.ops].reverse()) d = applyOp(d, invert(op));
-  return { ...d, revision: doc.revision + 1 };
+  return { ...applyOps(doc, [...tx.ops].reverse().map(invert)), revision: doc.revision + 1 };
 }
 
 /** Bygger en transaktion steg för steg. Ett update stämplar version och tid på objektet. */

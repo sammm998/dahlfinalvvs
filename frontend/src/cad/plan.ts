@@ -181,6 +181,39 @@ function crossing(a: Pt, b: Pt, c: Pt, d: Pt): Pt | null {
   return [a[0] + r[0] * t, a[1] + r[1] * t];
 }
 
+/* Rumsligt index: varje objekts ruta i ett rutnät av celler, byggt en gång per version av dokumentet. En
+ * importerad konsultritning har 50 000 objekt; utan index räknades alla om vid varje musrörelse. */
+type SpatialIndex = { boxes: Map<string, [number, number, number, number]>; cell: number; cells: Map<string, Entity[]>; big: Entity[] };
+const indexCache = new WeakMap<Entity[], SpatialIndex>();
+export function spatialIndex(doc: CadDocument): SpatialIndex {
+  const hit = indexCache.get(doc.entities); if (hit) return hit;
+  const boxes = new Map<string, [number, number, number, number]>();
+  let X0 = Infinity, Y0 = Infinity, X1 = -Infinity, Y1 = -Infinity;
+  for (const e of doc.entities) { const b = bboxOf(doc, e); boxes.set(e.id, b); if (isFinite(b[0])) { X0 = Math.min(X0, b[0]); Y0 = Math.min(Y0, b[1]); X1 = Math.max(X1, b[2]); Y1 = Math.max(Y1, b[3]); } }
+  const n = Math.max(1, doc.entities.length);
+  const cell = isFinite(X0) ? Math.max(200, Math.sqrt(((X1 - X0) * (Y1 - Y0)) / (n / 3) || 1)) : 1000;
+  const cells = new Map<string, Entity[]>(); const big: Entity[] = [];
+  for (const e of doc.entities) {
+    const b = boxes.get(e.id)!;
+    if (!isFinite(b[0])) { big.push(e); continue; }
+    const i0 = Math.floor(b[0] / cell), i1 = Math.floor(b[2] / cell), j0 = Math.floor(b[1] / cell), j1 = Math.floor(b[3] / cell);
+    if ((i1 - i0 + 1) * (j1 - j0 + 1) > 64) { big.push(e); continue; }
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = i + "," + j; const a = cells.get(k); if (a) a.push(e); else cells.set(k, [e]); }
+  }
+  const ix = { boxes, cell, cells, big };
+  indexCache.set(doc.entities, ix);
+  return ix;
+}
+/** Objekten vars ruta ligger inom `tol` från punkten. */
+export function entitiesNear(doc: CadDocument, p: Pt, tol: number): Entity[] {
+  const ix = spatialIndex(doc); const out = new Set<Entity>();
+  const i0 = Math.floor((p[0] - tol) / ix.cell), i1 = Math.floor((p[0] + tol) / ix.cell), j0 = Math.floor((p[1] - tol) / ix.cell), j1 = Math.floor((p[1] + tol) / ix.cell);
+  if ((i1 - i0 + 1) * (j1 - j0 + 1) > 400) return doc.entities;
+  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const e of ix.cells.get(i + "," + j) ?? []) out.add(e);
+  for (const e of ix.big) out.add(e);
+  return [...out];
+}
+
 export function snapPoint(doc: CadDocument, view: View, raw: Pt, set: SnapSettings, tol: number, ref?: Pt | null): Snap {
   if (!set.on) return { p: raw, kind: "fri" };
   const cands: Snap[] = [];
@@ -196,9 +229,10 @@ export function snapPoint(doc: CadDocument, view: View, raw: Pt, set: SnapSettin
       if (set.kinds["vinkelrät"] && ref) { const { q, t } = foot(ref, a, b); if (t >= 0 && t <= 1) cands.push({ p: q, kind: "vinkelrät", from: id }); }
     }
   };
-  for (const e of doc.entities) {
+  const ix = spatialIndex(doc);
+  for (const e of entitiesNear(doc, raw, tol)) {
     if (!visibleIn(doc, view, e)) continue;
-    const [x0, y0, x1, y1] = bboxOf(doc, e);
+    const [x0, y0, x1, y1] = ix.boxes.get(e.id) ?? bboxOf(doc, e);
     if (raw[0] < x0 - tol || raw[0] > x1 + tol || raw[1] < y0 - tol || raw[1] > y1 + tol) continue;
     const centre = e.type === "column" || e.type === "circle" || e.type === "arc" ? e.p[0] : e.type === "wall" || e.type === "curtain_wall" ? undefined : undefined;
     consider(segmentsOf(doc, e), e.id, centre);
@@ -257,6 +291,10 @@ export function wallAt(doc: CadDocument, view: View, p: Pt, tol: number): { wall
 // ---------------------------------------------------------------- ritning
 
 export type PlanStyle = {
+  /** Ritytans bakgrund och rutnätets färg; utelämnat ger det ljusa pappret. */
+  bg?: string; gridColour?: string;
+  /** Bara det som ligger still: utan spöket och fångstmarkören, för ritytans cache. */
+  staticOnly?: boolean;
   colour: (e: Entity) => string; selected: Set<string>; hover?: Snap | null; ghost?: Entity | null; cam: Cam; scale_ratio: number; showGrid: number;
   ghosts?: Entity[];                                       // förslag som inte är godkända än
   images?: Map<string, HTMLImageElement | null>;           // underlagens bilder, laddade av sidan
@@ -273,12 +311,12 @@ export function drawPlan(g: CanvasRenderingContext2D, doc: CadDocument, view: Vi
   const { cam } = st;
   const S = (p: Pt) => toScreen(cam, p);
   g.clearRect(0, 0, size[0], size[1]);
-  g.fillStyle = "#fbfbfa"; g.fillRect(0, 0, size[0], size[1]);
+  g.fillStyle = st.bg ?? "#fbfbfa"; g.fillRect(0, 0, size[0], size[1]);
   // rutnätet
   if (st.showGrid > 0) {
     let step = st.showGrid; while (step * cam.s < 9) step *= 5;
     const w0 = toWorld(cam, 0, 0), w1 = toWorld(cam, size[0], size[1]);
-    g.strokeStyle = "#ececea"; g.lineWidth = 1; g.beginPath();
+    g.strokeStyle = st.gridColour ?? "#ececea"; g.lineWidth = 1; g.beginPath();
     for (let x = Math.floor(w0[0] / step) * step; x <= w1[0]; x += step) { const sx = Math.round(S([x, 0])[0]) + 0.5; g.moveTo(sx, 0); g.lineTo(sx, size[1]); }
     for (let y = Math.floor(w0[1] / step) * step; y <= w1[1]; y += step) { const sy = Math.round(S([0, y])[1]) + 0.5; g.moveTo(0, sy); g.lineTo(size[0], sy); }
     g.stroke();
@@ -298,7 +336,7 @@ export function drawPlan(g: CanvasRenderingContext2D, doc: CadDocument, view: Vi
   // ytor först, sedan väggar, sedan MEP och text
   const order = (e: Entity) => (e.type === "floor" || e.type === "room" || e.type === "site" || e.type === "terrain" || e.type === "hatch" ? 0 : e.type === "roof" || e.type === "ceiling" ? 1 : e.type === "wall" || e.type === "curtain_wall" || e.type === "column" || e.type === "foundation" ? 2 : e.type === "door" || e.type === "window" || e.type === "opening" || e.type === "beam" || e.type === "stair" || e.type === "railing" ? 3 : e.type === "text" || e.type === "mtext" || e.type === "dim" || e.type === "leader" ? 5 : 4);
   for (const e of [...ents].sort((a, b) => order(a) - order(b))) drawEntity(g, doc, e, st, false);
-  if (st.ghost) drawEntity(g, doc, st.ghost, st, true);
+  if (st.ghost && !st.staticOnly) drawEntity(g, doc, st.ghost, st, true);
   for (const e of st.ghosts ?? []) drawEntity(g, doc, e, st, true);
   // markering och grepp
   for (const e of ents) if (st.selected.has(e.id)) {
@@ -306,7 +344,13 @@ export function drawPlan(g: CanvasRenderingContext2D, doc: CadDocument, view: Vi
     g.strokeStyle = "#1f6feb"; g.lineWidth = 1; g.setLineDash([4, 3]); g.strokeRect(Math.min(A[0], B[0]) - 4, Math.min(A[1], B[1]) - 4, Math.abs(B[0] - A[0]) + 8, Math.abs(B[1] - A[1]) + 8); g.setLineDash([]);
     g.fillStyle = "#1f6feb"; for (const gp of gripsOf(e)) { const P = S(gp); g.fillRect(P[0] - 3.5, P[1] - 3.5, 7, 7); }
   }
-  // fångstmarkören
+  if (!st.staticOnly) drawOverlay(g, doc, st);
+}
+
+/** Det som följer pekaren: objektet som ritas och fångstmarkören. Ritas ovanpå den cachade planen. */
+export function drawOverlay(g: CanvasRenderingContext2D, doc: CadDocument, st: PlanStyle) {
+  const S = (p: Pt) => toScreen(st.cam, p);
+  if (st.ghost && st.staticOnly) drawEntity(g, doc, st.ghost, { ...st, staticOnly: false }, true);
   const h = st.hover;
   if (h && h.kind !== "fri") {
     const P = S(h.p); g.strokeStyle = "#e8590c"; g.lineWidth = 1.6; g.beginPath();
