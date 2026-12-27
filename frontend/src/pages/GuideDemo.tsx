@@ -175,31 +175,31 @@ export function SystemMap({ onPick, aktiv }: { onPick: (demo: string) => void; a
 
   const nara = (id: string) => KANTER.some(([a, b]) => (a === hov && b === id) || (b === hov && a === id));
   return (
-    <div className="sm" ref={wrap} onMouseLeave={() => setHov(null)}>
-      <svg className="sm-svg" width={size.w} height={size.h} aria-hidden="true">
+    <div className="smap" ref={wrap} onMouseLeave={() => setHov(null)}>
+      <svg className="smap-svg" width={size.w} height={size.h} aria-hidden="true">
         <defs>
-          <marker id="sm-pil" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" /></marker>
+          <marker id="smap-pil" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" /></marker>
         </defs>
         {paths.map(p => (
-          <path key={p.a + p.b} d={p.d} markerEnd="url(#sm-pil)"
-            className={`sm-edge${hov ? (p.a === hov || p.b === hov ? " hot" : " dim") : ""}`} />
+          <path key={p.a + p.b} d={p.d} markerEnd="url(#smap-pil)"
+            className={`smap-edge${hov ? (p.a === hov || p.b === hov ? " hot" : " dim") : ""}`} />
         ))}
       </svg>
       {KOLUMNER.map((kol, c) => (
-        <div key={kol} className="sm-col">
-          <div className="sm-colh"><span>{c + 1}</span>{tr(kol)}</div>
+        <div key={kol} className="smap-col">
+          <div className="smap-colh"><span>{c + 1}</span>{tr(kol)}</div>
           {NODER.filter(n => n.kol === c).map(n => (
             <button key={n.id} data-nod={n.id} type="button"
-              className={`sm-nod ${n.ton || ""}${hov === n.id ? " hov" : ""}${hov && hov !== n.id && !nara(n.id) ? " dim" : ""}${aktiv && aktiv === n.demo ? " akt" : ""}`}
+              className={`smap-nod ${n.ton || ""}${hov === n.id ? " hov" : ""}${hov && hov !== n.id && !nara(n.id) ? " dim" : ""}${aktiv && aktiv === n.demo ? " akt" : ""}`}
               onMouseEnter={() => setHov(n.id)} onFocus={() => setHov(n.id)} onClick={() => n.demo && onPick(n.demo)}>
               <b>{tr(n.title)}</b><small>{tr(n.sub)}</small>
             </button>
           ))}
         </div>
       ))}
-      <div className="sm-band">
-        <button type="button" className="sm-nod ai" onClick={() => onPick("agent")}><b>{tr("Agenten")}</b><small>{tr("kan göra allt ovan åt dig, och visar det live")}</small></button>
-        <button type="button" className="sm-nod ai" onClick={() => onPick("lar")}><b>{tr("Lär dig VVS")}</b><small>{tr("kurser om VVS, mängdning och plattformen")}</small></button>
+      <div className="smap-band">
+        <button type="button" className="smap-nod ai" onClick={() => onPick("agent")}><b>{tr("Agenten")}</b><small>{tr("kan göra allt ovan åt dig, och visar det live")}</small></button>
+        <button type="button" className="smap-nod ai" onClick={() => onPick("lar")}><b>{tr("Lär dig VVS")}</b><small>{tr("kurser om VVS, mängdning och plattformen")}</small></button>
       </div>
     </div>
   );

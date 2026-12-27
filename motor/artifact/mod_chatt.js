@@ -68,7 +68,7 @@ C.render = async (el) => {
   el.innerHTML = `<div class="head"><div><h1>Chatt</h1>
     <p>Teamet och agenterna i samma kanal. Tagga med @ – <span class="mono">@kund</span>, <span class="mono">@ritning</span> – eller skriv till en kollega.</p></div>
     <div class="row"><button class="pri" id="nyKanal">Ny kanal</button></div></div>
-    ${S.ai ? '' : '<div class="note prosa small"><b>Agenterna går i kommandoläge.</b> Utan språkmodell svarar de på kommandon i stället för vanlig svenska – skriv agentens verktygsnamn, så listar den vad den kan. Sätt <span class="mono">OPENAI_API_KEY</span> i Render för fritextsamtal; Lovables gateway fungerar med <span class="mono">OPENAI_BASE_URL=https://ai.gateway.lovable.dev/v1</span>.</div>'}
+    ${S.ai ? '' : '<div class="note prosa small"><b>Agenterna svarar på kommandon.</b> Skriv agentens namn, så listar den vad den kan göra. Fria samtal på vanlig svenska slås på när en språkmodell är kopplad till tjänsten.</div>'}
     <div class="chatt">
       <aside class="ch-lista">
         <div class="ch-rub">Kanaler</div>

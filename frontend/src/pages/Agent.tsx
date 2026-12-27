@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { t as tr } from "../i18n";
+import { t as tr, trf } from "../i18n";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 
@@ -307,7 +307,7 @@ export default function AgentPage() {
                   )}
                   {!!m.tools?.length && (
                     <details className="tools">
-                      <summary>{m.tools.length === 1 ? "1 verktygsanrop" : `${m.tools.length} verktygsanrop`}</summary>
+                      <summary>{m.tools.length === 1 ? tr("1 verktygsanrop") : trf("{0} verktygsanrop", m.tools.length)}</summary>
                       {m.tools.map((t, k) => (
                         <pre key={k} className="tool"><b>{t.namn}</b>({JSON.stringify(t.argument)}){"\n"}
                           {JSON.stringify(t.resultat, null, 1).slice(0, 1400)}</pre>
@@ -351,8 +351,8 @@ export default function AgentPage() {
           </form>
           <p className="deskhint small muted">
             {laste.length > 1
-              ? <>Enter skickar, Shift+Enter ny rad. Du kan be den <button className="linky" onClick={() => send(`Jämför ${laste[0].filnamn} med ${laste[1].filnamn}`)}>{tr("jämföra två blad")}</button>.</>
-              : <>Enter skickar, Shift+Enter ny rad. Agentens svar tas ur den gemensamma AI-budgeten.</>}
+              ? <>{tr("Enter skickar, Shift+Enter ny rad. Du kan be den")} <button className="linky" onClick={() => send(trf("Jämför {0} med {1}", laste[0].filnamn, laste[1].filnamn))}>{tr("jämföra två blad")}</button>.</>
+              : <>{tr("Enter skickar, Shift+Enter ny rad. Agentens svar tas ur den gemensamma AI-budgeten.")}</>}
           </p>
         </div>
       </div>
