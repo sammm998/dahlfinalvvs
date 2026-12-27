@@ -7,6 +7,7 @@ import { AgentRecipes, Corrections, Learning, LearnedRules, Readings, RulesMoved
 import { RulesCatalogue } from "../components/AdminRules";
 import { Assumptions } from "../components/AdminSettings";
 import { SystemHealth } from "../components/AdminSystem";
+import { MotorData } from "../components/AdminMotorData";
 import { ApiBudget } from "../components/AdminApiBudget";
 
 /* Att driva tjänsten.
@@ -290,7 +291,7 @@ export default function AdminPage() {
           {sec === "innehall" && <Content />}
           {sec === "prov" && <Experiments />}
           {sec === "heatmap" && <Heatmap />}
-          {sec === "system" && <SystemHealth />}
+          {sec === "system" && <><SystemHealth /><MotorData /></>}
           {sec === "ai_kostnad" && <ApiBudget />}
         </div>
       </div>
