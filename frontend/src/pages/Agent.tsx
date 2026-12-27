@@ -54,7 +54,7 @@ function Papper() {
 export default function AgentPage() {
   const [files, setFiles] = useState<Fil[]>([]);
   const [msgs, setMsgs] = useState<Msg[]>([]);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => new URLSearchParams(window.location.search).get("q") || "");   // guiden: /agent?q=…
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
   const [err, setErr] = useState("");

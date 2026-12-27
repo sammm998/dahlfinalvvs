@@ -221,6 +221,8 @@ from . import kam  # noqa: E402
 app.include_router(kam.router)
 from . import kam_negotiation  # noqa: E402
 app.include_router(kam_negotiation.router)
+from . import kam_exempel  # noqa: E402
+app.include_router(kam_exempel.router)
 # Motorn: Dahl Kalkylportalen (artefakten) som API, för Lovable-frontenden – se motor/README.md
 from . import motor_proxy  # noqa: E402
 app.include_router(motor_proxy.router)
