@@ -69,19 +69,9 @@ function navGroups(): { key: string; label: string; title: string; icon: JSX.Ele
       { to: "/portal#avlopp", label: tr("Prefab Avlopp") },
       { to: "/portal#besparing", label: tr("Besparingskalkyl") },
     ] },
-    { key: "proj", label: tr("Projektering"), title: tr("Rum, effekt, radiatorer och rör ur IFC"), icon: <IconIfc />, items: [
-      { to: "/portal#proj-ritning", label: tr("Ritning & beräkning") },
-      { to: "/portal#proj-rum", label: tr("Rumsförteckning") },
-      { to: "/portal#proj-effekt", label: tr("Effektbehov") },
-      { to: "/portal#proj-rad", label: tr("Radiatorer") },
-      { to: "/portal#proj-ror", label: tr("Värmerör") },
-      { to: "/portal#proj-pen", label: tr("Genomföringar") },
-      { to: "/portal#proj-vent", label: tr("Ventilation & don") },
-      { to: "/portal#proj-kyla", label: tr("Kylberäkning") },
-      { to: "/portal#proj-tapp", label: tr("Tappvatten") },
-      { to: "/portal#proj-san", label: tr("Sanitet & spillvatten") },
-      { to: "/portal#proj-export", label: tr("Export") },
-      { to: "/portal#proj-inst", label: tr("Inställningar") },
+    // Projektering (rum, effekt, radiatorer, rör ur IFC) är dold tills vidare; IFC-filen visas som 3D-modell.
+    { key: "3d", label: tr("3D-modell"), title: tr("Ladda upp IFC och se byggnaden i 3D med verkliga material"), icon: <IconIfc />, items: [
+      { to: "/portal#ifc3d", label: tr("3D-modell") },
     ] },
     { key: "crm", label: "CRM", title: tr("Förfrågningar, pipeline, kunder och hitrate"), icon: <IconAgent />, items: [
       { to: "/portal#crm-dag", label: tr("Min dag") },
@@ -416,7 +406,7 @@ export default function App() {
                 <Link to={g.items[0].to} className={open ? "on" : ""} title={g.title}>
                   {g.icon} <span className="wide">{g.label}</span>
                 </Link>
-                {open && (
+                {open && g.items.length > 1 && (
                   <div className="navsub wide">
                     {g.items.map(i => (
                       <Link key={i.to} to={i.to} className={isHere(i.to, path, locHash, true) ? "here" : ""}>{i.label}</Link>

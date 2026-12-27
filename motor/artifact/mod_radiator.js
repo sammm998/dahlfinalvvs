@@ -20,14 +20,22 @@ const sgn = v => v == null ? '–' : (v > 0 ? '+' : '') + nf0.format(v);
 
 // ---------------- Underlag in ----------------
 // Kolumner hittas på rubriken; finns ingen rubrik läses raden som text och antalet tas ur raden.
-const HDR = { text: /benämn|modell|beskriv|artikel(?!nr)|produkt|text/i, qty: /^antal|^st$|kvant|qty|^ant$/i, plac: /placer|plan|rum|våning|hus/i, pris: /pris/i, artnr: /artikelnr|art\.?nr|rsk|kundens artikel/i, eff: /effekt|watt|^w$/i, tp: /temp|program/i, id: /^id$|test-id|pos|rad/i };
+const HDR = { text: /benämn|modell|beskriv|artikel(?!nr)|produkt|text/i, qty: /^antal|^st$|kvant|qty|^ant$/i, plac: /placer|plan|rum|våning|hus/i, pris: /pris/i, artnr: /artikelnr|art\.?nr|rsk|kundens artikel/i, eff: /effekt|^watt$|^w$/i, tp: /temp|program/i, id: /^id$|test-id|pos|rad/i };
 function rowsFromTable(aoa, file, sheet) {
   const out = []; if (!aoa || !aoa.length) return out;
   let h = -1, col = {};
   for (let i = 0; i < Math.min(15, aoa.length); i++) {
     const r = aoa[i].map(c => String(c ?? '')); const c = {};
-    r.forEach((v, j) => { for (const [k, rx] of Object.entries(HDR)) if (c[k] == null && rx.test(v.trim())) c[k] = j; });
+    r.forEach((v, j) => { for (const [k, rx] of Object.entries(HDR)) if (c[k] == null && rx.test(v.trim()) && !(k === 'artnr' && /altech/i.test(v))) c[k] = j; });
     if (c.text != null && (c.qty != null || c.plac != null)) { h = i; col = c; break; }
+  }
+  // en förteckning utan antalskolumn (sortimentslista, jämförelse): rubrikraden finns ändå, och varje rad är en radiator.
+  // Utan detta läses hela raden som text och första talet (t.ex. typen "11") tas för antal.
+  if (h < 0) for (let i = 0; i < Math.min(15, aoa.length); i++) {
+    const r = aoa[i].map(c => String(c ?? '').trim()); const c = {};
+    r.forEach((v, j) => { for (const [k, rx] of Object.entries(HDR)) if (c[k] == null && rx.test(v) && !(k === 'artnr' && /altech/i.test(v))) c[k] = j; });
+    const ord = r.filter(v => v && isNaN(+v.replace(',', '.'))).length;
+    if (c.text != null && ord >= 3 && ord === r.filter(Boolean).length) { h = i; col = c; break; }
   }
   for (let i = h + 1; i < aoa.length; i++) {
     const r = aoa[i]; if (!r || !r.some(v => v != null && v !== '')) continue;
