@@ -278,7 +278,8 @@ APP.openExample = r => {
     || [...document.querySelectorAll('#main button, #main a')].find(b => b.textContent.trim().toLowerCase() === want);
   const t = setInterval(() => {
     const b = find();
-    if (b) { clearInterval(t); try { history.replaceState(null, '', location.pathname + location.search + '#' + r); } catch (e) { /* fil-url */ } b.click(); b.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    if (b) { clearInterval(t); const rest = APP.hashParams(); rest.delete('exempel'); const q = rest.toString();
+      try { history.replaceState(null, '', location.pathname + location.search + '#' + r + (q ? '?' + q : '')); } catch (e) { /* fil-url */ } b.click(); b.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
     else if (++n > 60) clearInterval(t);
   }, 150);
 };

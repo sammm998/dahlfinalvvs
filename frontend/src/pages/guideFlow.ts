@@ -23,7 +23,7 @@ export type FlowStep = {
 };
 export type FlowLane = { id: string; title: string; sub: string; tone: "navy" | "orange" | "green" | "peach"; steps: FlowStep[] };
 
-const P = (h: string) => `/portal#${h}`;
+export const P = (h: string) => `/portal#${h}`;
 
 export const LANES: FlowLane[] = [
   {
@@ -227,8 +227,8 @@ export const LANES: FlowLane[] = [
 
 /* Exemplen per steg. CRM-länkarna öppnar exempelprojektets affärer och kunder (påhittade, läggs in med ett klick
  * och tas bort med Ta bort exemplet); finns exemplet inte läggs det in när länken öppnas. */
-const A = (affar: string, flik = "tidslinje") => P(`crm-affar?affar=${encodeURIComponent(affar)}&flik=${flik}`);
-const CRMEX = (vy: string) => P(`${vy}?exempel=crmExempel`);
+export const A = (affar: string, flik = "tidslinje") => P(`crm-affar?affar=${encodeURIComponent(affar)}&flik=${flik}`);
+export const CRMEX = (vy: string) => P(`${vy}?exempel=crmExempel`);
 export const PDF_EXEMPEL = "/mangda?exempel=1";
 export const CAD_EXEMPEL = "/cad?exempel=1";
 export const PROJEKT_EXEMPEL = "/projekt?exempel=1";

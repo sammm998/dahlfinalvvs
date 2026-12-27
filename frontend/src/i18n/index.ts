@@ -28,6 +28,7 @@ import { akademi } from "./en/akademi";
 import { innehall } from "./en/innehall";
 import { server } from "./en/server";
 import { kam } from "./en/kam";
+import { guide } from "./en/guide";
 
 export type Lang = "sv" | "en";
 
@@ -89,6 +90,7 @@ const EN: Record<string, string> = {
   ...mangd,
   ...projekt,
   ...kam,
+  ...guide,
   ...admin,
   ...cad,
   ...akademi,

@@ -263,7 +263,9 @@ export function measure(p: Pt[]): { length: number; area: number | null } {
 
 // ---------------------------------------------------------------- kommandoraden
 
-export type ModCmd = "flytta" | "kopiera" | "rotera" | "spegla" | "skala" | "forskjut" | "monster" | "trimma" | "forlang" | "mat";
+export type ModCmd = "flytta" | "kopiera" | "rotera" | "spegla" | "skala" | "forskjut" | "monster" | "trimma" | "forlang" | "mat"
+  | "strack" | "avrunda" | "fasa" | "bryt" | "foga" | "explodera" | "langd" | "rikta" | "matcha" | "polar" | "dela" | "intervall"
+  | "lista" | "punktid" | "area" | "block" | "infoga";
 /** Kommandonamn och de förkortningar en ritare redan har i fingrarna - svenska och de vanliga engelska. */
 export const COMMAND_ALIASES: Record<string, ModCmd> = {
   flytta: "flytta", fl: "flytta", m: "flytta", move: "flytta",
@@ -276,6 +278,23 @@ export const COMMAND_ALIASES: Record<string, ModCmd> = {
   trimma: "trimma", tr: "trimma", trim: "trimma",
   "förläng": "forlang", forlang: "forlang", "förl": "forlang", ex: "forlang", extend: "forlang",
   "mät": "mat", mat: "mat", di: "mat", dist: "mat", measure: "mat",
+  "sträck": "strack", strack: "strack", s: "strack", str: "strack", stretch: "strack",
+  avrunda: "avrunda", av: "avrunda", f: "avrunda", fillet: "avrunda",
+  fasa: "fasa", fa: "fasa", cha: "fasa", chamfer: "fasa",
+  bryt: "bryt", br: "bryt", break: "bryt",
+  foga: "foga", fo: "foga", j: "foga", join: "foga",
+  explodera: "explodera", exp: "explodera", x: "explodera", explode: "explodera",
+  "längd": "langd", langd: "langd", "ändra längd": "langd", len: "langd", lengthen: "langd",
+  rikta: "rikta", "rikta in": "rikta", al: "rikta", align: "rikta",
+  matcha: "matcha", ma: "matcha", matchprop: "matcha", painter: "matcha",
+  "polärt mönster": "polar", polar: "polar", "pmö": "polar", ap: "polar", arraypolar: "polar",
+  dela: "dela", div: "dela", divide: "dela",
+  "mät upp": "intervall", intervall: "intervall", me: "intervall",
+  lista: "lista", li: "lista", ls: "lista", list: "lista",
+  id: "punktid", "punkt-id": "punktid",
+  area: "area", aa: "area", yta: "area",
+  block: "block", b: "block", bl: "block",
+  infoga: "infoga", i: "infoga", in: "infoga", insert: "infoga",
 };
 export const COMMANDS: { id: ModCmd; label: string; alias: string; needsSelection: boolean; hint: string }[] = [
   { id: "flytta", label: "Flytta", alias: "FL / M", needsSelection: true, hint: "baspunkt → ny plats (eller skriv ett avstånd)" },
@@ -288,5 +307,22 @@ export const COMMANDS: { id: ModCmd; label: string; alias: string; needsSelectio
   { id: "trimma", label: "Trimma", alias: "TR", needsSelection: false, hint: "klicka den bit som ska bort; den kapas vid närmaste korsning" },
   { id: "forlang", label: "Förläng", alias: "FÖRL / EX", needsSelection: false, hint: "klicka nära änden som ska dras ut till nästa linje" },
   { id: "mat", label: "Mät", alias: "MÄT / DI", needsSelection: false, hint: "klicka punkter; längd och yta visas, inget ritas" },
+  { id: "strack", label: "Sträck", alias: "S", needsSelection: false, hint: "dra en ruta över ändarna, sedan baspunkt → ny plats; det i rutan flyttas, resten står kvar" },
+  { id: "avrunda", label: "Avrunda", alias: "AV / F", needsSelection: false, hint: "skriv radien och Enter (0 = skarpt hörn), klicka de två linjerna" },
+  { id: "fasa", label: "Fasa", alias: "FA / CHA", needsSelection: false, hint: "skriv avståndet och Enter, klicka de två linjerna" },
+  { id: "bryt", label: "Bryt", alias: "BR", needsSelection: false, hint: "klicka objektet där brytningen börjar, sedan där den slutar (samma punkt delar)" },
+  { id: "foga", label: "Foga", alias: "FO / J", needsSelection: true, hint: "linjer och rör vars ändar möts blir ett objekt" },
+  { id: "explodera", label: "Explodera", alias: "X", needsSelection: true, hint: "polylinjer blir linjer, block blir sina objekt" },
+  { id: "langd", label: "Ändra längd", alias: "LEN", needsSelection: false, hint: "skriv hur mycket (minus kortar) och Enter, klicka nära änden" },
+  { id: "rikta", label: "Rikta in", alias: "AL", needsSelection: true, hint: "från-punkt 1 → till-punkt 1, från-punkt 2 → till-punkt 2" },
+  { id: "matcha", label: "Matcha", alias: "MA", needsSelection: false, hint: "klicka objektet att ta egenskaperna från, sedan objekten som ska få dem" },
+  { id: "polar", label: "Polärt mönster", alias: "PMÖ", needsSelection: true, hint: "klicka centrum, skriv antalet och Enter" },
+  { id: "dela", label: "Dela", alias: "DIV", needsSelection: false, hint: "klicka objektet, skriv antal delar och Enter; punkter sätts ut" },
+  { id: "intervall", label: "Mät upp", alias: "ME", needsSelection: false, hint: "klicka objektet, skriv avståndet och Enter; en punkt per avstånd" },
+  { id: "lista", label: "Lista", alias: "LI", needsSelection: true, hint: "sort, lager, längd och yta för de valda" },
+  { id: "punktid", label: "Punkt-id", alias: "ID", needsSelection: false, hint: "klicka en punkt; koordinaten visas" },
+  { id: "area", label: "Area", alias: "AA", needsSelection: false, hint: "välj slutna objekt, eller klicka hörnen" },
+  { id: "block", label: "Skapa block", alias: "B", needsSelection: true, hint: "namnge blocket, klicka baspunkten" },
+  { id: "infoga", label: "Infoga block", alias: "I", needsSelection: false, hint: "välj blocket, klicka där det ska sitta; Enter slutar" },
 ];
 export const commandOf = (typed: string): ModCmd | null => COMMAND_ALIASES[typed.trim().toLowerCase()] ?? null;

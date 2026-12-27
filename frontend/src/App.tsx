@@ -45,6 +45,10 @@ import CadPickPage from "./pages/CadPick";
 import HangerPage from "./pages/Hanger";
 import GuideFlowPage from "./pages/GuideFlow";
 import { DahlLogo, DahlMark } from "./components/DahlLogo";
+// sidan visas inne i en annan av våra sidor (agentens livevy): utan sidopanel
+const INBADDAD = (() => {
+  try { return window.self !== window.top || new URLSearchParams(window.location.search).get("rec") === "1"; } catch { return true; }
+})();
 
 /* En länk till en förhandling eller ett projekt ska leda dit efter inloggningen, inte till projektlistan. */
 function Guard({ children }: { children: JSX.Element }) {
@@ -417,7 +421,7 @@ export default function App() {
     );
   };
   return (
-    <div className={`app${railed ? " railed" : ""}`}>
+    <div className={`app${railed ? " railed" : ""}${INBADDAD ? " inbaddad" : ""}`}>
       <AiModelDialog />
       <aside className="side">
         <button className="ghost small railbtn" onClick={toggleRail}

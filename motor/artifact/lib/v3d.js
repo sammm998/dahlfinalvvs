@@ -159,7 +159,8 @@ async function create(el, opt = {}) {
     const nu = performance.now();
     if (tweens.length) { for (const t of tweens.slice()) { const k = Math.min(1, (nu - t.t0) / t.dur); t.fn(t.ease(k)); if (k >= 1) { tweens.splice(tweens.indexOf(t), 1); t.ok(); } } dirty = true; }
     if (hl.children.length) { const a = .3 + .22 * (1 + Math.sin(nu / 260)); hl.children.forEach(c => { if (c.material && c.material.transparent) c.material.opacity = a; }); dirty = true; }
-    const moved = ctl.update();
+    const dt = Math.min(.05, (nu - (W.last || nu)) / 1000); W.last = nu; if (W.on) walkStep(dt);
+    const moved = W.on ? false : ctl.update();
     if (V.onFrame) V.onFrame();
     if (dirty || moved || kvar > 0) {
       dirty = false; still = performance.now(); kvar = Math.max(0, kvar - 1);
@@ -442,7 +443,7 @@ async function create(el, opt = {}) {
   function highlight(geom, matrix) { clearHl(); if (!geom) return; const m = new THREE.Mesh(geom, new THREE.MeshBasicMaterial({ color: 0x3aa0ff, transparent: true, opacity: .16, depthWrite: false, depthTest: true, polygonOffset: true, polygonOffsetFactor: -2 })); if (matrix) m.applyMatrix4(matrix); m.userData.noPick = true; m.renderOrder = 5; hl.add(m); const e = new THREE.LineSegments(new THREE.EdgesGeometry(geom, 30), new THREE.LineBasicMaterial({ color: 0x1f8fff, transparent: true, opacity: .95, depthTest: false })); if (matrix) e.applyMatrix4(matrix); hl.add(e); dirty = true; }
   function clearHl() { hl.children.slice().forEach(c => { hl.remove(c); c.geometry && c.geometry !== undefined && c.geometry.dispose && c.geometry.dispose(); }); dirty = true; }
   function shot(name) { comp && foto ? comp.render() : R.render(scene, cam); const a = document.createElement('a'); a.href = R.domElement.toDataURL('image/png'); a.download = (name || 'modell') + '.png'; a.click(); dirty = true; }
-  function dispose() { if (cube) cube.dispose(); alive = false; ro.disconnect(); ctl.dispose(); root.traverse(o => { o.geometry && o.geometry.dispose(); }); mats.all().forEach(m => m.dispose()); env.dispose(); pmrem.dispose(); R.dispose(); R.forceContextLoss && R.forceContextLoss(); host.remove(); }
+  function dispose() { G.removeEventListener('keydown', keyOn, true); G.removeEventListener('keyup', keyOff, true); if (cube) cube.dispose(); alive = false; ro.disconnect(); ctl.dispose(); root.traverse(o => { o.geometry && o.geometry.dispose(); }); mats.all().forEach(m => m.dispose()); env.dispose(); pmrem.dispose(); R.dispose(); R.forceContextLoss && R.forceContextLoss(); host.remove(); }
 
   // ------------------------------------------------ byggklossar (mm in, meter ut; IFC-axlar x,y,z -> three x,z,-y)
   const V3 = (p) => new THREE.Vector3(p[0] / 1000, p[2] / 1000, -p[1] / 1000);
@@ -470,12 +471,100 @@ async function create(el, opt = {}) {
     const m = new THREE.Mesh(g, typeof mat === 'string' ? mats(mat) : mat); m.castShadow = m.receiveShadow = true; return m;
   }
 
+
+  // ------------------------------------------------ gå in i modellen: förstapersonsläge
+  // Dra med musen för att titta, W/A/S/D eller pilarna för att gå, Q/E eller PageUp/PageDown byter våning,
+  // Shift springer, dubbelklick går dit man klickar. Ögonhöjden följer golvet under en; väggar stoppar en
+  // (utom dörrar och öppningar) så att man går genom huset som i verkligheten.
+  const W = { on: false, eye: 1.65, yaw: 0, pitch: 0, keys: new Set(), drag: null, last: 0, krock: true, fov0: 40, near0: .05, onChange: null };
+  const _r = new THREE.Ray(), _dn = new THREE.Vector3(0, -1, 0), _fw = new THREE.Vector3(), _rt = new THREE.Vector3(), _mv = new THREE.Vector3();
+  function hitAlong(origin, dir, max) {
+    _r.origin.copy(origin); _r.direction.copy(dir).normalize(); root.updateMatrixWorld(false);
+    const elM = []; root.traverse(o => { if (o.isMesh && o.userData.el && o.visible && !o.userData.allHid && !o.userData.noPick && visibleChain(o) && !/Fönster & dörrar|Rör|Värme|Sanitet|Ventilation|Inredning|^El$|Upphängning/.test(o.userData.kat || '')) elM.push(o); });
+    const h = elM.length ? pickEl(_r, elM) : null;
+    return h && h.distance <= max ? h : null;
+  }
+  function floorBelow(p) { const h = hitAlong(_a.copy(p).setY(p.y + .3), _dn, 6); return h ? h.point.y : null; }
+  function walkLook() { cam.rotation.order = 'YXZ'; cam.rotation.set(W.pitch, W.yaw, 0); dirty = true; }
+  function walkPlace(pt) {
+    const f = floorBelow(_b.copy(pt).setY(pt.y + 1.2)); cam.position.set(pt.x, (f == null ? pt.y : f) + W.eye, pt.z); walkLook();
+  }
+  // en fri plats att börja på: mitt i ett rum på nedersta våningen, så långt från väggarna som möjligt,
+  // vänd mot den längsta fria siktlinjen
+  function freeSpot() {
+    const b = bounds(); const c = b.getCenter(new THREE.Vector3()); const s = b.getSize(new THREE.Vector3());
+    let best = { p: new THREE.Vector3(c.x, b.min.y, c.z), score: -1, yaw: null };
+    const dirs = [...Array(8)].map((_, i) => { const a = i * Math.PI / 4; return [a, new THREE.Vector3(-Math.sin(a), 0, -Math.cos(a))]; });
+    for (let i = 1; i < 6; i++) for (let j = 1; j < 6; j++) {
+      const x = b.min.x + s.x * i / 6, z = b.min.z + s.z * j / 6;
+      const fl = floorBelow(_b.set(x, b.min.y + Math.min(2.6, s.y * .8), z)); if (fl == null) continue;
+      const eye = new THREE.Vector3(x, fl + W.eye * .6, z); let near = Infinity, far = 0, farA = null;
+      for (const [a, d] of dirs) { const h = hitAlong(eye, d, 12); const dist = h ? h.distance : 12; if (dist < near) near = dist; if (dist > far) { far = dist; farA = a; } }
+      const score = Math.min(near, 3) + (near < 12 ? .5 : 0);   // inne i huset (något tak eller vägg runt om) väger lite extra
+      if (score > best.score) best = { p: new THREE.Vector3(x, fl, z), score, yaw: farA };
+    }
+    return best;
+  }
+  function walk(on, at) {
+    if (on === W.on && !at) return W.on;
+    if (on) {
+      if (!W.on) { W.fov0 = cam.fov; W.near0 = cam.near; } W.on = true; ctl.enabled = false; ctl.autoRotate = false; cam.fov = 70; cam.near = .03; cam.updateProjectionMatrix();
+      const d = new THREE.Vector3(); cam.getWorldDirection(d); W.yaw = Math.atan2(-d.x, -d.z); W.pitch = 0;
+      let start = at, look = null;
+      if (!start) { const f = freeSpot(); start = f.p; look = f.yaw; }
+      walkPlace(start); if (look != null) { W.yaw = look; walkLook(); } R.domElement.style.cursor = 'grab'; R.domElement.focus && R.domElement.focus();
+    } else {
+      W.on = false; W.keys.clear(); cam.fov = W.fov0; cam.near = W.near0; cam.updateProjectionMatrix();
+      const d = new THREE.Vector3(); cam.getWorldDirection(d); ctl.target.copy(cam.position).addScaledVector(d, 6); ctl.enabled = true; ctl.update(); R.domElement.style.cursor = '';
+    }
+    dirty = true; if (W.onChange) W.onChange(W.on); return W.on;
+  }
+  function walkStep(dt) {
+    if (!W.on) return;
+    const k = W.keys; const fast = k.has('shift') ? 3.2 : 1.4; let f = 0, r = 0;
+    if (k.has('w') || k.has('arrowup')) f += 1; if (k.has('s') || k.has('arrowdown')) f -= 1;
+    if (k.has('d') || k.has('arrowright')) r += 1; if (k.has('a') || k.has('arrowleft')) r -= 1;
+    if (!f && !r) return;
+    _fw.set(-Math.sin(W.yaw), 0, -Math.cos(W.yaw)); _rt.set(Math.cos(W.yaw), 0, -Math.sin(W.yaw));
+    _mv.set(0, 0, 0).addScaledVector(_fw, f).addScaledVector(_rt, r).normalize().multiplyScalar(fast * dt);
+    if (W.krock) { const knee = _c.copy(cam.position); knee.y -= W.eye * .55; const h = hitAlong(knee, _mv, _mv.length() + .35); if (h && !(h.distance < .3 && stuck(knee))) return; }
+    cam.position.add(_mv);
+    const fl = floorBelow(cam.position); if (fl != null) cam.position.y += ((fl + W.eye) - cam.position.y) * Math.min(1, dt * 10);
+    dirty = true;
+  }
+  // står man i en vägg (alla håll stängda alldeles intill) får man gå ut ur den
+  const _d4 = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, z]) => new THREE.Vector3(x, 0, z));
+  function stuck(p) { return _d4.every(d => { const h = hitAlong(p, d, .3); return !!h; }); }
+  function clearance(p) { let n = Infinity; for (const d of _d4) { const h = hitAlong(p, d, 2); n = Math.min(n, h ? h.distance : 2); } return n; }
+  function walkLevel(dir) {
+    if (!W.on) return; const p = cam.position.clone(); p.y += dir * 3.1;
+    const fl = floorBelow(p); const y = (fl == null ? p.y - W.eye : fl) + W.eye;
+    // samma ställe på nästa våning, eller närmaste fria plats intill om där står en vägg
+    let best = new THREE.Vector3(p.x, y, p.z), bc = clearance(_a.set(p.x, y - W.eye * .55, p.z));
+    for (let r = .5; r <= 3 && bc < .4; r += .5) for (let k = 0; k < 8; k++) {
+      const a = k * Math.PI / 4, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r; const f2 = floorBelow(_b.set(x, y + .2, z)); if (f2 == null) continue;
+      const c = clearance(_a.set(x, f2 + W.eye * .45, z)); if (c > bc) { bc = c; best = new THREE.Vector3(x, f2 + W.eye, z); }
+    }
+    const from = cam.position.clone(); tween(450, k => cam.position.lerpVectors(from, best, k));
+  }
+  const el0 = R.domElement; el0.tabIndex = 0;
+  el0.addEventListener('pointerdown', e => { if (!W.on) return; W.drag = [e.clientX, e.clientY, W.yaw, W.pitch]; el0.style.cursor = 'grabbing'; el0.setPointerCapture && el0.setPointerCapture(e.pointerId); });
+  el0.addEventListener('pointermove', e => { if (!W.on || !W.drag) return; const [x, y, yw, pt] = W.drag; W.yaw = yw + (e.clientX - x) * .0045; W.pitch = Math.max(-1.45, Math.min(1.45, pt + (e.clientY - y) * .0045)); walkLook(); });
+  el0.addEventListener('pointerup', () => { if (W.drag) { W.drag = null; el0.style.cursor = W.on ? 'grab' : ''; } });
+  el0.addEventListener('wheel', e => { if (!W.on) return; e.preventDefault(); W.keys.add(e.deltaY < 0 ? 'w' : 's'); walkStep(.18); W.keys.delete('w'); W.keys.delete('s'); }, { passive: false });
+  el0.addEventListener('dblclick', e => { if (!W.on) return; e.stopImmediatePropagation(); const h = pick(e); if (!h) return; const to = h.point.clone(); const back = cam.position.clone().sub(to).setY(0).normalize().multiplyScalar(.6); to.add(back); const from = cam.position.clone(); const fy = floorBelow(_b.copy(to).setY(to.y + 1)); const ty = (fy == null ? to.y : fy) + W.eye; tween(700, k => { cam.position.set(from.x + (to.x - from.x) * k, from.y + (ty - from.y) * k, from.z + (to.z - from.z) * k); }); }, true);
+  const keyOn = e => { if (!W.on) return; const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return; const k = e.key.toLowerCase();
+    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) { W.keys.add(k); e.preventDefault(); e.stopPropagation(); }
+    else if (k === 'q' || k === 'pageup') { walkLevel(1); e.preventDefault(); e.stopPropagation(); } else if (k === 'e' || k === 'pagedown') { walkLevel(-1); e.preventDefault(); e.stopPropagation(); } };
+  const keyOff = e => { W.keys.delete(e.key.toLowerCase()); if (e.key === 'Shift') W.keys.delete('shift'); };
+  G.addEventListener('keydown', keyOn, true); G.addEventListener('keyup', keyOff, true); G.addEventListener('blur', () => W.keys.clear());
   const V = { T, THREE, scene, root, cam, ctl, R, mats, fit, setClip, bounds, label, highlight, clearHl, shot, dispose, cylinder, tube, block, V3, pipeMat,
     render: () => { dirty = true; }, still: () => { kvar = 2; dirty = true; }, tween, flyTo, buildUp, explode,
     spin: (on) => { ctl.autoRotate = !!on; ctl.autoRotateSpeed = .7; dirty = true; }, onSpin: null,
     setFoto: (on) => { foto = !!on; dirty = true; }, setGround: (on) => { golv.visible = mark.visible = !!on; dirty = true; },
     addViewCube, viewDir, measure, measClear, meas, setElementVis, edges, elBoxes, pick,
     vertexColors(mesh, fn) { const g = mesh.geometry, n = g.attributes.position.count; let ca = g.getAttribute('color'); if (!ca) { ca = new THREE.BufferAttribute(new Float32Array(n * 3), 3); g.setAttribute('color', ca); } const ix = mesh.userData.idx0 || g.index.array, a = ca.array, c = new THREE.Color(); for (const [eid, s0, cnt] of mesh.userData.el) { c.set(fn(eid)); for (let k = s0; k < s0 + cnt; k++) { const v = ix[k] * 3; a[v] = c.r; a[v + 1] = c.g; a[v + 2] = c.b; } } ca.needsUpdate = true; dirty = true; },
+    walk, walkState: W, walkLevel,
     onPick: null, onFrame: null };
   return V;
 }

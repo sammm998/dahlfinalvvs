@@ -76,6 +76,8 @@ class Desk:
         self.user = user
         self.file_ids = list(file_ids or [])
         self.opened: list[str] = []          # läsningar den här turen startade, så gränssnittet kan följa dem
+        self.proposals: list[dict] = []      # borttagningar agenten föreslår; användaren utför dem själv
+        self.changed: list[dict] = []        # det agenten ändrade i systemet den här turen
 
     def files(self) -> list[Drawing]:
         p = desk_project(self.db, self.user, create=False)
@@ -383,11 +385,93 @@ def ask(body: Ask, user: User = Depends(current_user), db: Session = Depends(get
         named = ", ".join(f"{d.filename} ({d.id})" for d in files[:12])
         q = f"{q}\n\n[Filer i samtalet] {named}"
     try:
-        out = run_turn(desk, agent_transport(), q, history=body.historik or [], tools=_Registry)
+        out = run_turn(desk, agent_transport(extra_instructions=EXTRA_INSTRUCTIONS), q, history=body.historik or [],
+                       tools=_Registry, max_rounds=AGENT_ROUNDS)
     except Exception as e:                                       # noqa: BLE001
         raise HTTPException(502, f"Agenten nådde inte modellen: {type(e).__name__}: {str(e)[:200]}")
-    return {**out, "startade_lasningar": desk.opened,
+    return {**out, **_extras(desk), "startade_lasningar": desk.opened,
             "filer": [_file_out(d) for d in desk.files()]}
+
+
+AGENT_ROUNDS = 14                   # att göra något i systemet tar fler steg än att svara på en fråga
+
+
+def _extras(desk: Desk) -> dict:
+    return {"forslag": desk.proposals, "andrat": desk.changed}
+
+
+def _visible(ev: dict) -> dict:
+    """Det livevyn behöver av ett steg: vad som gjordes, en kort rad om utfallet, och vad som ska visas."""
+    out = {k: ev[k] for k in ("typ", "namn", "argument", "steg") if k in ev}
+    r = ev.get("resultat")
+    if isinstance(r, dict):
+        for k in ("visa", "bild", "forslag", "fel", "status", "ok"):
+            if k in r:
+                out[k] = r[k]
+        if r.get("bild") and isinstance(r.get("ritning"), str):
+            out["bildnamn"] = f'{r["ritning"]}, sida {r.get("sida", 1)}'
+        svar = r.get("svar")
+        if isinstance(svar, dict) and svar.get("bild"):
+            out["bild"] = svar["bild"]
+        text = json.dumps(r.get("svar", r), ensure_ascii=False, default=str)
+        out["kort"] = text[:280] + ("…" if len(text) > 280 else "")
+    return out
+
+
+@router.post("/ask/stream")
+def ask_stream(body: Ask, user: User = Depends(current_user)):
+    """Samma tur som /ask, men varje steg skickas medan det görs, så att samtalet kan visa det live.
+
+    Svaret är en rad JSON per händelse: tanker (modellen funderar), startar (ett verktyg körs), verktyg (vad det
+    gav, med sida att visa och bild att lägga i samtalet) och sist klart med hela svaret."""
+    import queue
+    import threading
+    from fastapi.responses import StreamingResponse
+    from .agent import run_turn
+    from .db import SessionLocal
+    q = (body.fraga or "").strip()
+    if not q:
+        raise HTTPException(422, "Skriv en fråga.")
+    from . import api_budget
+    api_budget.require()
+    try:
+        from tools.astra_transport import agent_transport
+    except Exception as e:                                       # noqa: BLE001
+        raise HTTPException(503, f"agenttransporten kunde inte laddas: {type(e).__name__}")
+    events: "queue.Queue[dict | None]" = queue.Queue()
+    uid = user.id
+
+    def work():
+        db = SessionLocal()
+        try:
+            u = db.get(User, uid)
+            desk = Desk(db, u, body.filer)
+            files = desk.files()
+            fq = q
+            if files:
+                fq = f"{q}\n\n[Filer i samtalet] " + ", ".join(f"{d.filename} ({d.id})" for d in files[:12])
+            out = run_turn(desk, agent_transport(extra_instructions=EXTRA_INSTRUCTIONS), fq,
+                           history=body.historik or [], tools=_Registry, max_rounds=AGENT_ROUNDS,
+                           on_event=lambda ev: events.put(_visible(ev)))
+            events.put({"typ": "klart", **out, **_extras(desk), "startade_lasningar": desk.opened,
+                        "filer": [_file_out(d) for d in desk.files()]})
+        except Exception as e:                                   # noqa: BLE001
+            events.put({"typ": "fel", "fel": f"Agenten nådde inte modellen: {type(e).__name__}: {str(e)[:200]}"})
+        finally:
+            db.close()
+            events.put(None)
+
+    threading.Thread(target=work, name="agent-tur", daemon=True).start()
+
+    def stream():
+        while True:
+            ev = events.get()
+            if ev is None:
+                break
+            yield json.dumps(ev, ensure_ascii=False, default=str) + "\n"
+
+    return StreamingResponse(stream(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 class _Registry:
@@ -395,3 +479,7 @@ class _Registry:
 
     schemas = staticmethod(schemas)
     run = staticmethod(run)
+
+
+# systemverktygen registrerar sig i samma register: allt användaren kan göra, som användaren
+from .agent_system import EXTRA_INSTRUCTIONS  # noqa: E402,F401

@@ -19,6 +19,7 @@ const IK = {
   kanter: '<path d="M8 1.8 13.6 5v6L8 14.2 2.4 11V5z"/><path d="M2.4 5 8 8.2 13.6 5M8 8.2v6"/>',
   farg: '<circle cx="5.5" cy="6" r="3"/><circle cx="10.5" cy="6" r="3"/><circle cx="8" cy="10.5" r="3"/>',
   lagg: '<path d="M8 3v10M3 8h10"/>',
+  ga: '<circle cx="8.5" cy="2.8" r="1.4"/><path d="M8.2 5.2 6.4 9l2.4 1.6-.8 3.6M7.6 6.5 5 8.2M8.6 6.6l2.4 1.8M6.4 9 4.6 13.6"/>',
   bild: '<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><circle cx="8" cy="8" r="2.3"/>',
   full: '<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>',
   iso: '<circle cx="8" cy="8" r="5.5"/><path d="M5.2 5.2l5.6 5.6"/>',
@@ -38,6 +39,23 @@ function css() {
   .i3 .pan h5 { margin: 14px 0 6px; font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase; color: #5b6b78; font-weight: 700; display: flex; align-items: center; gap: 6px; }
   .i3 .pan h5 .a { margin-left: auto; font-size: 10px !important; letter-spacing: .06em !important; color: var(--i3b) !important; cursor: pointer; background: none !important; border: 0 !important; padding: 2px 0 !important; box-shadow: none !important; text-decoration: underline; }
   .i3 .pan h5:first-child { margin-top: 0; }
+  .i3 .pan { transition: transform .35s cubic-bezier(.2,.8,.2,1), opacity .25s; }
+  .i3.panstangd .pan { transform: translateX(calc(-100% - 24px)); opacity: 0; pointer-events: none; }
+  .i3 .panhuvud { display: flex; align-items: center; justify-content: space-between; margin: -2px 0 2px; }
+  .i3 .panhuvud b { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #0b1b28; }
+  .i3 .pantog { font-size: 10.5px !important; padding: 4px 10px !important; border-radius: 99px !important; background: rgba(11,27,40,.06) !important; border: 0 !important; color: #0b1b28 !important; cursor: pointer; letter-spacing: .04em !important; box-shadow: none !important; }
+  .i3 .pantog:hover { background: rgba(11,27,40,.12) !important; }
+  .i3 .panopen { position: absolute; top: 14px; left: 14px; z-index: 4; display: none; font-size: 12px !important; padding: 9px 14px !important; border-radius: 12px !important; background: rgba(255,255,255,.92) !important; color: #0b1b28 !important; border: 1px solid rgba(255,255,255,.7) !important; box-shadow: 0 6px 24px rgba(11,27,40,.14) !important; backdrop-filter: blur(14px); cursor: pointer; letter-spacing: .06em !important; animation: i3in .3s ease both; }
+  .i3.panstangd .panopen { display: block; }
+  @keyframes i3in { from { opacity: 0; transform: translateX(-8px); } }
+  .i3 .pan .sek h5 { cursor: pointer; user-select: none; border-radius: 6px; margin-top: 12px !important; padding-top: 10px; border-top: 1px solid rgba(11,27,40,.06); }
+  .i3 .pan .panhuvud + .sek h5 { border-top: 0; padding-top: 0; margin-top: 6px !important; }
+  .i3 .pan .sek h5:hover { color: #0b1b28; }
+  .i3 .pan .sek h5 .pil { margin-left: auto; transition: transform .25s; font-size: 11px; color: #8a96a0; }
+  .i3 .pan .sek h5 .a + .pil { margin-left: 8px; }
+  .i3 .pan .sek.shut h5 .pil { transform: rotate(-90deg); }
+  .i3 .pan .sek .sekin { animation: i3in .25s ease both; }
+  .i3 .pan .sek.shut .sekin { display: none; }
   .i3 .pan .fam { margin: 7px 6px 2px; font-size: 11px; font-weight: 700; color: #3d4c58; }
   .i3 .chip { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 8px; cursor: pointer; user-select: none; line-height: 1.25; }
   .i3 .chip:hover { background: rgba(11,27,40,.05); }
@@ -80,6 +98,9 @@ function css() {
   .i3 .hint { position: absolute; left: calc(50% + 143px); bottom: 14px; transform: translateX(-50%); max-width: calc(100% - 330px); overflow: hidden; font-size: 12px; color: #4a5a66; background: rgba(255,255,255,.82); padding: 7px 14px; border-radius: 20px; z-index: 2; white-space: nowrap; display: flex; gap: 10px; align-items: center; box-shadow: 0 1px 6px rgba(11,27,40,.08); }
   .i3 .hint > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .i3.medinfo .hint { left: calc(50% - 29px); max-width: calc(100% - 680px); }
+  .i3 .hint.ga { background: #0f2238; color: #e8f0fa; box-shadow: 0 6px 22px rgba(8,20,40,.35); padding: 5px 6px 5px 14px; }
+  .i3 .hint.ga b { color: #7cc4ff; flex: none; } .i3 .hint.ga button { margin-left: 4px; background: #ffffff1a !important; color: #fff !important; border: 1px solid #ffffff40 !important; }
+  .i3.ga .vp::after { content: ''; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgba(0,0,0,.45); pointer-events: none; }
   .i3 .hint.mat { background: #fff4ea; color: #7a3a00; box-shadow: inset 0 0 0 1px #ffc999, 0 2px 10px rgba(211,95,0,.15); padding: 5px 6px 5px 14px; }
   .i3 .hint button { border: 1px solid #f0b37e !important; background: #fff !important; color: #7a3a00 !important; padding: 6px 11px !important; letter-spacing: .06em !important; cursor: pointer; flex: none; box-shadow: none !important; }
   .i3 .isobar { position: absolute; left: calc(50% + 63px); top: 66px; transform: translateX(-50%); z-index: 3; display: none; align-items: center; gap: 10px; background: var(--i3b); color: #fff; padding: 6px 6px 6px 14px; border-radius: 20px; font-size: 12.5px; box-shadow: 0 4px 16px rgba(11,58,92,.3); max-width: 46%; }
@@ -330,14 +351,15 @@ function valj(hit) {
       <div class="hd"><h4>${esc(i.namn || i.objekttyp || i.beskrivning || i.typ || 'Element')}</h4><div class="sub">${esc([i.typ, i.kat].filter(Boolean).join(' · '))}</div></div>
       <div class="bd"><table>${rad('System', sysRad, true)}${rad('Objekttyp', i.namn ? i.objekttyp : '')}${rad('Dimension', dim)}${rad('Material', matr)}${rad('Längd', langTxt)}${rad('Utbredning', ut)}${rad('Våning', i.vaning)}${rad('Beskrivning', i.beskrivning)}${rad('Märkning', i.tag)}${rad('Fil', grp.userData.name)}${rad('GUID', i.guid)}</table>
       ${p == null ? '<p class="mute" style="margin:8px 0 0">Läser egenskaper …</p>' : p.psets.length ? p.psets.map(x => `<details><summary>${esc(x.namn)} <span class="mute">(${x.rows.length})</span></summary><table>${x.rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(fmtV(v))}</td></tr>`).join('')}</table></details>`).join('') : '<p class="mute" style="margin:8px 0 0">Inga egenskapsuppsättningar i modellen.</p>'}</div>
-      <div class="ft"><button class="pri" data-a="iso" title="Visa bara det här elementet (I)">${ik('zoom')} Isolera</button><button data-a="dolj" title="Dölj elementet (H)">${ik('dolj')} Dölj</button>${le ? `<button data-a="sys" title="Visa bara systemet ${esc(le.sys)}">${ik('iso')} System</button>` : ''}<button data-a="alla" title="Visa alla element igen">${ik('visa')} Visa alla</button></div>`;
+      <div class="ft"><button class="pri" data-a="iso" title="Visa bara det här elementet (I)">${ik('zoom')} Isolera</button><button data-a="dolj" title="Dölj elementet (H)">${ik('dolj')} Dölj</button>${le ? `<button data-a="sys" title="Visa bara systemet ${esc(le.sys)}">${ik('iso')} System</button>` : ''}<button data-a="alla" title="Visa alla element igen">${ik('visa')} Visa alla</button>${S.ga ? '' : `<button data-a="ga" title="Gå in i modellen här, i ögonhöjd (G)">${ik('ga')} Gå hit</button>`}</div>`;
     box.style.display = 'flex'; S.wrap.classList.add('medinfo');
     box.querySelector('.x').onclick = () => valj(null);
     box.querySelector('.ft').onclick = e => { const a = e.target.closest('[data-a]'); if (!a) return; const k = nyck(md, eid);
       if (a.dataset.a === 'iso') isolera([k], i.namn || i.objekttyp || i.typ, true);
       if (a.dataset.a === 'dolj') { S.dolda.add(k); valj(null); doljning(); }
       if (a.dataset.a === 'sys') legendIsolera(lk.split('|').slice(0, 2).join('|') + '|*');
-      if (a.dataset.a === 'alla') visaAlla(); };
+      if (a.dataset.a === 'alla') visaAlla();
+      if (a.dataset.a === 'ga') { const p = hit.point.clone(); const d = S.V.cam.position.clone().sub(p).setY(0).normalize().multiplyScalar(.8); valj(null); galage(true, p.add(d)); } };
   };
   rita(null);
   setTimeout(() => { if (!S.val || S.val.eid !== eid) return; let p = null; try { p = grp.userData.props(eid); } catch (e) { p = { psets: [], material: '' }; } if (S.val && S.val.eid === eid) rita(p); }, 30);
@@ -360,6 +382,14 @@ function legSystem(rader) {
   }).join('');
 }
 // ---------------------------------------------------------------- panelen till vänster
+const STANGDA = (() => { try { return new Set(JSON.parse(localStorage.getItem('i3-stangda') || '[]')); } catch (_) { return new Set(); } })();
+let PANEL_OPPEN = (() => { try { return localStorage.getItem('i3-panel') !== 'stangd'; } catch (_) { return true; } })();
+/** Öppna eller stäng hela filterpanelen. Stängd ger modellen hela ytan; knappen "Filter" öppnar den igen. */
+function panelOppen(on) {
+  PANEL_OPPEN = on;
+  try { localStorage.setItem('i3-panel', on ? 'oppen' : 'stangd'); } catch (_) {}
+  if (S.wrap) S.wrap.classList.toggle('panstangd', !on);
+}
 function panel() {
   const P = S.wrap && S.wrap.querySelector('.pan'); if (!P) return;
   const kat = {}; S.modeller.forEach(md => md.grp.children.forEach(m => { kat[m.userData.kat] = (kat[m.userData.kat] || 0) + m.userData.el.length; }));
@@ -377,7 +407,22 @@ function panel() {
     <h5>Vy</h5><div class="seg"><button data-vy="iso">3D</button><button data-vy="top">Plan</button><button data-vy="front">Fasad</button><button data-vy="side">Gavel</button></div>
     <h5>Animera</h5><div class="seg" style="grid-template-columns:repeat(3,1fr)"><button data-an="bygg" title="Se byggnaden växa fram">Bygg upp</button><button data-an="spräng" class="${S.sprang ? 'on' : ''}" title="Dra isär våningarna">Spräng</button><button data-an="snurra" class="${S.snurra ? 'on' : ''}" title="Låt modellen rotera långsamt">Snurra</button></div>
     <h5>Bild</h5><label class="chip" style="cursor:pointer"><input type="checkbox" id="i3foto" ${S.foto ? 'checked' : ''}> Fotoläge (skuggning i hörn)</label>`;
+  // varje rubrik blir en sektion som går att fälla ihop; vilka som är ihopfällda minns webbläsaren
+  P.innerHTML = '<div class="panhuvud"><b>Filter</b><button class="pantog" data-pantog title="Stäng filtret (P)">‹ Stäng</button></div>' +
+    P.innerHTML.split('<h5>').map((del, i) => {
+      if (!i) return del;
+      const namn = del.slice(0, del.indexOf('<')).trim();
+      return `<section class="sek ${STANGDA.has(namn) ? 'shut' : ''}" data-sek="${esc(namn)}"><h5 data-sekh>` + del.replace('</h5>', '<span class="pil">▾</span></h5><div class="sekin">') + '</div></section>';
+    }).join('');
   P.onclick = e => {
+    if (e.target.closest('[data-pantog]')) { panelOppen(false); return; }
+    const sh = e.target.closest('[data-sekh]');
+    if (sh && !e.target.closest('[data-alla]')) {
+      const sek = sh.parentElement, namn = sek.dataset.sek;
+      sek.classList.toggle('shut'); if (sek.classList.contains('shut')) STANGDA.add(namn); else STANGDA.delete(namn);
+      try { localStorage.setItem('i3-stangda', JSON.stringify([...STANGDA])); } catch (_) {}
+      return;
+    }
     const rm = e.target.closest('[data-rm]'); if (rm) { e.stopPropagation(); taBort(rm.dataset.rm); if (!S.modeller.length) APP.route(); return; }
     const c = e.target.closest('[data-m]'); if (c) { const m = S.modeller.find(x => x.name === c.dataset.m); m.on = !m.on; panel(); synlighet(); return; }
     const v = e.target.closest('[data-v]'); if (v) { S.vaning = v.dataset.v || null; valj(null); panel(); synlighet(); S.V.fit('iso'); return; }
@@ -403,10 +448,11 @@ const KFARG = { 'Väggar': '#ebe7e0', 'Bjälklag': '#b4b1ab', 'Stomme': '#9aa0a6
 function verktyg() {
   const tb = S.wrap && S.wrap.querySelector('.tb'); if (!tb) return; const M = S.V && S.V.meas;
   const b = (id, ikon, txt, tips, on, kbd) => `<button id="${id}" class="${on ? 'on' : ''}" title="${esc(tips)}">${ik(ikon)}${txt}${kbd ? `<kbd>${kbd}</kbd>` : ''}</button>`;
-  tb.innerHTML = `<div class="grp">${b('i3mat', 'mat', 'Mät', 'Mät avstånd mellan två punkter. Fångar hörn och mittpunkter (M)', S.mat, 'M')}${M && M.list.length ? b('i3rensa', 'rensa', 'Rensa mått', 'Ta bort alla mått', false) : ''}</div>
+  tb.innerHTML = `<div class="grp">${b('i3ga', 'ga', S.ga ? 'Lämna' : 'Gå in', 'Gå in i byggnaden: titta med musen, gå med W/A/S/D, byt våning med Q/E (G)', S.ga, 'G')}</div><div class="grp">${b('i3mat', 'mat', 'Mät', 'Mät avstånd mellan två punkter. Fångar hörn och mittpunkter (M)', S.mat, 'M')}${M && M.list.length ? b('i3rensa', 'rensa', 'Rensa mått', 'Ta bort alla mått', false) : ''}</div>
     <div class="grp">${b('i3x', 'rontgen', 'Röntgen', 'Byggdelar genomskinliga, installationer hela (X)', S.xray, 'X')}${b('i3k', 'kanter', 'Kanter', 'Visa kantlinjer (K)', S.kanter, 'K')}${b('i3sys', 'farg', 'Systemfärg', 'Färg per system i stället för material (S)', S.farg === 'system', 'S')}</div>
     <div class="grp">${b('i3add', 'lagg', 'IFC', 'Lägg till fler IFC-filer, t.ex. VS, V och K', false)}${b('i3shot', 'bild', 'Bild', 'Spara bilden som PNG', false)}${b('i3full', 'full', '', 'Helskärm', false)}</div>`;
   const inp = S.wrap.querySelector('#i3fil');
+  tb.querySelector('#i3ga').onclick = () => galage(!S.ga);
   tb.querySelector('#i3mat').onclick = () => matlage(!S.mat);
   const r = tb.querySelector('#i3rensa'); if (r) r.onclick = () => S.V.measClear(true);
   tb.querySelector('#i3x').onclick = () => { S.xray = !S.xray; utseende(); verktyg(); };
@@ -416,9 +462,23 @@ function verktyg() {
   tb.querySelector('#i3shot').onclick = () => S.V && S.V.shot((S.modeller[0] && S.modeller[0].name.replace(/\.ifc$/i, '')) || 'modell');
   tb.querySelector('#i3full').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else S.wrap.requestFullscreen && S.wrap.requestFullscreen(); };
 }
-function matlage(on) { S.mat = on; if (S.V) S.V.measure(on); if (on) valj(null); verktyg(); tipsrad(); }
+function matlage(on) { if (on && S.ga) galage(false); S.mat = on; if (S.V) S.V.measure(on); if (on) valj(null); verktyg(); tipsrad(); }
+// Gå in i modellen: förstapersonsvy i ögonhöjd. Dubbelklick på golvet går dit, Q/E byter våning, Esc lämnar.
+function galage(on, at) {
+  if (!S.V || !S.V.walk) return;
+  if (on && S.mat) matlage(false);
+  S.ga = S.V.walk(!!on, at); S.wrap.classList.toggle('ga', S.ga);
+  if (S.ga && PANEL_OPPEN && S.wrap.clientWidth < 1100) panelOppen(false);
+  verktyg(); tipsrad();
+}
 function tipsrad() {
   const h = S.wrap && S.wrap.querySelector('.hint'); if (!h) return; const M = S.V && S.V.meas;
+  if (S.ga) {
+    h.className = 'hint ga';
+    h.innerHTML = '<b>Inne i modellen</b><span>Dra för att titta · W/A/S/D eller pilarna går · Shift springer · Q/E byter våning · dubbelklick går dit · Esc lämnar</span><button data-gx>Lämna</button>';
+    h.querySelector('[data-gx]').onclick = () => galage(false);
+    return;
+  }
   if (S.mat && M) {
     const sista = M.list[M.list.length - 1];
     h.className = 'hint mat';
@@ -433,16 +493,20 @@ function tangent(e) {
   if (!S.wrap || !S.wrap.isConnected || !S.V) return; const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key;
   if (k === 'Escape') {
-    if (S.mat) { if (S.V.meas.a) S.V.measClear(false); else if (S.V.meas.list.length) S.V.measClear(true); else matlage(false); }
+    if (S.ga) galage(false);
+    else if (S.mat) { if (S.V.meas.a) S.V.measClear(false); else if (S.V.meas.list.length) S.V.measClear(true); else matlage(false); }
     else if (S.val) valj(null); else if (S.iso || S.dolda.size) visaAlla(); else return;
     e.preventDefault(); return;
   }
   const l = k.toLowerCase();
-  if (l === 'm') matlage(!S.mat);
+  if (l === 'g') galage(!S.ga);
+  else if (S.ga && 'wasdqe'.includes(l)) return;
+  else if (l === 'm') matlage(!S.mat);
   else if (l === 'x') { S.xray = !S.xray; utseende(); verktyg(); }
   else if (l === 'k') kanter(!S.kanter);
   else if (l === 's') { S.farg = S.farg === 'system' ? 'material' : 'system'; utseende(); panel(); verktyg(); }
-  else if (l === 'f') S.V.fit('iso');
+  else if (l === 'f') { if (S.ga) galage(false); S.V.fit('iso'); }
+  else if (l === 'p') panelOppen(!PANEL_OPPEN);
   else if (l === 'h' && S.val) { S.dolda.add(nyck(S.val.md, S.val.eid)); valj(null); doljning(); }
   else if (l === 'i' && S.val) isolera([nyck(S.val.md, S.val.eid)], S.val.i.namn || S.val.i.objekttyp, true);
   else return;
@@ -452,13 +516,15 @@ function tangent(e) {
 function bygg(el) {
   css();
   const w = document.createElement('div'); w.className = 'i3';
-  w.innerHTML = `<div class="vp"></div><div class="pan"></div>
+  w.innerHTML = `<div class="vp"></div><div class="pan"></div><button class="panopen" data-panopen title="Öppna filtret (P)">☰ Filter</button>
     <div class="tb"></div><div class="isobar"></div>
     <div class="info" style="display:none"></div>
     <div class="hint"></div>
     <div class="ovl" style="display:none"><div class="spin"></div><div class="t">Läser …</div></div>
     <input type="file" id="i3fil" accept=".ifc,.zip" multiple hidden>`;
   S.wrap = w;
+  w.classList.toggle('panstangd', !PANEL_OPPEN);
+  w.querySelector('[data-panopen]').onclick = () => panelOppen(true);
   const inp = w.querySelector('#i3fil'); inp.onchange = () => { if (inp.files.length) laddaFiler([...inp.files], el); inp.value = ''; };
   w.addEventListener('dragover', e => { e.preventDefault(); }); w.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length) laddaFiler([...e.dataTransfer.files], el); });
   if (!S.tangent) { S.tangent = true; document.addEventListener('keydown', tangent); }
@@ -469,6 +535,9 @@ async function exempel(el) {
   const namn = ['Exempelhus-A.ifc', 'Exempelhus-VS.ifc']; const lista = [];
   for (const n of namn) { const r = await fetch('exempel/' + n); if (!r.ok) { APP.toast('Exemplet kunde inte hämtas.'); return; } lista.push({ name: n, bytes: new Uint8Array(await r.arrayBuffer()) }); }
   bygg(el); el.appendChild(S.wrap); await laddaBytes(lista, el, { exempel: true });
+  // guidens demo öppnar exemplet direkt i gångläget: #ifc3d?exempel=i3ex&ga=1
+  const hp = APP.hashParams ? APP.hashParams() : new URLSearchParams();
+  if (hp.get('ga') === '1') setTimeout(() => galage(true), 1400);
 }
 
 APP.mods.ifc3d = {

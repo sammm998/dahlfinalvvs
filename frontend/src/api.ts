@@ -216,6 +216,27 @@ export const api = {
   deskFiles: () => req(`/api/desk/files`),
   deskUpload: (file: File) => { const fd = new FormData(); fd.append("file", file); return req(`/api/desk/files`, { method: "POST", body: fd }); },
   deskTools: () => req(`/api/desk/tools`),
+  // agentens tur steg för steg: en rad JSON per händelse, medan den arbetar
+  deskAskStream: async (body: any, onEvent: (ev: any) => void) => {
+    const res = await fetch("/api/desk/ask/stream", { method: "POST", body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` } });
+    if (!res.ok || !res.body) { let msg = `${res.status}`; try { const j = await res.json(); msg = typeof j.detail === "string" ? j.detail : msg; } catch { /* ingen JSON */ } throw new Error(msg); }
+    const rd = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    for (;;) {
+      const { done, value } = await rd.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i; while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (line) onEvent(JSON.parse(line)); }
+    }
+    if (buf.trim()) onEvent(JSON.parse(buf));
+  },
+  // en bild ur tjänsten (ritningsblad) som en adress bilden kan visas från: hämtas med inloggningen
+  authedBlob: async (path: string) => { const r = await fetch(path, { headers: { Authorization: `Bearer ${getToken()}` } }); if (!r.ok) throw new Error(`${r.status}`); return URL.createObjectURL(await r.blob()); },
+  agentDo: async (method: string, path: string, data?: any) => {
+    const r = await fetch(path, { method, body: data != null ? JSON.stringify(data) : undefined,
+      headers: { Authorization: `Bearer ${getToken()}`, ...(data != null ? { "Content-Type": "application/json" } : {}) } });
+    if (!r.ok) { let msg = `${r.status}`; try { const j = await r.json(); if (typeof j.detail === "string") msg = j.detail; } catch { /* ingen JSON */ } throw new Error(msg); }
+    return r.status;
+  },
   deskAsk: (body: any) =>
     req(`/api/desk/ask`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   judge: (jobId: string) => req(`/api/jobs/${jobId}/judge`),

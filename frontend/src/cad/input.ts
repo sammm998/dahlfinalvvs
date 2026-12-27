@@ -14,10 +14,13 @@ export const DRAW_ALIASES: Record<string, ToolId> = {
   wall: "vagg", "vägg": "vagg", door: "dorr", "dörr": "dorr", window: "fonster", "fönster": "fonster", slab: "bjalklag", "bjälklag": "bjalklag",
   roof: "tak", tak: "tak", room: "rum", rum: "rum", stair: "trappa", trappa: "trappa", column: "pelare", pelare: "pelare", beam: "balk", balk: "balk",
   pipe: "ror", "rör": "ror", ror: "ror", duct: "kanal", kanal: "kanal", tray: "kabelstege", kabelstege: "kabelstege",
+  el: "ellips", ellipse: "ellips", ellips: "ellips", pol: "polygon", polygon: "polygon", spl: "spline", spline: "spline",
+  po: "punkt", point: "punkt", punkt: "punkt", xl: "xlinje", xline: "xlinje", konstruktionslinje: "xlinje",
+  revcloud: "moln", revc: "moln", moln: "moln", revisionsmoln: "moln",
 };
 /* Ritverktyg i bandet: allmän ritning och text/mått i egna grupper, disciplinens verktyg i en grupp med dess namn. */
-export const DRAW_GROUP: ToolId[] = ["linje", "polylinje", "rektangel", "cirkel", "bage", "skraffering"];
-export const NOTE_GROUP: ToolId[] = ["text", "matt", "hanvisning", "natlinje"];
+export const DRAW_GROUP: ToolId[] = ["linje", "polylinje", "rektangel", "cirkel", "bage", "ellips", "polygon", "spline", "punkt", "xlinje", "skraffering"];
+export const NOTE_GROUP: ToolId[] = ["text", "matt", "hanvisning", "natlinje", "moln"];
 
 /** En punkt skriven på kommandoraden: x,y absolut, @dx,dy relativt förra punkten, @längd<vinkel polärt.
  * Skrivs som i AutoCAD: y uppåt och vinklar moturs från x-axeln. Planen lagrar y nedåt (som skärmen och
