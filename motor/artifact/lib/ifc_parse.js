@@ -17,7 +17,13 @@ const PRE = s => (/^[A-ZÅÄÖ]+/.exec(s || '') || [''])[0];
 const matOf = (name, tn) => {
   const t = (name + ' ' + tn).toUpperCase(); const code = (/^[A-ZÅÄÖ]{1,4}\d{0,3}-([A-Z])\d{1,3}-/.exec(t) || [])[1];
   if (code) return code === 'K' ? 'Koppar' : code === 'S' || code === 'R' ? 'Stål' : /[PXE]/.test(code) ? 'Plast' : 'Okänt';
-  return /CU\b|KOPPAR|COPPER/.test(t) ? 'Koppar' : /\bPP\b|PLAST|PE-|PEX|PVC|PE\b/.test(t) ? 'Plast' : /STÅL|STEEL|MAPRESS|C-STÅL|\bSS\b|GALV/.test(t) ? 'Stål' : 'Okänt';
+  // standarder och serier före bokstavskoder: "SS EN 1057-R290" är kopparrör (SS = Svensk Standard, inte stål)
+  if (/EN\s?1057|\bR2[25]0\b|R290|CU\b|KOPPAR|COPPER/.test(t)) return 'Koppar';
+  if (/ROSTFRI|STAINLESS|INOX|\b1\.4[34]\d{2}|GJUTJÄRN|GJUTJARN|\bSML\b|STÅL|STEEL|MAPRESS|C-STÅL|GALV|EN\s?10(?:255|296|217|305)/.test(t)) return 'Stål';
+  if (/\bPAL\b|ALUPEX|KOMPOSIT|\bPP\b|PLAST|PE-|PEH|PEX|PVC|PE\b/.test(t)) return 'Plast';
+  // MagiCAD: serie"kod" – K koppar, S/R stål/rostfritt, X/P/J plast
+  const mc = (/"([A-Z])\d{1,3}"/.exec(t) || [])[1];
+  return mc === 'K' ? 'Koppar' : mc === 'S' || mc === 'R' ? 'Stål' : mc && /[XPJE]/.test(mc) ? 'Plast' : 'Okänt';
 };
 
 // --- Bygg entitetskarta ur hela texten (liten/medelstor fil) ---
@@ -103,6 +109,23 @@ function extractModel(E, name, hdr, schema) {
     else if (/^IFC(I|L|U|T|C|Z)SHAPEPROFILEDEF$/.test(pe.t)) { const x = num(pa[3]) / 2, y = num(pa[4]) / 2; pts = [[-x, -y], [x, -y], [x, y], [-x, y]]; }
     if (pts && ref(pa[2]) && /RECTANGLE|CIRCLE|SHAPE/.test(pe.t)) { const p2 = A(ref(pa[2])); const o = pt(ref(p2[0])); const d = ref(p2[1]) ? dir(ref(p2[1])) : [1, 0]; const c = d[0] / Math.hypot(d[0], d[1]), s = d[1] / Math.hypot(d[0], d[1]); pts = pts.map(([x, y]) => [o[0] + c * x - s * y, o[1] + s * x + c * y]); }
     return pts; }
+  // punkter i en ytmodell (öppna/slutna skal → ytor → polyloopar), i källans egna koordinater
+  const shellCache = new Map();
+  function shellPts(iid) { if (shellCache.has(iid)) return shellCache.get(iid); const P = []; const ie = E.get(iid);
+    const shells = ie && ie.t === 'IFCSHELLBASEDSURFACEMODEL' ? list(A(iid)[0]).map(ref) : ie && ie.t === 'IFCFACETEDBREP' ? [ref(A(iid)[0])] : [];
+    for (const sh of shells) { const se = E.get(sh); if (!se) continue; for (const f of list(A(sh)[0]).slice(0, 2000)) for (const b of list(A(ref(f))[0])) { const lp = E.get(ref(A(ref(b))[0])); if (!lp || lp.t !== 'IFCPOLYLOOP') continue; for (const q of list(A(ref(A(ref(b))[0]))[0])) P.push(pt(ref(q)).concat([0, 0, 0]).slice(0, 3)); } }
+    shellCache.set(iid, P); return P; }
+  const mapCache = new Map();
+  function mapBox(mapId, mr) { if (mapCache.has(mapId)) return mapCache.get(mapId); let res = null;
+    if (str(mr[1]) === 'Body') { const P = []; for (const it of list(mr[3])) { const e = E.get(ref(it)); if (e && /^IFC(SHELLBASEDSURFACEMODEL|FACETEDBREP)$/.test(e.t)) P.push(...shellPts(ref(it))); }
+      if (P.length >= 6) { const lo = [1e18, 1e18, 1e18], hi = [-1e18, -1e18, -1e18]; for (const q of P) for (let d = 0; d < 3; d++) { if (q[d] < lo[d]) lo[d] = q[d]; if (q[d] > hi[d]) hi[d] = q[d]; } res = [lo, hi]; } }
+    mapCache.set(mapId, res); return res; }
+  // axel ur en skalad ytmodell: den lokala riktning vars skalade utsträckning bäst motsvarar rörlängden (annars den längsta)
+  function axisFromMap(m, L) { const { lo, hi, M } = m; const V = [M.x, M.y, M.z]; const ext = V.map((v, d) => (hi[d] - lo[d]) * Math.hypot(v[0], v[1], v[2]));
+    if (!(Math.max(...ext) > 0)) return null; let i = ext.indexOf(Math.max(...ext));
+    if (L > 0) i = ext.reduce((b, e, d) => Math.abs(e - L) < Math.abs(ext[b] - L) ? d : b, 0);
+    const c = [0, 1, 2].map(d => (lo[d] + hi[d]) / 2); const a = c.slice(), b = c.slice(); a[i] = lo[i]; b[i] = hi[i];
+    const o = [0, 1, 2].filter(d => d !== i); return { axis: [apply(M, a), apply(M, b)], r: (ext[o[0]] + ext[o[1]]) / 4 }; }
   function item(iid, T, kind, out, wantPts) {
     const ie = E.get(iid); if (!ie) return; const ia = A(iid);
     if (ie.t === 'IFCPOLYLINE' && kind === 'Axis') { out.push({ axis: list(ia[0]).map(p => apply(T, pt(ref(p)).concat([0, 0, 0]).slice(0, 3))) }); return; }
@@ -110,8 +133,17 @@ function extractModel(E, name, hdr, schema) {
       if (prof && /CIRCLE/.test(prof.t)) { const a0 = P.o; out.push({ axis: [a0, [a0[0] + d[0] * dep, a0[1] + d[1] * dep, a0[2] + d[2] * dep]], r: num(pa[3]) }); return; }
       if (wantPts) { const pp = profPts(ref(ia[0])); if (pp) { const ld = dir(ref(ia[2])) || [0, 0, 1]; const bot = pp.map(([x, y]) => apply(P, [x, y, 0])), top = pp.map(([x, y]) => apply(P, [x + ld[0] * dep, y + ld[1] * dep, ld[2] * dep])); out.push({ solid: bot.concat(top), vert: Math.abs(d[2]) > 0.95, foot: Math.abs(d[2]) > 0.95 ? bot.map(p => [p[0], p[1]]) : null }); } else out.push({ axis: [P.o, [P.o[0] + d[0] * dep, P.o[1] + d[1] * dep, P.o[2] + d[2] * dep]] }); }
       else out.push({ axis: [P.o, [P.o[0] + d[0] * dep, P.o[1] + d[1] * dep, P.o[2] + d[2] * dep]] }); return; }
-    if (ie.t === 'IFCMAPPEDITEM') { const map = A(ref(ia[0])); const tgt = E.get(ref(ia[1])); let TT = T; if (tgt) { const ta = A(ref(ia[1])); const o = ref(ta[2]) ? pt(ref(ta[2])) : [0, 0, 0]; TT = comp(T, { o: o.concat([0, 0, 0]).slice(0, 3), x: dir(ref(ta[0])) ? norm(dir(ref(ta[0])).concat([0, 0, 0]).slice(0, 3)) : [1, 0, 0], y: dir(ref(ta[1])) ? norm(dir(ref(ta[1])).concat([0, 0, 0]).slice(0, 3)) : [0, 1, 0], z: [0, 0, 1] }); }
-      const M = ref(map[0]) ? comp(TT, ax3(ref(map[0]))) : TT; const mr = A(ref(map[1])); for (const it of list(mr[3])) item(ref(it), M, str(mr[1]), out, wantPts); return; }
+    if (ie.t === 'IFCMAPPEDITEM') { const map = A(ref(ia[0])); const tgt = E.get(ref(ia[1])); let TT = T;
+      if (tgt) { const ta = A(ref(ia[1])); const o = ref(ta[2]) ? pt(ref(ta[2])) : [0, 0, 0]; const v3 = (k, d) => ref(ta[k]) && dir(ref(ta[k])) ? norm(dir(ref(ta[k])).concat([0, 0, 0]).slice(0, 3)) : d;
+        // skala: Scale (alla axlar) och för NONUNIFORM Scale2/Scale3 – MagiCAD skalar en enhetscylinder per rör (längd i x, diameter i y/z)
+        const s1 = ta[3] && ta[3] !== '$' ? num(ta[3]) || 1 : 1, s2 = /NONUNIFORM/.test(tgt.t) && ta[5] && ta[5] !== '$' ? num(ta[5]) || s1 : s1, s3 = /NONUNIFORM/.test(tgt.t) && ta[6] && ta[6] !== '$' ? num(ta[6]) || s1 : s1;
+        const x = v3(0, [1, 0, 0]), y = v3(1, [0, 1, 0]), z = v3(4, [0, 0, 1]);
+        TT = comp(T, { o: o.concat([0, 0, 0]).slice(0, 3), x: x.map(v => v * s1), y: y.map(v => v * s2), z: z.map(v => v * s3) }); }
+      const M = ref(map[0]) ? comp(TT, ax3(ref(map[0]))) : TT; const mr = A(ref(map[1]));
+      // ytmodell utan axel: källans lokala omslutning sparas, så att rörets axel och diameter kan räknas fram
+      const bb = mapBox(ref(ia[0]), mr); if (bb) out.push({ mapped: { lo: bb[0], hi: bb[1], M } });
+      for (const it of list(mr[3])) item(ref(it), M, str(mr[1]), out, wantPts); return; }
+    if (wantPts && ie.t === 'IFCSHELLBASEDSURFACEMODEL') { const P = shellPts(iid).map(q => apply(T, q)); if (P.length) out.push({ solid: P }); return; }
     if (wantPts && /^IFC(TRIANGULATEDFACESET|POLYGONALFACESET)$/.test(ie.t)) { const pl = A(ref(ia[0])); const P = list(pl[0]).map(p => apply(T, list(p).map(num))); out.push({ solid: P }); return; }
     if (wantPts && /^IFC(FACETEDBREP)$/.test(ie.t)) { const P = []; const sh = A(ref(ia[0])); for (const f of list(sh[0]).slice(0, 400)) for (const b of list(A(ref(f))[0])) { const lp = A(ref(A(ref(b))[0])); for (const q of list(lp[0])) P.push(apply(T, pt(ref(q)))); } if (P.length) out.push({ solid: P }); return; }
     if (ie.t === 'IFCBOOLEANCLIPPINGRESULT' || ie.t === 'IFCBOOLEANRESULT') item(ref(ia[1]), T, kind, out, wantPts);
@@ -121,8 +153,9 @@ function extractModel(E, name, hdr, schema) {
     if (!PIPE_T.test(e.t)) continue; pipeCount++;
     const a = A(id); const nm = str(a[2]); const tn = str(a[4]); const T = placement(ref(a[5])); const P = psetOf.get(id);
     let g = []; try { if (ref(a[6])) g = geom(ref(a[6]), T); } catch (er) { g = []; }
-    const ax = g.find(x => x.axis && x.axis.length >= 2); if (!ax) { noGeom++; continue; }
-    const r = (g.find(x => x.r) || {}).r; const p0 = ax.axis[0].map(v => v * unit), p1 = ax.axis[ax.axis.length - 1].map(v => v * unit);
+    let ax = g.find(x => x.axis && x.axis.length >= 2); let r = (g.find(x => x.r) || {}).r;
+    if (!ax) { const mp = g.find(x => x.mapped); if (mp) { const d = axisFromMap(mp.mapped, parseFloat(pget(P, 'length', 'length_mm', 'längd')) / unit); if (d) { ax = { axis: d.axis }; r = d.r; } } }
+    if (!ax) { noGeom++; continue; } const p0 = ax.axis[0].map(v => v * unit), p1 = ax.axis[ax.axis.length - 1].map(v => v * unit);
     const series = pget(P, 'pipeseries', 'typename', 'serie', 'rörserie'); const dnTxt = pget(P, 'connectionsize', 'nominaldiameter', 'diameter', 'dn');
     const dnN = parseFloat(String(dnTxt).replace(/^DN/i, '').replace(',', '.')) || null;
     const odP = parseFloat(pget(P, 'outerdiameter', 'outsidediameter', 'ytterdiameter')) || 0;

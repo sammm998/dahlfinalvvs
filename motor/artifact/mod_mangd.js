@@ -208,8 +208,8 @@ function renderDocs(el) {
       1:<input type="number" min="1" step="1" data-skala="${i}" style="width:6em" placeholder="t.ex. 50">
       <label><input type="checkbox" data-skalaok="${i}"> kontrollerad mot känt mått</label>
       <button class="small" data-skalasatt="${i}">Använd skalan</button></div>` : '').join('')}</div>` : ''}
-  <div class="drop" id="dz"><b>Lägg till handlingar</b><br><span class="small">Välj typ och släpp PDF/CSV/IFC här</span><div class="row" style="justify-content:center;margin-top:8px"><select id="dtyp"><option>Teknisk beskrivning</option><option>Ritningar</option><option>Materiallista/BOM</option><option>IFC</option><option>Övriga handlingar</option></select></div><div id="dzs" class="small" style="margin-top:6px"></div></div></div>`;
-  APP.dropzone($('#dz', el), '.pdf,.csv,.txt,.ifc', files => ingest(files, $('#dtyp', el).value, $('#dzs', el)));
+  <div class="drop" id="dz"><b>Lägg till handlingar</b><br><span class="small">Välj typ och släpp PDF/DXF/CSV/IFC här</span><div class="row" style="justify-content:center;margin-top:8px"><select id="dtyp"><option>Teknisk beskrivning</option><option>Ritningar</option><option>Materiallista/BOM</option><option>IFC</option><option>Övriga handlingar</option></select></div><div id="dzs" class="small" style="margin-top:6px"></div></div></div>`;
+  APP.dropzone($('#dz', el), '.pdf,.dxf,.dwg,.csv,.txt,.ifc', files => ingest(files, $('#dtyp', el).value, $('#dzs', el)));
   el.querySelectorAll('[data-mpdf]').forEach(b => b.onclick = () => M.saveMarked(b.dataset.mpdf));
   el.querySelectorAll('[data-skalasatt]').forEach(b => b.onclick = () => {
     const i = +b.dataset.skalasatt, sh = P.sheets[i];
@@ -246,6 +246,16 @@ async function ingest(files, typ, status) {
         if (P.name === 'Nytt projekt') P.name = f.name.replace(/\.pdf$/i, '');
         P.tb = { positions: P.tb.positions.concat(r.positions), prereq: P.tb.prereq.concat(r.prereq), boundaries: P.tb.boundaries.concat(r.boundaries), options: P.tb.options.concat(r.options), sections: P.tb.sections.concat(r.sections) };
         P.docs.push({ typ, namn: f.name, info: r.positions.length + ' positioner, ' + r.prereq.length + ' förutsättningar' + (r.positions.length ? '' : ' – inga positioner hittades (inskannad?)') });
+      } else if (typ === 'Ritningar' && /\.dxf$/i.test(f.name)) {
+        // konsultens egen CAD (DXF): lager, block och verklig storlek direkt – ingen OCR eller skalgissning
+        const pg = DXFREAD.parse(await f.text()); const sc = pg.scaleInfo.scale; const q = PDF2DXF.quantify(pg, sc);
+        const mk = PIPEMARK.mark(pg, sc, {}, null);
+        const pipes = mk.rows.map(r => ({ key: r.key, display: r.display, sys: r.sys, base: r.base || '', dn: r.dn, category: r.category, m: Math.round(r.m * 100) / 100, labels: r.labels, state: r.state }));
+        const nm = f.name.replace(/\.dxf$/i, '');
+        P.sheets.push({ comps: mk.components || [], sheet: f.name, name: nm, scale: sc, skalaSaknas: false, scaleSource: 'DXF-modell i verklig storlek (' + (pg.units.mm === 1 ? 'mm' : pg.units.mm + ' mm/enhet') + ')', layers: q.layers.filter(l => l.raw_m > 0.05 || l.texts).slice(0, 120), texts: q.texts, pipes });
+        P.docs.push({ typ, namn: f.name, info: 'DXF: ' + pg.layerTable.length + ' lager, ' + pg.ents.length + ' entiteter, ' + pg.texts.length + ' texter' + (pg.stats.inserts ? ', ' + pg.stats.inserts + ' block' : '') });
+      } else if (typ === 'Ritningar' && /\.dwg$/i.test(f.name)) {
+        P.docs.push({ typ, namn: f.name, info: 'DWG är AutoCADs slutna format och kan inte läsas i webbläsaren – spara som DXF (AutoCAD: Spara som → DXF, eller gratis ODA File Converter) och ladda upp DXF-filen' });
       } else if (typ === 'Ritningar') {
         const doc = await APP.openPdf(f); let n = 0; const msheets = [];
         for (let i = 1; i <= doc.numPages; i++) {
