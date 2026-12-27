@@ -44,6 +44,8 @@ import AgentPage from "./pages/Agent";
 import CadPickPage from "./pages/CadPick";
 import HangerPage from "./pages/Hanger";
 import GuideFlowPage from "./pages/GuideFlow";
+import { KundApp, KundLogin, KundWelcome } from "./pages/KundPortal";
+import KundportalAdmin from "./pages/KundportalAdmin";
 import { DahlLogo, DahlMark } from "./components/DahlLogo";
 // sidan visas inne i en annan av våra sidor (agentens livevy): utan sidopanel
 const INBADDAD = (() => {
@@ -85,6 +87,7 @@ function navGroups(): { key: string; label: string; title: string; icon: JSX.Ele
       { to: "/portal#crm-pipeline", label: tr("Pipeline") },
       { to: "/portal#crm-kunder", label: tr("Kunder") },
       { to: "/portal#crm-kundvard", label: tr("Kundvård") },
+      { to: "/kundportal", label: tr("Kundportal") },
       { to: "/portal#crm-uppgifter", label: tr("Att göra") },
       { to: "/portal#crm-rapporter", label: tr("Rapporter") },
       { to: "/portal#chatt", label: tr("Chatt & agenter") },
@@ -256,6 +259,10 @@ const ROUTES = (
         behålla flyttat in i den nya. Ingen länk pekar hit; den är för jämförelse. */}
     <Route path="/klassisk" element={<Landing />} />
     <Route path="/login" element={<Login />} />
+    <Route path="/kund" element={<KundLogin />} />
+    <Route path="/kund/valkommen/:token" element={<KundWelcome />} />
+    <Route path="/kund/*" element={<KundApp />} />
+    <Route path="/kundportal" element={<Guard><KundportalAdmin /></Guard>} />
     <Route path="/dokumentation" element={<Docs />} />
     {/* Plattformen och VPR stod i menyn men hade ingen rutt: den som klickade föll igenom till startsidan
         igen. Nu finns rummen de pekade på. */}
@@ -395,6 +402,8 @@ export default function App() {
   const PUBLIC = ["", "/", "/login", "/dokumentation", "/priser", "/om-oss", "/hur-det-funkar", "/utbildning",
                   "/kontakt", "/plattformen", "/vpr", "/architecture"];
   // Akademins kurser och föreläsningar ligger under /utbildning och bär sin egen ram, precis som katalogen.
+  // kundportalen är kundens egen sida: ingen sidopanel, ingen ridå, egen inloggning
+  if (path === "/kund" || path.startsWith("/kund/")) return ROUTES;
   if (PUBLIC.includes(path) || path.startsWith("/utbildning/") || path.startsWith("/funktioner/"))
     return <><PageCurtain />{ROUTES}</>;
   const email = currentEmail();
