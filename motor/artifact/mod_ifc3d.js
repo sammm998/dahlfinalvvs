@@ -243,10 +243,15 @@ async function laddaFiler(files, el) {
     else if (/\.ifc$/i.test(f.name)) lista.push({ name: f.name, bytes: new Uint8Array(buf) });
   }
   if (!lista.length) { APP.toast('Inga IFC-filer hittades. Välj .ifc-filer eller en zip med IFC.'); return; }
+  // Egna filer ersätter exempelhuset. Annars står två byggnader i scenen, och den egna hamnar i exemplets
+  // koordinater: exemplets origo och mark gäller, så att den egna svävar eller står vid sidan av.
+  const ex = S.modeller.filter(m => m.exempel).map(m => m.name);
+  if (ex.length) { ex.forEach(n => taBort(n, true)); if (S.V) { S.V.clearHl(); valj(null); } S.dolda.clear(); if (S.iso) S.iso = null; }
   await laddaBytes(lista, el);
 }
 
-async function laddaBytes(lista, el) {
+async function laddaBytes(lista, el, opt) {
+  opt = opt || {};
   if (!S.wrap) bygg(el);
   const ovl = S.wrap.querySelector('.ovl'); const txt = ovl.querySelector('.t'); ovl.style.display = 'flex';
   S.laddar = true;
@@ -259,7 +264,7 @@ async function laddaBytes(lista, el) {
       if (S.modeller.some(m => m.name === f.name)) taBort(f.name, true);
       txt.textContent = 'Läser ' + f.name + ' …'; await new Promise(r => setTimeout(r, 40));
       const grp = await V3D.loadIfc(S.V, f.bytes, f.name, n => { txt.textContent = 'Läser ' + f.name + ' … ' + nf(n) + ' element'; });
-      const md = { name: f.name, grp, on: true }; systemNycklar(md); S.modeller.push(md);
+      const md = { name: f.name, grp, on: true, exempel: !!opt.exempel }; systemNycklar(md); S.modeller.push(md);
     }
     byggLegend(); fargLaddadeOm(); utseende();
     ovl.style.display = 'none'; panel(); synlighet(); verktyg(); tipsrad();
@@ -463,7 +468,7 @@ function bygg(el) {
 async function exempel(el) {
   const namn = ['Exempelhus-A.ifc', 'Exempelhus-VS.ifc']; const lista = [];
   for (const n of namn) { const r = await fetch('exempel/' + n); if (!r.ok) { APP.toast('Exemplet kunde inte hämtas.'); return; } lista.push({ name: n, bytes: new Uint8Array(await r.arrayBuffer()) }); }
-  bygg(el); el.appendChild(S.wrap); await laddaBytes(lista, el);
+  bygg(el); el.appendChild(S.wrap); await laddaBytes(lista, el, { exempel: true });
 }
 
 APP.mods.ifc3d = {

@@ -1,5 +1,5 @@
 import AiModelDialog from "./components/AiModelDialog";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t as tr, trf, locale } from "./i18n";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, getToken, setToken, currentEmail, flushEvents, track } from "./api";
@@ -316,6 +316,26 @@ export default function App() {
   // men en länk som leder till ett nej är ett dåligt gränssnitt.
   const [role, setRole] = useState<string | null>(null);
   const { pathname, hash: locHash } = useLocation();
+  // En ny version efter en driftsättning: en flik som stått öppen kör annars den gamla koden tills någon laddar
+  // om (ny meny och nya sidor syns inte). Sidan frågar efter index.html då och då och när fliken blir synlig;
+  // har skriptet bytt namn laddas sidan om vid nästa sidbyte, så att inget som pågår på sidan går förlorat.
+  const stale = useRef(false);
+  useEffect(() => {
+    const mine = document.querySelector<HTMLScriptElement>('script[type="module"][src*="/assets/index-"]')?.getAttribute("src");
+    if (!mine) return;
+    const check = () => {
+      fetch("/index.html", { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => {
+        const m = /\/assets\/index-[^"']+\.js/.exec(t);
+        if (m && !mine.endsWith(m[0])) stale.current = true;
+      }).catch(() => { /* offline */ });
+    };
+    const onVis = () => { if (document.visibilityState === "visible") check(); };
+    const iv = window.setInterval(check, 5 * 60 * 1000);
+    document.addEventListener("visibilitychange", onVis);
+    check();
+    return () => { window.clearInterval(iv); document.removeEventListener("visibilitychange", onVis); };
+  }, []);
+  useEffect(() => { if (stale.current) window.location.reload(); }, [pathname]);
   useEffect(() => {
     if (!getToken()) { setRole(""); return; }
     api.myRole().then((r) => setRole(r.role)).catch(() => setRole(""));
