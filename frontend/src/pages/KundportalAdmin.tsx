@@ -46,7 +46,7 @@ export default function KundportalAdmin() {
           {lista.map((k) => (
             <button key={k.id} className={`kpa-kund${vald === k.id ? " on" : ""}`} onClick={() => setVald(k.id)}>
               <b>{k.namn}</b>
-              <span className="muted small">{[k.ort, k.konton === 1 ? tr("1 inloggning") : k.konton ? trf("{0} inloggningar", k.konton) : tr("ingen inloggning"), k.projekt ? trf("{0} projekt", k.projekt) : ""].filter(Boolean).join(" · ")}</span>
+              <span className="muted small">{[k.ort, k.konton === 1 ? tr("1 inloggning") : k.konton ? trf("{0} inloggningar", k.konton) : tr("ingen inloggning"), k.projekt === 1 ? tr("1 projekt") : k.projekt ? trf("{0} projekt", k.projekt) : ""].filter(Boolean).join(" · ")}</span>
               {k.olasta > 0 && <i className="kpa-ny">{k.olasta}</i>}
             </button>
           ))}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import SharedHangerSets from "../components/SharedHangerSets";
-import { t as tr, locale } from "../i18n";
+import { t as tr, trf, locale } from "../i18n";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import Tilted from "../components/Tilted";
@@ -77,7 +77,7 @@ export default function Projects() {
       <div className="rule" />
       <div className="row" style={{ margin: "22px 0 6px" }}>
         <input style={{ flex: 1, minWidth: 260 }} placeholder={tr("Sök projekt eller beskrivning")} value={q} onChange={(e) => setQ(e.target.value)} />
-        <span className="badge">{shown.length} {shown.length === 1 ? "projekt" : "projekt"}</span>
+        <span className="badge">{shown.length === 1 ? tr("1 projekt") : trf("{0} projekt", shown.length)}</span>
       </div>
       <div className="rule" style={{ margin: 0 }} />
 
@@ -96,9 +96,9 @@ export default function Projects() {
             </div>
             <div className="meta">
               <button className="ghost act" onClick={async () => {
-                if (confirm(`Ta bort ${p.name}?`)) { await api.deleteProject(p.id); load(); }
+                if (confirm(trf("Ta bort {0}?", p.name))) { await api.deleteProject(p.id); load(); }
               }}>{tr("Ta bort")}</button>
-              <span className="badge">{p.n_drawings} {p.n_drawings === 1 ? "ritning" : "ritningar"}</span>
+              <span className="badge">{p.n_drawings === 1 ? trf("{0} ritning", p.n_drawings) : trf("{0} ritningar", p.n_drawings)}</span>
               <span className="when">{DATE.format(new Date(p.created_at))}</span>
             </div>
           </Tilted>

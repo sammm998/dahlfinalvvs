@@ -21,37 +21,37 @@ export default function ContactPage() {
     finally { setBusy(false); }
   };
   return (
-    <PublicFrame kicker="Kontakta oss" title={<>Ta en ritning du redan mängdat.<br />Vi läser den tillsammans.</>}
-      lede="Skriv vad det gäller - en demo på er egen handling, ett större konto, utbildning för kontoret, eller en ritning som lästes fel. Vi svarar inom en arbetsdag.">
+    <PublicFrame kicker={tr("Kontakta oss")} title={<>{tr("Ta en ritning du redan mängdat.")}<br />{tr("Vi läser den tillsammans.")}</>}
+      lede={tr("Skriv vad det gäller - en demo på er egen handling, ett större konto, utbildning för kontoret, eller en ritning som lästes fel. Vi svarar inom en arbetsdag.")}>
       <section className="pub-sec pub-contact">
         {done ? (
           <div className="pub-card flat pub-thanks">
             <h3>{tr("Tack. Vi hör av oss.")}</h3>
-            <p>Meddelandet är framme. Vill du inte vänta: skapa ett konto och prova på en egen ritning redan nu.</p>
+            <p>{tr("Meddelandet är framme. Vill du inte vänta: skapa ett konto och prova på en egen ritning redan nu.")}</p>
             <p className="pub-cta"><Link className="lp-btn primary" to="/login">{tr("Kom igång")}</Link></p>
           </div>
         ) : (
           <form className="pub-form" onSubmit={send}>
             <div className="pub-form-row">
-              <label>Namn<input required value={f.name} onChange={set("name")} autoComplete="name" /></label>
-              <label>E-post<input required type="email" value={f.email} onChange={set("email")} autoComplete="email" /></label>
+              <label>{tr("Namn")}<input required value={f.name} onChange={set("name")} autoComplete="name" /></label>
+              <label>{tr("E-post")}<input required type="email" value={f.email} onChange={set("email")} autoComplete="email" /></label>
             </div>
             <div className="pub-form-row">
               <label>{tr("Företag")}<input value={f.company} onChange={set("company")} autoComplete="organization" /></label>
-              <label>Ämne
+              <label>{tr("Ämne")}
                 <select value={f.subject} onChange={set("subject")}>
-                  <option>{tr("Demo på egen ritning")}</option>
-                  <option>{tr("Priser och större konto")}</option>
-                  <option>{tr("Utbildning för kontoret")}</option>
-                  <option>{tr("En ritning lästes fel")}</option>
-                  <option>Annat</option>
+                  <option value="Demo på egen ritning">{tr("Demo på egen ritning")}</option>
+                  <option value="Priser och större konto">{tr("Priser och större konto")}</option>
+                  <option value="Utbildning för kontoret">{tr("Utbildning för kontoret")}</option>
+                  <option value="En ritning lästes fel">{tr("En ritning lästes fel")}</option>
+                  <option value="Annat">{tr("Annat")}</option>
                 </select>
               </label>
             </div>
-            <label>Meddelande<textarea required rows={7} value={f.message} onChange={set("message")} placeholder={tr("Vilken slags handlingar, hur många blad, vad ni mängdar i dag…")} /></label>
+            <label>{tr("Meddelande")}<textarea required rows={7} value={f.message} onChange={set("message")} placeholder={tr("Vilken slags handlingar, hur många blad, vad ni mängdar i dag…")} /></label>
             {err && <p className="pub-err">{err}</p>}
             <p className="pub-cta">
-              <button className="lp-btn primary lg" type="submit" disabled={busy}>{busy ? "Skickar…" : "Skicka"}</button>
+              <button className="lp-btn primary lg" type="submit" disabled={busy}>{busy ? tr("Skickar…") : tr("Skicka")}</button>
               <span className="pub-fine">{tr("Vi använder uppgifterna bara för att svara dig.")}</span>
             </p>
           </form>
@@ -62,11 +62,11 @@ export default function ContactPage() {
             <p>{tr("En ren vektor-PDF - exporterad ur CAD, inte skannad - och gärna er egen handmängdning av samma blad att jämföra med. Det är den enda rimliga första körningen.")}</p>
           </div>
           <div className="pub-card flat">
-            <h3>Fel i en läsning?</h3>
+            <h3>{tr("Fel i en läsning?")}</h3>
             <p>{tr("Skriv vilket blad och vilken beteckning. Varje meter i tjänsten bär sitt belägg, så en felläsning går att spåra till ett steg - och rättas generellt, inte bara på ert blad.")}</p>
           </div>
           <div className="pub-card flat">
-            <h3>Redan kund?</h3>
+            <h3>{tr("Redan kund?")}</h3>
             <p>{tr("Logga in och skriv i agenten på din analys - den ser samma belägg som du och svarar ur dem.")}</p>
           </div>
         </aside>

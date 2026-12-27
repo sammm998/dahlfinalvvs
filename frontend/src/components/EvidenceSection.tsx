@@ -1,5 +1,5 @@
 import { useInView } from "./lp-motion";
-import { t as tr } from "../i18n";
+import { t as tr, num } from "../i18n";
 import { tiltStyle, useTilt } from "./tilt";
 
 /* What the reading leaves behind, drawn rather than listed.
@@ -49,12 +49,12 @@ function Chain({ on }: { on: boolean }) {
       {/* and the metre that comes out of it */}
       <g className="lp-ci" style={d(1.6)}>
         <rect x="352" y="70" width="96" height="34" rx="8" className="lp-ev-sum" />
-        <text x="366" y="92" className="lp-ev-num">17,10 m</text>
+        <text x="366" y="92" className="lp-ev-num">{num(17.1, 2)} m</text>
       </g>
       <g className="lp-ci" style={d(1.8)} textAnchor="middle">
-        <text x="73" y="150" className="lp-ev-cap">etikett</text>
-        <text x="172" y="150" className="lp-ev-cap">ledarlinje</text>
-        <text x="266" y="150" className="lp-ev-cap">kontaktpunkt</text>
+        <text x="73" y="150" className="lp-ev-cap">{tr("etikett")}</text>
+        <text x="172" y="150" className="lp-ev-cap">{tr("ledarlinje")}</text>
+        <text x="266" y="150" className="lp-ev-cap">{tr("kontaktpunkt")}</text>
         <text x="400" y="150" className="lp-ev-cap">{tr("mängd")}</text>
       </g>
     </svg>
@@ -65,7 +65,7 @@ function Chain({ on }: { on: boolean }) {
 function ScaleFig() {
   return (
     <svg viewBox="0 0 230 100" aria-hidden="true">
-      <text x="8" y="24" className="lp-ev-mono sm">SKALA 1:50</text>
+      <text x="8" y="24" className="lp-ev-mono sm">{tr("SKALA 1:50")}</text>
       <g className="lp-ev-bar">
         <path d="M8 52 H152" />
         {[0, 24, 48, 72, 96, 120, 144].map((x) => <path key={x} d={`M${8 + x} 45 V59`} />)}
@@ -90,7 +90,7 @@ function MarkedFig() {
       <path d="M30 56 H108 V96" className="lp-ev-mrun b" />
       <path d="M108 32 H206" className="lp-ev-mrun c" />
       <path d="M44 96 H188" className="lp-ev-mrun grey" />
-      <text x="30" y="112" className="lp-ev-cap">grått = onämnt, mäts inte</text>
+      <text x="30" y="112" className="lp-ev-cap">{tr("grått = onämnt, mäts inte")}</text>
     </svg>
   );
 }
@@ -120,7 +120,7 @@ function ListFig() {
             <path d="M8 22 H232" className="lp-ev-rule" />
             <text x="8" y="17" className="lp-ev-mono sm">{a}</text>
             <rect x="132" y="4" width="100" height="16" rx="8" className="lp-ev-chip" />
-            <text x="142" y="15.5" className="lp-ev-cap chip">{b}</text>
+            <text x="142" y="15.5" className="lp-ev-cap chip">{tr(b as string)}</text>
           </g>
         ))}
     </svg>
@@ -131,8 +131,8 @@ function ListFig() {
 function ExportFig() {
   return (
     <svg viewBox="0 0 420 92" aria-hidden="true">
-      {[["BETECKNING", "DN", "M"], ["KV1-X31-16", "16", "17,10"], ["S3-R8-110", "110", "58,40"],
-        ["VV1-X31-16", "16", "33,92"]].map((r, i) => (
+      {[[tr("BETECKNING"), "DN", "M"], ["KV1-X31-16", "16", num(17.1, 2)], ["S3-R8-110", "110", num(58.4, 2)],
+        ["VV1-X31-16", "16", num(33.92, 2)]].map((r, i) => (
         <g key={r[0]} transform={`translate(0 ${i * 22})`}>
           <path d="M0 18 H300" className="lp-ev-rule" />
           <text x="4" y="13" className={`lp-ev-mono sm${i ? "" : " head"}`}>{r[0]}</text>
@@ -161,22 +161,22 @@ export default function EvidenceSection() {
       </div>
       <div className="lp-bento" ref={ref}>
         <Card span={4} tall title={tr("Bevis per rad")}
-          body="Etikett, ledarlinje, kontaktpunkt och varje streck som räknades — med sidkoordinater."
+          body={tr("Etikett, ledarlinje, kontaktpunkt och varje streck som räknades — med sidkoordinater.")}
           figure={<Chain on={seen} />} />
         <Card span={2} tall title={tr("Skalan verifierad")}
-          body="Utskriven skala kontrolleras mot skalstocken på pappret innan en enda meter räknas."
+          body={tr("Utskriven skala kontrolleras mot skalstocken på pappret innan en enda meter räknas.")}
           figure={<ScaleFig />} />
         <Card span={2} title={tr("Markerad PDF")}
-          body="Samma ritning tillbaka med varje rör färgat efter identitet och det onämnda i grått."
+          body={tr("Samma ritning tillbaka med varje rör färgat efter identitet och det onämnda i grått.")}
           figure={<MarkedFig />} />
         <Card span={2} title={tr("Flera läsningar")}
-          body="Sidan läses om längs vägar med andra bevis. Där de säger emot varandra lämnar röret mängden."
+          body={tr("Sidan läses om längs vägar med andra bevis. Där de säger emot varandra lämnar röret mängden.")}
           figure={<AgreeFig />} />
-        <Card span={2} title="Granskningslista"
-          body="Rör ingen väg namngav och etiketter ingen väg placerade, var och en med sitt skäl."
+        <Card span={2} title={tr("Granskningslista")}
+          body={tr("Rör ingen väg namngav och etiketter ingen väg placerade, var och en med sitt skäl.")}
           figure={<ListFig />} />
         <Card span={6} wide title={tr("Excel och CSV")}
-          body="Mängden ut i det format kalkylen redan använder, med beläggen kvar i filen."
+          body={tr("Mängden ut i det format kalkylen redan använder, med beläggen kvar i filen.")}
           figure={<ExportFig />} />
       </div>
     </section>

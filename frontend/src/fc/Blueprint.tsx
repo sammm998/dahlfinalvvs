@@ -138,7 +138,7 @@ export default function Blueprint(
         <rect x={0} y={0} width={40} height={6} /><rect x={80} y={0} width={40} height={6} />
         <rect x={0} y={0} width={160} height={6} fill="none" stroke="currentColor" strokeWidth={0.8} />
         <text x={0} y={20}>0</text><text x={150} y={20}>4 m</text>
-        <text x={186} y={6}>SKALA 1:50</text>
+        <text x={186} y={6}>{tr("SKALA 1:50")}</text>
       </g>
     </svg>
   );

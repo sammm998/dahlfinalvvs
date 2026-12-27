@@ -66,4 +66,8 @@ export const ram: Record<string, string> = {
   "DAHL": "DAHL",
   "Dahl Academy": "Dahl Academy",
   "Dahl / VPR System / 2026": "Dahl / VPR System / 2026",
+  "Meny": "Menu",
+  "Stäng menyn": "Close the menu",
+  "Öppna menyn": "Open the menu",
+  "Huvudmeny": "Main menu",
 };

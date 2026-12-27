@@ -506,7 +506,7 @@ async function rapporter(el) {
       <div id="hitUt" class="small mute">Läser …</div></div>
     <div class="card"><h3>Förlustorsaker</h3><table>${forl}</table>
       ${forluster && forluster.per_omrade && Object.keys(forluster.per_omrade).length ? '<h4>Per område</h4><table>' + Object.entries(forluster.per_omrade).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r">${v.antal} st · ${fmt(v['värde_sek'] || 0)}</td></tr>`).join('') + '</table>' : ''}</div>`;
-  const pct = x => x == null ? '–' : x + ' %';
+  const pct = x => x == null ? '–' : String(x).replace('.', ',') + ' %';
   const visaHit = async () => {
     const q = new URLSearchParams({ per: $('#hitPer', el).value }); const f = $('#hitFran', el).value, t = $('#hitTill', el).value;
     if (f) q.set('fran', f); if (t) q.set('till', t);
@@ -938,15 +938,15 @@ async function tabPositioner(body, d, el) {
       const hr = await api('GET', '/deals/' + d.id + '/hitrate');
       const orsaker = Object.entries(hr.orsaker || {});
       $('#posUt', body).innerHTML = `<div class="card" style="margin-top:10px"><h3>Hitrate</h3>
-        <div class="grid"><div class="kpi"><div class="v">${hr.hitrate_procent == null ? '–' : hr.hitrate_procent + ' %'}</div><div class="l">i värde, av det avgjorda</div></div>
-        <div class="kpi"><div class="v">${hr.hitrate_antal_procent == null ? '–' : hr.hitrate_antal_procent + ' %'}</div><div class="l">i antal (${hr.antal ? hr.antal.sald + ' sålda, ' + hr.antal.forlorad + ' förlorade, ' + hr.antal.oppen + ' öppna' : ''})</div></div>
+        <div class="grid"><div class="kpi"><div class="v">${hr.hitrate_procent == null ? '–' : String(hr.hitrate_procent).replace('.', ',') + ' %'}</div><div class="l">i värde, av det avgjorda</div></div>
+        <div class="kpi"><div class="v">${hr.hitrate_antal_procent == null ? '–' : String(hr.hitrate_antal_procent).replace('.', ',') + ' %'}</div><div class="l">i antal (${hr.antal ? hr.antal.sald + ' sålda, ' + hr.antal.forlorad + ' förlorade, ' + hr.antal.oppen + ' öppna' : ''})</div></div>
         <div class="kpi"><div class="v">${fmt(hr.sald_sek)}</div><div class="l">sålt</div></div>
         <div class="kpi"><div class="v">${fmt(hr.oppen_sek)}</div><div class="l">öppet</div></div>
         <div class="kpi"><div class="v">${fmt(hr.forlorad_sek)}</div><div class="l">förlorat</div></div></div>
         ${orsaker.length ? '<h4 style="margin-top:12px">Varför inte resten</h4><ul class="small">'
           + orsaker.map(([k, o]) => `<li>${esc(orsakNamn(k))}: ${o.antal} st · ${fmt(o.belopp_sek)}</li>`).join('')
           + '</ul>' : '<p class="small mute" style="margin-top:10px">Inget är förlorat än.</p>'}
-        ${hr.kunden_fick_inte && hr.kunden_fick_inte.antal ? `<p class="small">Utan "kunden fick inte projektet" (räknas separat): ${hr.hitrate_exkl_kunden_procent == null ? '–' : hr.hitrate_exkl_kunden_procent + ' %'}</p>` : ''}
+        ${hr.kunden_fick_inte && hr.kunden_fick_inte.antal ? `<p class="small">Utan "kunden fick inte projektet" (räknas separat): ${hr.hitrate_exkl_kunden_procent == null ? '–' : String(hr.hitrate_exkl_kunden_procent).replace('.', ',') + ' %'}</p>` : ''}
         ${hr.sald_sek ? `<p class="small mute">Sålt föreskrivet ${fmt(hr.sald_foreskrivet_sek || 0)} · sålt alternativ ${fmt(hr.sald_alternativ_sek || 0)}</p>` : ''}</div>`;
     } catch (e) { toastErr(e); }
   };
@@ -1562,7 +1562,7 @@ async function kunder(el) {
     ${a.length ? `<div class="card scroll" style="padding:0"><table class="stack"><thead><tr><th>Kund</th><th>Segment</th><th>Ort</th><th>Ansvarig</th><th class="r">Affärer</th><th class="r">Öppen pipeline</th><th class="r">Vunnet</th><th class="r">Hitrate</th><th>Senast kontakt</th><th></th></tr></thead><tbody>
       ${a.map((k, i) => `<tr data-k="${esc(k.id)}" class="krad" style="cursor:pointer;--i:${Math.min(i, 20)}"><td><div class="kcell">${avatar(k.name)}<div><b>${esc(k.name)}</b>${k.exempel ? ' <span class="tag">exempel</span>' : ''}<div class="small mute">${k.kontakter} kontakter${k.org_no ? ' · ' + esc(k.org_no) : ''}</div></div></div></td>
         <td>${esc(k.segment || '–')}</td><td>${esc(k.ort || '–')}</td><td>${esc(k.ansvarig || '–')}</td><td class="r">${k.affarer}</td>
-        <td class="r">${fmt(k.oppen_pipeline_sek)}<div class="pbar"><i style="width:${maxP ? Math.round(100 * k.oppen_pipeline_sek / maxP) : 0}%"></i></div></td><td class="r">${fmt(k.vunnet_sek)}</td><td class="r">${k.hitrate_procent == null ? '–' : k.hitrate_procent + ' %'}</td>
+        <td class="r">${fmt(k.oppen_pipeline_sek)}<div class="pbar"><i style="width:${maxP ? Math.round(100 * k.oppen_pipeline_sek / maxP) : 0}%"></i></div></td><td class="r">${fmt(k.vunnet_sek)}</td><td class="r">${k.hitrate_procent == null ? '–' : String(k.hitrate_procent).replace('.', ',') + ' %'}</td>
         <td><span class="${kontaktTag(k.dagar_sedan_kontakt)}">${dagarTxt(k.dagar_sedan_kontakt)}</span></td>
         <td><button data-akt="${esc(k.id)}" title="Logga samtal, möte, mejl eller besök">Logga</button></td></tr>`).join('')}
     </tbody></table></div>` : `<div class="card"><p class="mute">${j.kunder.length ? 'Inga kunder matchar filtret.' : 'Inga kunder ännu. Lägg upp en med <b>Ny kund</b>, importera från Salesforce, eller tryck <b>Visa exempelprojektet</b> ovanför för att se hur det ser ut.'}</p></div>`}`;
@@ -1659,7 +1659,7 @@ async function kundkort(el) {
       ${ckpi(fmt(n.viktad_pipeline_sek), 'viktad pipeline', '◇', 'sky')}
       ${ckpi(fmt(n.vunnet_sek), `vunnet · ${n.vunna} affärer`, '★', 'green')}
       <div class="card kpi ck ring" style="--p:${n.hitrate_procent || 0}"><svg viewBox="0 0 44 44" class="ck-ring"><circle cx="22" cy="22" r="18"/><circle cx="22" cy="22" r="18" class="fg"/></svg>
-        ${kv(n.hitrate_procent == null ? '–' : n.hitrate_procent + ' %')}<span class="l">hitrate · ${n.vunna} av ${n.vunna + n.forlorade}</span></div>
+        ${kv(n.hitrate_procent == null ? '–' : String(n.hitrate_procent).replace('.', ',') + ' %')}<span class="l">hitrate · ${n.vunna} av ${n.vunna + n.forlorade}</span></div>
       ${ckpi(dagarTxt(n.dagar_sedan_kontakt), 'senaste kontakt', '☎', n.dagar_sedan_kontakt == null || n.dagar_sedan_kontakt >= 60 ? 'orange' : 'green')}
     </div>
     ${kundresa(k, o)}

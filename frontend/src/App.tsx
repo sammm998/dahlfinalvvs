@@ -497,6 +497,18 @@ export default function App() {
         </div>
       </aside>
       <div className="main">
+        {(() => {
+          // På en telefon är sidolisten bara ikoner, och undersidorna fick inte plats i den: de står här i stället,
+          // som en rad att svepa i, ovanför sidan.
+          const g = navGroups().find(x => x.items.length > 1 && x.items.some(i => isHere(i.to, path, locHash)));
+          return g ? (
+            <nav className="mobsub" aria-label={g.label} ref={el => { const h = el?.querySelector<HTMLElement>(".here"); if (el && h) el.scrollLeft = h.offsetLeft - 12; }}>
+              {g.items.map(i => (
+                <Link key={i.to} to={i.to} className={isHere(i.to, path, locHash, true) ? "here" : ""}>{i.label}</Link>
+              ))}
+            </nav>
+          ) : null;
+        })()}
         {budget && budget.warning >= 80 && (
           // alla inloggade ser samma varning: från 80 %, starkare från 95 %, och när budgeten är slut
           <div role="alert" style={{

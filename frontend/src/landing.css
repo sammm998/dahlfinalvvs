@@ -301,6 +301,7 @@ body.lp-dark { background: #00182a; }
 .lp-legend tbody tr { transition: background 0.2s; }
 .lp-legend tbody tr:hover { background: rgba(255, 255, 255, 0.03); }
 .lp-legend table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+@media (max-width: 700px) { .lp-legend { overflow-x: auto; } .lp-legend table { min-width: 560px; } }
 .lp-legend th {
   text-align: left; padding: 13px 20px;
   color: var(--lp-faint); font-weight: 500; font-size: 12.5px;
@@ -821,8 +822,11 @@ body.lp-dark { background: #00182a; }
 .docs-end { max-width: 1240px; color: #6b7280; font-size: 14px; padding-top: 20px; border-top: 1px solid rgba(255,255,255,0.1); }
 
 @media (max-width: 900px) {
-  .docs-body { grid-template-columns: 1fr; }
-  .docs-nav { position: static; flex-direction: row; flex-wrap: wrap; gap: 4px 16px; }
+  /* minmax(0, 1fr), inte 1fr: en spalt på 1fr växer till sitt bredaste innehåll, och på en telefon sköts
+     texten då ut över högerkanten och klipptes */
+  .docs-body { grid-template-columns: minmax(0, 1fr); }
+  .docs-nav { position: static; flex-direction: row; flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
+  .docs-sec pre, .docs-sec table { display: block; max-width: 100%; overflow-x: auto; }
   .docs-nav a { border-left: 0; padding: 6px 0; }
 }
 

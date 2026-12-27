@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { t as tr, locale, num as exakt } from "../i18n";
+import { t as tr, trf, locale, num as exakt } from "../i18n";
 import { api } from "../api";
 import { Accounts, Content, Crm, Experiments, Heatmap, Partners } from "../components/AdminBusiness";
 import { Messages } from "../components/AdminMessages";
@@ -105,7 +105,7 @@ function Attention({ items, go }: { items: any[]; go: (s: Section) => void }) {
     <section className="card adm-attn">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
         <h3 style={{ margin: 0 }}>{tr("Att ta hand om")}</h3>
-        <span className="muted small">{items.length ? `${items.length} ${items.length === 1 ? "sak" : "saker"}` : "inget väntar"}</span>
+        <span className="muted small">{items.length ? (items.length === 1 ? trf("{0} sak", items.length) : trf("{0} saker", items.length)) : tr("inget väntar")}</span>
       </div>
       {items.length ? (
         <ul>
@@ -140,20 +140,20 @@ function Overview({ attention, go }: { attention: any[]; go: (s: Section) => voi
     <>
       <div className="adm-toolbar">
         <div className="seg">
-          {[7, 30, 90].map((d) => <button key={d} className={days === d ? "on" : ""} onClick={() => setDays(d)}>{d} dygn</button>)}
+          {[7, 30, 90].map((d) => <button key={d} className={days === d ? "on" : ""} onClick={() => setDays(d)}>{trf("{0} dygn", d)}</button>)}
         </div>
       </div>
       <div className="adm-stats">
-        <Stat label={tr("Läsningar")} value={num(r.total)} sub={`${num(r.done)} klara · ${num(r.failed)} misslyckade`}
+        <Stat label={tr("Läsningar")} value={num(r.total)} sub={trf("{0} klara · {1} misslyckade", num(r.done), num(r.failed))}
           tone={r.failed > r.done * 0.1 ? "bad" : ""} />
         <Stat label={tr("Täckning i snitt")} value={pct(r.mean_coverage)}
-          sub="andel rörnamn på bladet som fick meter" tone={(r.mean_coverage ?? 1) < 0.6 ? "bad" : "good"} />
-        <Stat label={tr("Onämnt rör")} value={pct(r.mean_unowned_share)} sub="ritat rör som ingen beteckning nådde" />
-        <Stat label={tr("Median­tid")} value={r.median_seconds ? `${num(r.median_seconds, 1)} s` : "–"} sub="per blad" />
-        <Stat label="Konton" value={num(a.total)} sub={`${num(o.users.active)} har läst i perioden`} />
-        <Stat label={tr("Månadsintäkt")} value={`${num(a.mrr_kr, 0)} kr`} sub="aktiva konton" tone="good" />
-        <Stat label={tr("Rättelser")} value={num(o.corrections.total)} sub={`av ${num(o.corrections.people)} personer`} />
-        <Stat label="Ritningar" value={num(o.drawings)} sub={`${num(o.projects)} projekt`} />
+          sub={tr("andel rörnamn på bladet som fick meter")} tone={(r.mean_coverage ?? 1) < 0.6 ? "bad" : "good"} />
+        <Stat label={tr("Onämnt rör")} value={pct(r.mean_unowned_share)} sub={tr("ritat rör som ingen beteckning nådde")} />
+        <Stat label={tr("Median­tid")} value={r.median_seconds ? `${num(r.median_seconds, 1)} s` : "–"} sub={tr("per blad")} />
+        <Stat label={tr("Konton")} value={num(a.total)} sub={trf("{0} har läst i perioden", num(o.users.active))} />
+        <Stat label={tr("Månadsintäkt")} value={`${num(a.mrr_kr, 0)} kr`} sub={tr("aktiva konton")} tone="good" />
+        <Stat label={tr("Rättelser")} value={num(o.corrections.total)} sub={trf("av {0} personer", num(o.corrections.people))} />
+        <Stat label={tr("Ritningar")} value={num(o.drawings)} sub={(o.projects === 1 ? tr("1 projekt") : trf("{0} projekt", num(o.projects)))} />
       </div>
 
       <div className="adm-two" style={{ marginTop: 16 }}>
@@ -172,15 +172,13 @@ function Overview({ attention, go }: { attention: any[]; go: (s: Section) => voi
       <section className="card" style={{ marginTop: 16 }}>
         <h3 style={{ marginTop: 0 }}>{tr("Läsningar och täckning per dygn")}</h3>
         <p className="muted">
-          Staplarna är hur mycket som lästs, den röda delen är det som misslyckades, linjen är hur långt
-          läsningen kom. Att staplarna växer säger något om marknadsföringen. Att linjen sjunker säger att
-          något gått sönder, och det är den enda av de två som är brådskande.
+          {tr("Staplarna är hur mycket som lästs, den röda delen är det som misslyckades, linjen är hur långt läsningen kom. Att staplarna växer säger något om marknadsföringen. Att linjen sjunker säger att något gått sönder, och det är den enda av de två som är brådskande.")}
         </p>
         {timeline && <Trend rows={timeline.rows} />}
       </section>
 
       <section className="card" style={{ marginTop: 16 }}>
-        <h3 style={{ marginTop: 0 }}>Planer</h3>
+        <h3 style={{ marginTop: 0 }}>{tr("Planer")}</h3>
         <table className="qty"><tbody>
           {Object.entries(a.by_plan).map(([k, v]: any) => (
             <tr key={k}><td>{k}</td><td className="num">{num(v)}</td></tr>
@@ -198,7 +196,7 @@ function RulesSection() {
     <>
       <div className="adm-toolbar">
         <div className="seg">
-          <button className={view === "katalog" ? "on" : ""} onClick={() => setView("katalog")}>Katalogen</button>
+          <button className={view === "katalog" ? "on" : ""} onClick={() => setView("katalog")}>{tr("Katalogen")}</button>
           <button className={view === "kunder" ? "on" : ""} onClick={() => setView("kunder")}>{tr("Vad kunderna flyttat")}</button>
         </div>
       </div>
@@ -234,8 +232,9 @@ export default function AdminPage() {
         <p className="crumb">Administration</p>
         <h1>{tr("Det här är administratörens sidor")}</h1>
         <p className="lead">
-          Ditt konto är {role === "partner" ? "en partner" : "en medlem"}. Partners når sin egen provision under
-          Partners; resten kräver administratörsbehörighet.
+          {role === "partner"
+            ? tr("Ditt konto är en partner. Partners når sin egen provision under Partners; resten kräver administratörsbehörighet.")
+            : tr("Ditt konto är en medlem. Partners når sin egen provision under Partners; resten kräver administratörsbehörighet.")}
         </p>
         {role === "partner" && <div style={{ marginTop: 18 }}><Partners /></div>}
       </main>
@@ -250,16 +249,16 @@ export default function AdminPage() {
       <aside className="adm-nav">
         <div className="adm-brand">
           <span className="org">Administration</span>
-          <span className="muted small">{öppna ? `${öppna} att se på` : "inget väntar"}</span>
+          <span className="muted small">{öppna ? trf("{0} att se på", öppna) : tr("inget väntar")}</span>
         </div>
         {groups.map(([g, items]) => (
           <div key={g} className="grp">
-            <span className="lbl">{g}</span>
+            <span className="lbl">{tr(g)}</span>
             {items.map((t) => {
               const n = attn.badges?.[t.id] ?? 0;
               return (
                 <button key={t.id} className={sec === t.id ? "on" : ""} onClick={() => pick(t.id)}>
-                  <span>{t.label}</span>
+                  <span>{tr(t.label)}</span>
                   {n > 0 && <span className="pill">{n}</span>}
                 </button>
               );
@@ -271,9 +270,9 @@ export default function AdminPage() {
 
       <div className="adm-main">
         <header className="adm-sec">
-          <span className="eyebrow">{current.group}</span>
-          <h1>{current.label}</h1>
-          <p className="lead">{current.lead}</p>
+          <span className="eyebrow">{tr(current.group)}</span>
+          <h1>{tr(current.label)}</h1>
+          <p className="lead">{tr(current.lead)}</p>
         </header>
         <div className="adm-body" key={sec}>
           {sec === "overblick" && <Overview attention={attn.items} go={pick} />}

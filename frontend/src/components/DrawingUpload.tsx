@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { t as tr } from "../i18n";
+import { t as tr, trf } from "../i18n";
 import { api } from "../api";
 
 /* Lägg upp en ritning där man står.
@@ -47,7 +47,7 @@ export default function DrawingUpload({ onDone, verb = "Öppna" }: {
       }
       const made: { id: string; filename: string }[] = [];
       for (const [i, f] of files.entries()) {
-        setBusy(`Laddar upp ${i + 1} av ${files.length}…`);
+        setBusy(trf("Laddar upp {0} av {1}…", i + 1, files.length));
         made.push(await api.upload(pid, f));
       }
       if (fileRef.current) fileRef.current.value = "";
@@ -68,7 +68,7 @@ export default function DrawingUpload({ onDone, verb = "Öppna" }: {
       </p>
       <div className="up-row">
         <label className="adm-field">
-          <span>Projekt</span>
+          <span>{tr("Projekt")}</span>
           <select value={project} onChange={(e) => setProject(e.target.value)} disabled={!!busy}>
             {(projects ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             <option value="nytt">{tr("Nytt projekt…")}</option>
@@ -85,10 +85,10 @@ export default function DrawingUpload({ onDone, verb = "Öppna" }: {
           <input type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/tiff,.png,.jpg,.jpeg,.tif,.tiff,.dxf,.dwg" multiple ref={fileRef} id="up-pdf" className="file"
             onChange={(e) => setPicked(Array.from(e.target.files ?? []).map((f) => f.name))} />
           <label className="pick" htmlFor="up-pdf">
-            {picked.length === 0 ? tr("Välj PDF eller bild…") : picked.length === 1 ? picked[0] : `${picked.length} filer`}
+            {picked.length === 0 ? tr("Välj PDF eller bild…") : picked.length === 1 ? picked[0] : trf("{0} filer", picked.length)}
           </label>
           <button onClick={upload} disabled={!!busy || !picked.length}>
-            {busy || `Ladda upp och ${verb.toLowerCase()}`}
+            {busy || tr("Ladda upp och " + verb.toLowerCase())}
           </button>
         </div>
       </div>

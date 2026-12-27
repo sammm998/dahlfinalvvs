@@ -55,13 +55,13 @@ export default function SiteHeader({ anchors, cta }:
     <>
       <div className={`lp-corners${lifted ? " lifted" : ""}`}>
         <button className="lp-pill sh-burger" aria-expanded={menu}
-          aria-label={menu ? "Stäng menyn" : "Öppna menyn"} onClick={() => setMenu((m) => !m)}>
+          aria-label={menu ? tr("Stäng menyn") : tr("Öppna menyn")} onClick={() => setMenu((m) => !m)}>
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
             {menu
               ? <path d="M3 3 L13 13 M13 3 L3 13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
               : <path d="M2 4 H14 M2 8 H14 M2 12 H14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />}
           </svg>
-          <span className="sh-burger-t">Meny</span>
+          <span className="sh-burger-t">{tr("Meny")}</span>
         </button>
 
         <Link className="lp-logo lp-pill" to="/" aria-label={tr("Till startsidan")}>
@@ -90,7 +90,7 @@ export default function SiteHeader({ anchors, cta }:
             <div className="sh-menu-col">
               <p className="lp-mono">Sidor</p>
               {PUBLIC_LINKS.map((l) => (
-                <Link key={l.to} to={l.to} className={pathname === l.to ? "on" : ""}>{l.label}</Link>
+                <Link key={l.to} to={l.to} className={pathname === l.to ? "on" : ""}>{tr(l.label)}</Link>
               ))}
             </div>
             {!!anchors?.length && (

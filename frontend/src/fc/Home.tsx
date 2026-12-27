@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { t as tr, num } from "../i18n";
+import { t as tr, num, lang } from "../i18n";
 import { Link } from "react-router-dom";
 import gsap from "gsap";
 import Nav from "./Nav";
@@ -98,9 +98,9 @@ function Hero() {
       <div className="fc-hero-meta" aria-hidden="true">
         <TechnicalLabel k="System" v="VS01" />
         <TechnicalLabel k="DN" v="25" />
-        <TechnicalLabel k="Length" v="12,48 m" />
-        <TechnicalLabel k="Status" v="Beräknad" on />
-        <TechnicalLabel k="Projekt" v="2407" />
+        <TechnicalLabel k="Length" v={`${num(12.48, 2)} m`} />
+        <TechnicalLabel k="Status" v={tr("Beräknad")} on />
+        <TechnicalLabel k={lang === "en" ? "Project" : "Projekt"} v="2407" />
       </div>
 
       <div className="fc-hero-foot">
@@ -182,7 +182,7 @@ function SystemScreens() {
 /* ---------------------------------------------------------------- påståendet som skrivs medan man rullar */
 
 function StickyStatement() {
-  const words = ["KALKYL", "SKA", "INTE", "VARA", "DET", "SOM", "BROMSAR", "DIG."];
+  const words = tr("KALKYL SKA INTE VARA DET SOM BROMSAR DIG.").split(" ");
   const ref = useRef<HTMLDivElement>(null);
   return (
     <PinnedSection
@@ -203,11 +203,10 @@ function StickyStatement() {
       <div ref={ref} className="fc-state-in">
         <p className="fc-label">{tr("02 — Problemet")}</p>
         <p className="fc-state-t fc-display fc-display-lg">
-          {words.map((w) => <span key={w} className="fc-state-w">{w} </span>)}
+          {words.map((w, i) => <span key={i} className="fc-state-w">{w} </span>)}
         </p>
         <p className="fc-body fc-state-b">
-          En mängdning för hand tar dagar och går inte att granska i efterhand. Dahl läser bladet,
-          visar vad den grundar varje meter på, och säger ifrån när ritningen är tvetydig.
+          {tr("En mängdning för hand tar dagar och går inte att granska i efterhand. Dahl läser bladet, visar vad den grundar varje meter på, och säger ifrån när ritningen är tvetydig.")}
         </p>
       </div>
     </PinnedSection>
@@ -278,19 +277,19 @@ function TakeoffScene() {
 
         <aside className="fc-take-side">
           <div className="fc-take-read" aria-hidden="true">
-            <TechnicalLabel k="Beteckning" v="KV1-X31-25" />
+            <TechnicalLabel k={tr("Beteckning")} v="KV1-X31-25" />
             <TechnicalLabel k="DN" v="25" />
-            <TechnicalLabel k="Skala" v="1:50" />
-            <p className="fc-take-mwrap"><span className="fc-take-m">0,00</span> <span>m</span></p>
+            <TechnicalLabel k={tr("Skala")} v="1:50" />
+            <p className="fc-take-mwrap"><span className="fc-take-m">{num(0, 2)}</span> <span>m</span></p>
           </div>
 
           <div className="fc-take-out">
             <p className="fc-label">{tr("In i kalkylen")}</p>
             <div className="fc-take-rows">
-              <div className="fc-take-row"><span>KV1-X31-25</span><span>DN25</span><span>12,48 m</span></div>
+              <div className="fc-take-row"><span>KV1-X31-25</span><span>DN25</span><span>{num(12.48, 2)} m</span></div>
               <div className="fc-take-row"><span>{tr("Rör, koppar")}</span><span>{tr("85 kr/m")}</span><span>{tr("1 061 kr")}</span></div>
-              <div className="fc-take-row"><span>Montage</span><span>0,18 h/m</span><span>2,25 h</span></div>
-              <div className="fc-take-row tot"><span>Summa</span><span /><span>{tr("2 229 kr")}</span></div>
+              <div className="fc-take-row"><span>{tr("Montage")}</span><span>{num(0.18, 2)} h/m</span><span>{num(2.25, 2)} h</span></div>
+              <div className="fc-take-row tot"><span>{tr("Summa")}</span><span /><span>{tr("2 229 kr")}</span></div>
             </div>
           </div>
         </aside>
@@ -310,7 +309,7 @@ function Marquee({ words, dir = 1 }: { words: string[]; dir?: 1 | -1 }) {
       scrollTrigger: { trigger: root, start: "top bottom", end: "bottom top", scrub: 0.8 },
     });
   }, [dir]);
-  const line = words.join(" — ") + " — ";
+  const line = words.map((w) => tr(w)).join(" — ") + " — ";
   return (
     <div ref={ref} className="fc-mq" aria-hidden="true">
       <div className="fc-mq-t"><span>{line}</span><span>{line}</span></div>
@@ -337,16 +336,16 @@ function ProductShowcase() {
   return (
     <>
       <ChapterOpener n="III" id="kap-3" title={tr("Intelligence built for VVS")}
-        sub="Fem delar, en produkt. Läsningen ger mängden, mängden ger kalkylen, kalkylen ger anbudet — och akademin gör att den som läser förstår vad den ser." />
+        sub={tr("Fem delar, en produkt. Läsningen ger mängden, mängden ger kalkylen, kalkylen ger anbudet — och akademin gör att den som läser förstår vad den ser.")} />
       <HorizontalGallery className="fc-show">
         {PRODUCTS.map((p) => (
           <article key={p.n} className="fc-show-card" data-cursor="view">
             <header>
               <span className="fc-label">{p.n}</span>
-              <h3 className="fc-display fc-display-md">{p.t}</h3>
+              <h3 className="fc-display fc-display-md">{tr(p.t)}</h3>
             </header>
-            <p className="fc-body">{p.d}</p>
-            <ul className="fc-show-tags">{p.tags.map((t) => <li key={t} className="fc-label">{t}</li>)}</ul>
+            <p className="fc-body">{tr(p.d)}</p>
+            <ul className="fc-show-tags">{p.tags.map((t) => <li key={t} className="fc-label">{tr(t)}</li>)}</ul>
             <Link className="fc-link" to={p.to}>{tr("Läs mer")} <span aria-hidden="true">→</span></Link>
           </article>
         ))}
@@ -364,9 +363,7 @@ function AcademyChapter() {
         <p className="fc-label">{tr("Chapter IV — Dahl Academy")}</p>
         <LineReveal as="h2" className="fc-display fc-display-lg" text="KNOWLEDGE BECOMES PRECISION." />
         <p className="fc-body">
-          En mängdare som inte förstår bladet kan inte granska en maskin som läst det. Academy lär ut
-          ritningsläsning, mängdning och kalkyl på riktiga övningsritningar — du mäter själv, systemet rättar,
-          och du ser exakt var du tappade metrarna.
+          {tr("En mängdare som inte förstår bladet kan inte granska en maskin som läst det. Academy lär ut ritningsläsning, mängdning och kalkyl på riktiga övningsritningar — du mäter själv, systemet rättar, och du ser exakt var du tappade metrarna.")}
         </p>
         <ul className="fc-ac-list">
           {[
@@ -375,7 +372,7 @@ function AcademyChapter() {
             ["Kalkylövningar", "Material, tid, påslag och marginal steg för steg."],
             ["Sluttenta och certifikat", "Rättad på servern. Verifierbart certifikat-ID."],
           ].map(([t, d]) => (
-            <li key={t}><b>{t}</b><span>{d}</span></li>
+            <li key={t}><b>{tr(t)}</b><span>{tr(d)}</span></li>
           ))}
         </ul>
         <MagneticButton className="solid" href="/utbildning">{tr("Explore education")} <span aria-hidden="true">→</span></MagneticButton>
@@ -388,18 +385,18 @@ function AcademyChapter() {
               <span className="fc-label">Certificate</span>
             </div>
             <p className="fc-cert-name fc-serif">{tr("Anna Lindqvist")}</p>
-            <p className="fc-cert-title">{tr("Dahl Certified")}<br /><i className="fc-italic">VVS Kalkyl &amp; Mängdning</i></p>
+            <p className="fc-cert-title">{tr("Dahl Certified")}<br /><i className="fc-italic">{tr("VVS Kalkyl & Mängdning")}</i></p>
             <div className="fc-cert-grid">
-              <TechnicalLabel k="Resultat" v="87 %" on />
-              <TechnicalLabel k="Utfärdat" v="2026-03-14" />
+              <TechnicalLabel k={tr("Resultat")} v="87 %" on />
+              <TechnicalLabel k={tr("Utfärdat")} v="2026-03-14" />
               <TechnicalLabel k="ID" v="FC-VVS-7F4K92QX" />
             </div>
             <div className="fc-cert-rule" />
           </div>
         </RevealMedia>
         <div className="fc-ac-nums">
-          <div><span className="fc-display fc-display-md"><CountUp to={5} /></span><p className="fc-label">Utbildningar</p></div>
-          <div><span className="fc-display fc-display-md"><CountUp to={24} /></span><p className="fc-label">Moduler</p></div>
+          <div><span className="fc-display fc-display-md"><CountUp to={5} /></span><p className="fc-label">{tr("Utbildningar")}</p></div>
+          <div><span className="fc-display fc-display-md"><CountUp to={24} /></span><p className="fc-label">{tr("Moduler")}</p></div>
           <div><span className="fc-display fc-display-md"><CountUp to={18} /></span><p className="fc-label">{tr("Övningstyper")}</p></div>
         </div>
       </div>
@@ -428,22 +425,22 @@ function Footer() {
     <footer className="fc-foot">
       <div className="fc-foot-links">
         <div>
-          <p className="fc-label">Plattformen</p>
+          <p className="fc-label">{tr("Plattformen")}</p>
           <Link className="fc-link" to="/plattformen">{tr("Översikt")}</Link>
           <Link className="fc-link" to="/vpr">VPR</Link>
           <Link className="fc-link" to="/utbildning">Academy</Link>
-          <Link className="fc-link" to="/priser">Priser</Link>
+          <Link className="fc-link" to="/priser">{tr("Priser")}</Link>
         </div>
         <div>
           <p className="fc-label">{tr("Företaget")}</p>
           <Link className="fc-link" to="/om-oss">{tr("Om oss")}</Link>
-          <Link className="fc-link" to="/kontakt">Kontakt</Link>
-          <Link className="fc-link" to="/dokumentation">Dokumentation</Link>
+          <Link className="fc-link" to="/kontakt">{tr("Kontakt")}</Link>
+          <Link className="fc-link" to="/dokumentation">{tr("Dokumentation")}</Link>
         </div>
         <div>
-          <p className="fc-label">Konto</p>
+          <p className="fc-label">{tr("Konto")}</p>
           <Link className="fc-link" to="/login">{tr("Logga in")}</Link>
-          <AppLink className="fc-link" to="/projekt">Projekt</AppLink>
+          <AppLink className="fc-link" to="/projekt">{tr("Projekt")}</AppLink>
         </div>
       </div>
       <div className="fc-foot-mark" aria-hidden="true"><DahlLogo height="1em" className="fc-foot-logo" /></div>
@@ -469,14 +466,14 @@ export default function Home() {
 
       <Hero />
       <ChapterOpener n="I" title={tr("The future of calculation")}
-        sub="Dahl läser en VVS-ritning som en mängdare gör det: via beteckningarna och deras hänvisningslinjer, aldrig via närmaste streck. Det som inte går att avgöra får heta tvetydigt." />
+        sub={tr("Dahl läser en VVS-ritning som en mängdare gör det: via beteckningarna och deras hänvisningslinjer, aldrig via närmaste streck. Det som inte går att avgöra får heta tvetydigt.")} />
       <SystemScreens />
       <Demos />
       <StickyStatement />
       <BuildSection />
 
       <ChapterOpener n="II" id="kap-2" title={tr("From drawing to quantity")}
-        sub="Ritningen in, mängdförteckningen ut — med varje meter spårbar tillbaka till det bläck den kom ur." />
+        sub={tr("Ritningen in, mängdförteckningen ut — med varje meter spårbar tillbaka till det bläck den kom ur.")} />
       <TakeoffScene />
       <Marquee words={["MÄT", "BERÄKNA", "KONTROLLERA", "LEVERERA"]} />
 
