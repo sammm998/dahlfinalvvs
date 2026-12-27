@@ -222,7 +222,7 @@ async function lasUnderlag(files, st, el) {
 
         S.underlag.push({
           namn: f.name.replace(/\.pdf$/i, '') + (doc.numPages > 1 ? ' s' + i : ''),
-          skala: sc, skalaKalla: rs.scaleSource || (cal && cal.source) || 'okänd',
+          skala: sc, skalaKalla: rs.source || 'okänd',
           skrafferat: raster ? Math.round((raster.andel || 0) * 1000) / 10 : null,
           spill, ror: (mk.rows || []).length,
           segment: segmentUr(mk, sc),
@@ -388,6 +388,7 @@ function typView(T, t, el) {
   </div>
   ${k.pris != null ? '<div class="btns" style="margin:-4px 0 14px"><button class="pri" id="avOffert" title="Knappens pris läggs in som alternativ under en föreskriven position i en CRM-offert (flödesbildens G2). Kunden väljer det som övriga positioner.">Lägg in i offert som alternativ</button></div>' : ''}
 
+  <div class="card" style="padding:10px 10px 12px;margin-bottom:14px"><div class="row" style="justify-content:space-between;margin:2px 4px 8px"><h3 style="margin:0">${esc(t.namn)} i 3D</h3><span class="small mute">Klicka på en del för positionen i stycklistan</span></div><div id="g3host"></div></div>
   <div class="grid g2">
     <div class="card">
       <h3>Kalkyl – granskningsbar</h3>
@@ -440,6 +441,7 @@ function typView(T, t, el) {
   T.querySelectorAll('[data-val]').forEach(s => s.onchange = e => { (S.val[t.key] = S.val[t.key] || {})[e.target.dataset.val] = e.target.value; persist(); });
   const ub = $('#useBer', T); if (ub) ub.onclick = () => { S.prissrc = 'ber'; persist(); AV.render(el); };
   $('#reset', T).onclick = () => { S.ovr[t.key] = { pos: {}, svets: null }; persist(); AV.render(el); };
+  if (APP.groda3d && $('#g3host', T)) APP.groda3d($('#g3host', T), t);
   const ao = $('#avOffert', T); if (ao) ao.onclick = () => APP.tillOffert({
     beskrivning: 'Prefab avloppsgroda ' + t.namn + (t.grod ? ' (' + t.grod + ')' : '') + ', färdigsvetsad från Knappens',
     antal: t.antal, enhet: 'st', pris_sek: k.pris * t.antal, fabrikat: 'Knappens Prefab' });

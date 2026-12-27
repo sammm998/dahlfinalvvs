@@ -451,7 +451,7 @@ function compute(models, ukLegacy) {
   res.lev = [
     ['Systemkod på alla rör', !noSys, noSys ? noSys + ' rör saknar systemkod' : 'OK'],
     ['K-bjälklag med typ', kSlabs.length > 0 && typed >= kSlabs.length * 0.5, kSlabs.length ? typed + ' av ' + kSlabs.length + ' bjälklag har typ (HD/F, platsgjutet, KL-trä, stål)' : 'Ingen K-modell med bjälklag'],
-    ['Samma våningsnivåer i A, V och K', kinds.has('A') && (kinds.has('K') || kinds.has('KP')) && !res.flags.V2, !kinds.has('A') ? 'A-modell saknas' : res.flags.V2 ? res.flags.V2.extra.length + ' avvikelser' : 'OK'],
+    ['Samma våningsnivåer i A, V och K', kinds.has('A') && (kinds.has('K') || kinds.has('KP')) && !res.flags.V2, !kinds.has('A') ? 'A-modell saknas' : !(kinds.has('K') || kinds.has('KP')) ? 'K-modell saknas – nivåerna kan inte jämföras' : res.flags.V2 ? res.flags.V2.extra.length + ' avvikelser' : 'OK'],
     ['Inga proxies där referenser behövs', !proxyUK, proxyUK ? proxyUK + ' hangers har UK från en proxy' : 'OK'],
     ['Ventilation, El och Sprinkler för kollisionskontroll', kinds.has('VENT') && kinds.has('EL') && kinds.has('SPR'), ['VENT', 'EL', 'SPR'].filter(k => !kinds.has(k)).map(k => ({ VENT: 'ventilation', EL: 'el', SPR: 'sprinkler' })[k]).join(', ').replace(/^(.+)$/, 'Saknas: $1') || 'OK'],
     ['Unika GUID och inga modellerade stöd', !res.flags.V16 && !res.flags.V18, res.flags.V16 ? 'Dubblerade GUID' : res.flags.V18 ? 'Stöd redan modellerade' : 'OK']].map(([k, ok, txt]) => ({ k, ok, txt }));
@@ -519,7 +519,7 @@ H.render = (el) => {
   }
   const res = result(); const P = S.par; H.last = res;
   const hsAll = res.hangers.filter(h => !h.bort); const hs = filtered(res);
-  const tjm = hs.reduce((s, h) => s + h.L, 0) / 1000, pendN = hs.reduce((s, h) => s + h.rr.filter(r => !r.bort).length, 0), pendM = hs.reduce((s, h) => s + h.rr.filter(r => !r.bort).reduce((t, r) => t + (r.pend || 0), 0), 0) / 1000;
+  const tjm = hs.reduce((s, h) => s + h.L, 0) / 1000, pendN = hs.reduce((s, h) => s + h.rr.filter(r => !r.bort).length, 0), pendM = hs.reduce((s, h) => s + h.rr.filter(r => !r.bort).reduce((t, r) => t + (r.pend || 0), 0), 0) / 1000; const pendUtan = hs.reduce((s, h) => s + h.rr.filter(r => !r.bort && r.pend == null).length, 0);
   const fsum = res.forslag.filter(x => x.beslut !== 'avvisad').reduce((s, x) => s + x.kr, 0);
   const plans = res.plans; const straks = res.strak.filter(s => !S.filt.plan || s.plan === S.filt.plan);
   const ck = checklist(res); const ckOk = ck.filter(c => c[2].ok).length;
@@ -536,10 +536,10 @@ H.render = (el) => {
   <div class="row" style="justify-content:space-between;margin:6px 0 10px">${prodGodkand() ? tag('t-ok', 'Frisläppt till produktion') : `<span class="small mute">${S.lage === 'produktion' ? 'Produktionsläge' : 'Kalkylläge'}</span>`}<span class="small mute">Checklista ${ckOk}/${ck.length} · regelversion ${esc(P.version)}${P.verifierad ? ' verifierad' : ' ej verifierad'}</span></div>
 <div class="grid g4"><div class="card kpi"><div class="v">${nf0.format(hs.length)}</div><div class="l">hangers i urvalet (${nf0.format(hsAll.length)} totalt, ${hsAll.filter(h => h.delad).length} delade)</div></div>
    <div class="card kpi"><div class="v">${nf1.format(tjm)} m</div><div class="l">takjärn 30×30×3</div></div>
-   <div class="card kpi"><div class="v">${nf0.format(pendN)} st</div><div class="l">pendlar M8 · ${nf1.format(pendM)} m</div></div>
+   <div class="card kpi"><div class="v">${nf0.format(pendN)} st</div><div class="l">pendlar M8 · ${pendUtan === pendN && pendN ? 'längd okänd (UK bjälklag saknas)' : nf1.format(pendM) + ' m' + (pendUtan ? ' + ' + pendUtan + ' utan UK' : '')}</div></div>
    <div class="card kpi"><div class="v">${kr(fsum)}</div><div class="l">möjlig besparing i ${res.forslag.length} förslag mellan familjer</div></div></div>
   <div class="tabs" id="tabs"></div><div id="tab"></div>`;
-  APP.tabs($('#tabs', el), [['over', 'Översikt (' + nFlag + ' flaggor)'], ['list', 'Hangers'], ['hanger', 'Hanger' + (S.sel ? ' ' + S.sel : '')], ['plan', 'Planvy'], ['sys', 'System'], ['forslag', 'Förslag (' + res.forslag.filter(x => !x.beslut).length + ')'], ['prod', 'Produktion'], ['mont', 'Montageläge'], ['rev', 'Revisioner'], ['uk', 'UK bjälklag'], ['par', 'Parametrar'], ['kalk', 'Besparing']], S.view, k => { S.view = k; H.render(el); });
+  APP.tabs($('#tabs', el), [['over', 'Översikt (' + nFlag + ' flaggor)'], ['list', 'Hangers'], ['hanger', 'Hanger' + (S.sel ? ' ' + S.sel : '')], ['plan', 'Planvy'], ['3d', '3D'], ['sys', 'System'], ['forslag', 'Förslag (' + res.forslag.filter(x => !x.beslut).length + ')'], ['prod', 'Produktion'], ['mont', 'Montageläge'], ['rev', 'Revisioner'], ['uk', 'UK bjälklag'], ['par', 'Parametrar'], ['kalk', 'Besparing']], S.view, k => { S.view = k; H.render(el); });
   const T = $('#tab', el); const rr = () => H.render(el); const go = id => { S.sel = id; S.view = 'hanger'; rr(); };
   const V = VIEWS[S.view] || VIEWS.over; V(T, res, { hs, rr, go, el });
   T.querySelectorAll('[data-go]').forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.go); });
@@ -655,6 +655,7 @@ function planSvg(res, plan, opt = {}) {
     if (sel || opt.labels) { const c = tf(h.x, h.y); s += `<text x="${c[0] + lw * 8}" y="${c[1] - lw * 8}" font-size="${lw * (sel ? 16 : 9)}" font-weight="700" fill="${sel ? '#b38f00' : 'currentColor'}" paint-order="stroke" stroke="var(--card)" stroke-width="${lw * 3}">${h.id}</text>`; } });
   return s + '</svg>';
 }
+VIEWS['3d'] = (T, res, ctx) => APP.hangers3d(T, res, Object.assign({ S, visSys, CODES }, ctx));
 VIEWS.plan = (T, res, { rr, go }) => {
   const plan = S.filt.plan || (res.plans[0] || {}).plan; const list = filtered(res);
   const f = S.zoomTo ? res.hangers.find(h => h.id === S.zoomTo) : null; S.zoomTo = null;

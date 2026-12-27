@@ -25,6 +25,32 @@ const CATS = [
   { k: 'Toalettrullehållare', re: /toalettrull|wc-?papp|pappershåll/i, need: ['PAPPHÅL'], not: ['RESERV', ' ML '], pref: [] },
   { k: 'Duschvägg', re: /dusch(vägg|hörna)/i, need: ['DHÖRN'], pref: ['KLAR', 'RAK'] }
 ];
+// Utrustningsförteckningen på en ritning: "nr  benämning, typ …" med fortsättningsrader under. Raderna läses som
+// textsegment (en rad i PDF:en delas där det är långt mellanrum), så att måttsiffror och rumsbeteckningar som råkar stå
+// på samma höjd i ritningen inte blandas in i texten.
+function utrustning(items) {
+  const seg = []; const rader = {};
+  // rader: poster med (nästan) samma baslinje, oberoende av teckenhöjd
+  const alla = items.filter(it => it.str && it.str.trim()).map(it => { const h = Math.abs(it.transform[3]) || 8; return { x: it.transform[4], y: it.transform[5], w: it.width || it.str.length * h * .5, h, s: it.str }; }).sort((a, b) => b.y - a.y);
+  let rad = null; alla.forEach(it => { if (rad && rad.y - it.y < Math.min(rad.h, it.h) * .3) rad.r.push(it); else { rad = { y: it.y, h: it.h, r: [it] }; rader[Object.keys(rader).length] = rad.r; } });
+  Object.values(rader).forEach(r => { r.sort((a, b) => a.x - b.x); let c = null;
+    r.forEach(it => { if (c && it.x - c.x1 < c.h * 3.2 && !(/^\d{1,2}$/.test(it.s.trim()) && it.x - c.x1 > c.h * .8)) { c.t += (it.x - c.x1 > c.h * .15 ? ' ' : '') + it.s; c.x1 = it.x + it.w; } else { c = { x: it.x, x1: it.x + it.w, y: it.y, h: it.h, t: it.s }; seg.push(c); } }); });
+  seg.forEach(g => g.t = g.t.replace(/\s+/g, ' ').trim());
+  const START = /^(\d{1,2})\s+([A-ZÅÄÖ][a-zåäö]{3,}.*)$/;
+  const ut = [];
+  seg.forEach(g => { const m = START.exec(g.t); if (!m) return;
+    const tx = g.x + (g.t.indexOf(m[2]) / Math.max(1, g.t.length)) * (g.x1 - g.x);
+    const fort = seg.filter(o => o !== g && o.y < g.y && g.y - o.y < g.h * 3.4 && o.x > tx - g.h && o.x < tx + g.h * 4 && !START.test(o.t) && !/^\d/.test(o.t)).sort((a, b) => b.y - a.y);
+    // fortsättningen tar slut vid nästa nummer i samma spalt
+    const nasta = seg.filter(o => o !== g && START.test(o.t) && o.y < g.y && Math.abs(o.x - g.x) < g.h * 3).reduce((m2, o) => Math.max(m2, o.y), -Infinity);
+    const krav = [m[2], ...fort.filter(o => o.y > nasta).map(o => o.t)].join(' ').replace(/\s+,/g, ',').replace(/\s+/g, ' ').trim();
+    ut.push({ nr: +m[1], krav, antal: null, x: g.x, h: g.h, ok: CATS.some(c => c.re.test(krav)) || /\btyp\b|likv|fabrikat/i.test(krav) });
+  });
+  // en rad utan fabrikat ("Duschdraperistång") hör till förteckningen om den står i samma nummerspalt som de andra
+  const spalt = ut.filter(r => r.ok);
+  return ut.filter(r => r.ok || spalt.some(o => Math.abs(o.x - r.x) < r.h * .5 && Math.abs(o.h - r.h) < .5)).map(({ nr, krav, antal }) => ({ nr, krav, antal }));
+}
+B.utrustning = utrustning;
 function attrs(t) {
   const a = { b: null, el: /eluttag|el-uttag/i.test(t), bel: /belysning/i.test(t), krok: (/(\d)-krok/i.exec(t) || [])[1], borst: /base 200|borstad|rostfri/i.test(t), mm: (/(\d{2,3})\s?[x×]\s?(\d{2,3})/.exec(t) || null) };
   const b = /b\s?=\s?(\d{2,3})\s?cm/i.exec(t); if (b) a.b = +b[1];
@@ -96,9 +122,11 @@ B.render = (el) => {
   el.querySelectorAll('[data-keep]').forEach(b => b.onclick = () => { (S.facitOk = S.facitOk || {})[b.dataset.keep] = 1; B.render(el); });
   $('#csv', el).onclick = () => APP.download('alterna_matchning.csv', APP.csv([['Nr', 'Krav', 'Kategori', 'RSK', 'Alterna', 'Antal', 'Netto', 'Facit RSK'], ...res.map(x => [x.r.nr, x.r.krav, x.m.cat, x.pick && x.pick[0], x.pick && x.pick[1], x.r.antal, x.p && Math.round(x.p.summa), x.r.facit || ''])]), 'text/csv');
   APP.dropzone($('#dz', el), '.pdf', async files => {
-    const doc = await APP.openPdf(files[0]); const lines = [];
-    for (let i = 1; i <= doc.numPages; i++) { const tc = await (await doc.getPage(i)).getTextContent(); const rows = {}; tc.items.forEach(it => { const y = Math.round(it.transform[5]); (rows[y] = rows[y] || []).push(it); }); Object.keys(rows).sort((a, b) => b - a).forEach(y => lines.push(rows[y].sort((a, b) => a.transform[4] - b.transform[4]).map(i => i.str).join(' ').replace(/\s+/g, ' ').trim())); }
-    const reqs = []; lines.forEach(l => { const m = /^(\d{1,2})\s+(.{8,})$/.exec(l); if (m && CATS.some(c => c.re.test(m[2]))) reqs.push({ nr: m[1], krav: m[2], antal: null }); });
+    const doc = await APP.openPdf(files[0]); const reqs = [];
+    for (let i = 1; i <= doc.numPages; i++) reqs.push(...utrustning((await (await doc.getPage(i)).getTextContent()).items));
+    // samma förteckning kan stå på flera blad
+    const sett = new Set(); for (let k = reqs.length - 1; k >= 0; k--) { const n = reqs[k].nr + '|' + reqs[k].krav; if (sett.has(n)) reqs.splice(k, 1); else sett.add(n); }
+    reqs.sort((x, y) => x.nr - y.nr);
     if (!reqs.length) { APP.toast('Hittade ingen utrustningsförteckning i PDF:en'); return; }
     S.reqs = reqs; S.src = files[0].name; S.ai = {}; B.render(el);
   });

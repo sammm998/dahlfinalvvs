@@ -78,6 +78,24 @@ def _resolve_app_file(path: str):
     return APP_CODE / path
 
 
+_GZ: dict = {}
+
+
+def _gzip_lib(path: str, f: Path):
+    """Packade bytes för ett stort bibliotek under lib/, beräknas en gång per fil och ändringstid."""
+    if not path.startswith("lib/") or not path.endswith((".js", ".wasm")):
+        return None
+    st = f.stat()
+    if st.st_size < 200_000:
+        return None
+    key = (str(f), st.st_mtime_ns)
+    if key not in _GZ:
+        import gzip
+        _GZ.clear() if len(_GZ) > 16 else None
+        _GZ[key] = gzip.compress(f.read_bytes(), compresslevel=6)
+    return _GZ[key]
+
+
 def _app_user(request: Request) -> str | None:
     tok = request.query_params.get("t") or request.cookies.get(COOKIE)
     if not tok:
@@ -101,7 +119,14 @@ async def motor_app(path: str, request: Request):
     f = _resolve_app_file(path)
     if f is None or not f.is_file():
         raise HTTPException(404, "saknas: " + path)
-    resp = FileResponse(f, media_type=mimetypes.guess_type(str(f))[0] or "application/octet-stream")
+    mime = mimetypes.guess_type(str(f))[0] or "application/octet-stream"
+    gz = _gzip_lib(path, f) if "gzip" in request.headers.get("accept-encoding", "") else None
+    if gz is not None:
+        # 3D-biblioteken (three, web-ifc) är flera MB; packade blir de en åttondel och laddas på ett ögonblick
+        resp = Response(content=gz, media_type=mimetypes.guess_type(str(f))[0] or "application/octet-stream",
+                        headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
+    else:
+        resp = FileResponse(f, media_type=mime)
     # Portalens egen kod ligger i toppnivån (index.html, app_core.js, fx.css, fx.js, mod_*.js) och ändras ofta:
     # den får aldrig cachas, annars ser användaren en gammal version. Tunga bibliotek under lib/ cachas en timme.
     # Kod ändras vid varje driftsättning och får aldrig cachas: en timme gammal theme.js

@@ -35,6 +35,9 @@
   // VS1-X73 · VS1-X7-25/M40 · KV01-K1-15-W40 · VV01-K1-15-F · S02-P2-110
   const DES = /^((?:VVC|VV|KV|TVV|TV|VS|VP|VÅ|SPR|SP|SL|S|DR|DV|D|KB|KS|KP|KM|FK|TL|L|G)\d{0,2}[A-Z]?)-([A-Z]{1,3}\d{1,3}[A-Z]?)(?:-(\d{2,3})[A-Z]?)?((?:-(?:W\d{2,3}|F|E))?(?:\/[A-Z0-9]+)?)$/;
   const DNLINE = /^(\d{2,3})(\/[A-Z0-9]+)?$/;
+  // system-material-dimension[-isolering], med materialkoden som siffra + bokstav enligt ritningens förklaring
+  // (systemnummer, rörmaterial ur materiallistan, dimension, isoleringsklass)
+  const DES3 = /^((?:VVC|VV|KV|TVV|TV|VS|VP|SPR|SP|SL|S|DR|DV|D|KB|KS|KP|KM|FK|TL|L|G)\d{1,2})-(\d{1,2}[A-Z])-(\d{2,3})((?:-[A-Z]{1,2}\d{0,3})?)$/;
   // Intek/MKB-notation: system + materialsiffra + isoleringssiffra – dimension, t.ex. VS112-35, S131-110, KV112-25/16, VV/VVC112-25/16
   const DES2 = /^((?:VV\/VVC|VVC|VV|KV|TVV|TV|VS|VP|SPR|SP|SL|S|DR|DV|D|KB|KS|KP|KM|FK|TL|FJV)\d)(\d)(\d)-(\d{2,3})((?:\/\d{2,3})?)L?$/;
 
@@ -77,6 +80,10 @@
       if (m2) { const w = t.w || s.length * t.size * 0.7, h = t.size; const box = [t.x, t.y - 0.3 * h, t.x + w, t.y + 1.2 * h];
         const base = m2[1] + '-' + m2[2] + m2[3]; const dn = +m2[4]; const display = m2[1] + m2[2] + m2[3] + '-' + m2[4] + m2[5];
         out.push({ sys: m2[1], base, dn, qual: m2[5], display, key: display, box, c: [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2], t, mat: m2[2], iso: m2[3] }); continue; }
+      const m3 = DES3.exec(s);
+      if (m3) { const w = t.w || s.length * t.size * 0.7, h = t.size; const box = [t.x, t.y - 0.3 * h, t.x + w, t.y + 1.2 * h];
+        const display = m3[1] + '-' + m3[2] + '-' + m3[3] + m3[4];
+        out.push({ sys: m3[1], base: m3[1] + '-' + m3[2], dn: +m3[3], qual: m3[4], display, key: display, box, c: [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2], t, mat: m3[2], iso: m3[4].replace(/^-/, '') }); continue; }
       const m = DES.exec(s); if (!m) continue;
       let dn = m[3] ? +m[3] : null, qual = m[4] || '';
       const w = t.w || s.length * t.size * 0.7, h = t.size;

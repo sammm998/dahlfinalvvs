@@ -192,7 +192,7 @@ function tabIo(T, el) {
    <p class="small mute">Korg: Artikelnr + Antal total R12 ersätter kundens antal. Rabattbrev: ersätter rabatt nu per kalkylgrupp. Dahlpris: brutto och rabattgrupp. Prisgrund: inpris per artikel. Artiklar som inte finns i underlaget läggs till med Dahlpris + prisgrund.</p><div id="iolog" class="small"></div></div></div>`;
   $('#xj', T).onclick = () => KM.exportJusteringsvy(); $('#xr', T).onclick = () => KM.exportRabattbrev(); $('#xa', T).onclick = () => KM.exportVarukorg();
   APP.dropzone($('#dz', T), '.xlsx,.xlsm,.xlsb,.txt,.csv', async files => {
-    const log = []; const c = D.cols;
+    const log = []; const c = Array.isArray(D.cols) ? D.cols.reduce((o, k, i) => (o[k] = i, o), {}) : D.cols;
     for (const f of files) {
       try {
         if (/\.txt$/i.test(f.name)) { const txt = new TextDecoder('windows-1252').decode(await f.arrayBuffer()); const rb = KAMENG.parseRabattbrev(txt); const n = Object.keys(rb).length; if (!n) throw new Error('inga rader i rabattbrevsformat'); D.rab = Object.fromEntries(Object.entries(rb).map(([k, v]) => [k, v[1]])); for (const [k, v] of Object.entries(rb)) if (!D.kgn[k]) D.kgn[k] = v[0]; log.push(`${f.name}: rabattbrev med ${n} grupper ersätter rabatt nu`); continue; }
@@ -200,7 +200,7 @@ function tabIo(T, el) {
         for (const [sn, aoa] of Object.entries(book)) {
           const hi = aoa.findIndex(r => r && r.some(v => /^(artikelnr|artnr|rsknr)$/i.test(String(v || '').trim()))); if (hi < 0) continue;
           const h = aoa[hi].map(v => String(v || '').trim().toLowerCase()); const ci = rx => h.findIndex(x => rx.test(x));
-          const iA = ci(/^(artikelnr|artnr|rsknr)$/), iQ = ci(/antal.*r12|antal sålda|^antal/), iBen = ci(/^(artikel|benämn|benämning)$/), iPg = ci(/^prisgrund/), iKg = ci(/^(kalkylgrp|kalkylgrupp nr|rabgr|kalkgr)/), iBr = ci(/^(gnp|brutto)/);
+          const iA = ci(/^(artikelnr|artnr|rsknr)$/), iQ = ci(/antal.*r12|antal sålda|^antal/), iBen = ci(/^(artikel|benämn|benämning)$/), iPg = ci(/^prisgrund/), iKg = ci(/^(kalkylgrp|kalkylgrupp nr|kalkylgr|rabgr|kalkgr)/), iBr = ci(/^(gnp|brutto)/);
           const idx = new Map(D.arts.map((a, i) => [a[c.artnr], i])); let upd = 0, added = 0;
           if (iQ >= 0) for (const a of D.arts) a[c.antalKund] = 0;
           for (let i = hi + 1; i < aoa.length; i++) { const r = aoa[i]; if (!r || r[iA] == null) continue; const A = String(r[iA]).trim(); let j = idx.get(A);

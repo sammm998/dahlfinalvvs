@@ -357,4 +357,6 @@ export const kam: Record<string, string> = {
   "Att göra": "Tasks",
   "Smart Hangers": "Smart Hangers",
   "Smart Hangers, Prefab Avlopp och besparing": "Smart Hangers, prefab drainage and savings",
+  "3D-modell": "3D model",
+  "Ladda upp IFC och se byggnaden i 3D med verkliga material": "Upload IFC and see the building in 3D with real materials",
 };
