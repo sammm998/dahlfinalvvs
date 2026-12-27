@@ -93,6 +93,8 @@ export const api = {
   me: () => req("/api/auth/me"),
   knowledge: () => req("/api/knowledge"),
   projects: () => req("/api/projects"),
+  // exempelprojektet: ett påhittat hus med ritning, läsning och CAD-blad, för att prova utan egna filer
+  exempelRitning: () => req("/api/exempel/ritning", { method: "POST" }),
   createProject: (name: string, description: string, contract_form = "AB04", discipline = "vvs", tech_spec = false, abt_variant = "ritningar") =>
     req("/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, description, contract_form, discipline, tech_spec, abt_variant }) }),
   // the disciplines the service knows, built or not: the choice shows them all and lets the built ones be chosen

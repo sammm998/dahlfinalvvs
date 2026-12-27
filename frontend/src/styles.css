@@ -3578,3 +3578,10 @@ main article.card:hover { box-shadow: var(--e2); transform: translateY(-1px); }
 .start-guide .muted { color: #bcd7ea !important; }
 .start-guide-ic { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: rgba(255,255,255,.14); font-size: 18px; color: #fff; }
 .cad-thumb { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 12px; background: #eef4f9; color: #004976; }
+.gf-toolgrp h3 { margin: 22px 0 10px; font-family: var(--mono); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.gf-toolgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
+.gf-tool { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; border-radius: 14px; background: #fff; border: 1px solid var(--line); box-shadow: var(--e1); }
+.gf-tool b { font-size: 15px; letter-spacing: -.01em; }
+.gf-tool p { margin: 0 0 6px; font-size: 13px; line-height: 1.5; color: #47505a; }
+.gf-tool .gf-btn { white-space: normal; text-align: left; }
+@media (max-width: 820px) { .gf-toolgrid { grid-template-columns: 1fr; } }

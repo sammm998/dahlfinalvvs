@@ -80,6 +80,7 @@ function navGroups(): { key: string; label: string; title: string; icon: JSX.Ele
       { to: "/portal#crm-leads", label: tr("Leads") },
       { to: "/portal#crm-pipeline", label: tr("Pipeline") },
       { to: "/portal#crm-kunder", label: tr("Kunder") },
+      { to: "/portal#crm-kundvard", label: tr("Kundvård") },
       { to: "/portal#crm-uppgifter", label: tr("Att göra") },
       { to: "/portal#crm-rapporter", label: tr("Rapporter") },
       { to: "/portal#chatt", label: tr("Chatt & agenter") },

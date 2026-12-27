@@ -3,6 +3,7 @@ import { t as tr } from "../i18n";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import DrawingUpload from "../components/DrawingUpload";
+import ExempelRitning from "../components/ExempelRitning";
 
 /* Vilket blad ska mängdas? Projekten och deras ritningar, med den senaste först. */
 export default function TakeoffPickPage() {
@@ -33,6 +34,7 @@ export default function TakeoffPickPage() {
         </div>
       </div>
       <div className="rule" style={{ marginBottom: 20 }} />
+      <ExempelRitning mal="mangd" text={tr("Ett påhittat hus med en VS-plan i skala 1:50. Mät längder, räkna radiatorer och markera direkt på bladet. Läsningen av samma ritning finns under Projekt.")} />
       <DrawingUpload verb="Mängda" onDone={(made) => {
         if (made.length === 1) nav(`/mangda/${made[0].id}`);
         else { setRows(null); setTick((n) => n + 1); }

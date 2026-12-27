@@ -900,6 +900,12 @@ _ADDED_COLUMNS = (
     ("tech_specs", "source", "VARCHAR(8) DEFAULT 'tb'"),
     ("api_spend", "user_email", "VARCHAR(255) DEFAULT ''"),
     ("projects", "quantity_priority", "VARCHAR(16) DEFAULT 'flagga'"),
+    ("crm_customers", "segment", "VARCHAR(64) DEFAULT ''"),
+    ("crm_customers", "ort", "VARCHAR(120) DEFAULT ''"),
+    ("crm_customers", "ansvarig_id", "VARCHAR(32) DEFAULT ''"),
+    ("crm_customers", "anteckning", "TEXT DEFAULT ''"),
+    ("crm_customers", "extern_id", "VARCHAR(64) DEFAULT ''"),
+    ("crm_customers", "exempel", "BOOLEAN DEFAULT FALSE"),
 )
 
 

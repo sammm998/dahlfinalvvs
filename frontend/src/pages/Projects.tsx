@@ -4,6 +4,7 @@ import { t as tr, locale } from "../i18n";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import Tilted from "../components/Tilted";
+import ExempelRitning from "../components/ExempelRitning";
 import { ContractFormChoice, DisciplineChoice, Discipline, FALLBACK_DISCIPLINES, CONTRACT_LABEL, AbtVariantChoice } from "../components/ProjectForm";
 
 const DATE = new Intl.DateTimeFormat(locale(), { day: "2-digit", month: "short", year: "numeric" });
@@ -51,6 +52,7 @@ export default function Projects() {
         </div>
         <button onClick={() => setOpen(!open)}>{open ? tr("Avbryt") : tr("+ Nytt projekt")}</button>
       </div>
+      <ExempelRitning mal="lasning" text={tr("Ett påhittat hus med en VS-plan i skala 1:50. Ritningen läses som en inlämnad handling: rör per system och dimension med belägg för varje meter.")} />
       <SharedHangerSets />
 
       {open && (

@@ -31,7 +31,8 @@ function notiser() {
 
 // ---------- Min dag ----------
 async function dag(el) {
-  let d; try { d = await api('GET', '/my-day'); } catch (e) { return fail(el, e); }
+  let d, kv = null; try { d = await api('GET', '/my-day'); } catch (e) { return fail(el, e); }
+  try { kv = await api('GET', '/kundvard?dagar=30'); } catch (e) { kv = null; }
   const kort = (titel, arr, row, tom) => `<div class="card"><h3>${titel} <span class="badge">${arr.length}</span></h3>${arr.length ? arr.map(row).join('') : '<p class="mute">' + tom + '</p>'}</div>`;
   el.innerHTML = `
     <div class="head"><h2>Min dag</h2></div>
@@ -46,8 +47,10 @@ async function dag(el) {
     ${kort('Kunden väntar på svar', d.svar_inom_7_dagar || [], g => `<div data-open="${esc(g.deal_id)}" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--hair)"><b>${esc(g.affar)}</b> <span class="mute">${esc(g.kund)} · svar senast ${esc(g.svarsdatum)} (${g.dagar_kvar < 0 ? -g.dagar_kvar + ' dagar sent' : g.dagar_kvar + ' dagar kvar'})</span></div>`, 'Inget svarsdatum den närmaste veckan.')}
     ${kort('Går ut inom 7 dagar', d.gar_ut_inom_7_dagar || [], g => `<div data-open="${esc(g.deal_id)}" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--hair)"><b>${esc(g.affar)}</b> <span class="mute">${esc(g.kund)} · v${g.version} · ${g.dagar_kvar} dagar kvar (${esc(g.giltig_till)})</span></div>`, 'Ingen offert går ut den närmaste veckan.')}
     ${kort('Inte öppnade efter 3 arbetsdagar', d.ej_oppnade_efter_3_arbetsdagar || [], x => `<div data-open="${esc(x.deal_id)}" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--hair)"><b>${esc(x.affar)}</b> <span class="mute">${esc(x.kund)} · v${x.version} · skickad ${esc(x.skickad)}</span></div>`, 'Alla skickade offerter är öppnade.')}
+    ${kv && kv.utan_kontakt.length ? kort('Hör av dig till', kv.utan_kontakt.slice(0, 5), k => `<div data-kund="${esc(k.id)}" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--hair)"><b>${esc(k.name)}</b> <span class="mute">${k.dagar_sedan_kontakt == null ? 'aldrig kontaktad' : k.dagar_sedan_kontakt + ' dagar sedan senaste kontakt'} · öppet ${fmt(k.oppen_pipeline_sek)}</span></div>`, '') : ''}
     ${kort('Uppgifter', d.uppgifter, t => `<div style="padding:6px 0"><label><input type="checkbox" data-task="${esc(t.id)}"> ${esc(t.title)}</label></div>`, 'Inga öppna uppgifter.')}`;
   el.querySelectorAll('[data-open]').forEach(x => x.onclick = () => openAffar(x.dataset.open));
+  el.querySelectorAll('[data-kund]').forEach(x => x.onclick = () => openKund(x.dataset.kund));
   el.querySelectorAll('[data-task]').forEach(x => x.onchange = async () => { try { await api('PATCH', '/tasks/' + x.dataset.task, { done: true }); dag(el); } catch (e) { toastErr(e); } });
 }
 
@@ -127,8 +130,21 @@ async function pipeline(el) {
 
 // ---------- Affär ----------
 async function affarView(el) {
-  const fraAdress = APP.hashParams ? APP.hashParams().get('id') : null;   // länk direkt till en affär
+  const hp = APP.hashParams ? APP.hashParams() : new URLSearchParams();
+  const fraAdress = hp.get('id');   // länk direkt till en affär
   if (fraAdress && fraAdress !== S.open) { S.open = fraAdress; S.tab = 'tidslinje'; }
+  // Guiden länkar till en exempelaffär med namn och flik: #crm-affar?affar=Kv. Linden&flik=positioner.
+  // Finns exemplet inte läggs det in först, så att länken alltid öppnar något.
+  if (hp.get('affar')) {
+    const namn = hp.get('affar').toLowerCase();
+    try {
+      let deals = await api('GET', '/deals');
+      let d = deals.find(x => x.title.toLowerCase().startsWith(namn));
+      if (!d) { await api('POST', '/exempel'); deals = await api('GET', '/deals'); d = deals.find(x => x.title.toLowerCase().startsWith(namn)); }
+      if (d) { S.open = d.id; S.tab = hp.get('flik') || 'tidslinje'; }
+      try { history.replaceState(null, '', location.pathname + location.search + '#crm-affar?id=' + (d ? d.id : '')); } catch (e) { /* fil-url */ }
+    } catch (e) { return fail(el, e); }
+  }
   if (!S.open) { el.innerHTML = '<div class="card"><p class="mute">Välj en affär i Pipeline eller Min dag.</p></div>'; return; }
   let d, poang = null;
   try { d = await api('GET', '/deals/' + S.open); } catch (e) { return fail(el, e); }
@@ -147,6 +163,8 @@ async function affarView(el) {
         ${d.last_mangd ? '<button id="bTillbaka">Lämna tillbaka</button>' : ''}
         ${chef ? '<button id="bAgare">Byt ägare</button>' : ''}
         <button id="bLogistik">Kundanpassad logistik?</button>
+        <button id="bAkt" class="pri">Logga aktivitet</button>
+        ${d.customer_id ? '<button id="bKund">Kundkortet</button>' : ''}
         <button id="bNy">Ny version</button>
         <button id="bSkicka" ${latest && latest.status === 'utkast' ? '' : 'disabled'}>Skicka …</button>
         <button id="bProj">Koppla projektering</button>
@@ -154,6 +172,8 @@ async function affarView(el) {
       </div></div>
     <div id="tabs" class="tabs"></div><div id="tabBody"></div><div id="dlg"></div>`;
   const folk = async () => { try { return await APP.crm('GET', '/people', null, '/api/chat') || []; } catch (e) { return []; } };
+  $('#bAkt', el).onclick = () => d.customer_id ? loggaAktivitet(d.customer_id, d.id, () => affarView(el)) : APP.toast('Affären saknar kund. Ge den en kund först.');
+  if ($('#bKund', el)) $('#bKund', el).onclick = () => openKund(d.customer_id);
   $('#bSvar', el).onclick = async () => {
     const v = await APP.form('Svarsdatum till kunden', [{ k: 'svarsdatum', l: 'Senast', t: 'date', v: d.svarsdatum || '' }], { spara: 'Spara' });
     if (!v || !v.svarsdatum) return;
@@ -426,69 +446,6 @@ async function skickaDialog(host, deal, version, el) {
 function openAffar(id) { S.open = id; S.tab = 'tidslinje'; location.hash = 'crm-affar'; }
 
 // ---------- Kunder ----------
-async function kunder(el) {
-  let list; try { list = await api('GET', '/customers'); } catch (e) { return fail(el, e); }
-  el.innerHTML = `<div class="head"><h2>Kunder</h2><div class="btns"><button class="pri" id="nyKund">Ny kund</button></div></div>` + (list.length ? list.map(c => `<div class="card" style="margin:8px 0"><h3>${esc(c.name)}</h3>
-    <div class="mute">${c.contacts.map(k => esc(k.name) + (k.role ? ' (' + esc(k.role) + ')' : '') + (k.email ? ' · ' + esc(k.email) : '') + ' <button data-exp="' + esc(k.id) + '">Exportera</button> <button data-del="' + esc(k.id) + '">Radera</button>').join('<br>') || 'Inga kontakter'}</div>
-    <div class="mute" style="margin-top:6px">Affärer: ${c.affarer}${c.offererat_sek != null ? ' · offererat ' + fmt(c.offererat_sek) : ''}${c.vunnet_sek != null ? ' · vunnet ' + fmt(c.vunnet_sek) : ''}</div>
-    <div class="btns" style="margin-top:6px"><button data-nykontakt="${esc(c.id)}">Ny kontakt</button><button data-andra="${esc(c.id)}">Ändra</button><button data-kam="${esc(c.id)}">Öppna i KAM</button><button data-plan="${esc(c.id)}">Kundplan</button></div>
-    <div data-planbox="${esc(c.id)}"></div></div>`).join('') : '<div class="card"><p class="mute">Inga kunder ännu. Lägg upp en med <b>Ny kund</b>, eller låt en affär skapa kunden när den får ett kundnamn.</p></div>');
-  $('#nyKund', el).onclick = async () => {
-    const v = await APP.form('Ny kund', [
-      { k: 'name', l: 'Företagsnamn', req: true },
-      { k: 'org_no', l: 'Organisationsnummer', ph: '556677-8899' },
-      { k: 'motor_customer_id', l: 'Kundnummer hos Dahl', hint: 'Knyter kunden till rabattmatrisen i KAM.' },
-    ], { spara: 'Skapa kund' });
-    if (!v) return;
-    try { await api('POST', '/customers', v); APP.toast('Kunden ' + v.name + ' är upplagd.'); kunder(el); }
-    catch (e) { toastErr(e); }
-  };
-  el.querySelectorAll('[data-nykontakt]').forEach(b => b.onclick = async () => {
-    const v = await APP.form('Ny kontaktperson', [
-      { k: 'name', l: 'Namn', req: true },
-      { k: 'role', l: 'Roll', ph: 'Inköp, projektledare …' },
-      { k: 'email', l: 'E-post', ph: 'namn@foretaget.se' },
-      { k: 'phone', l: 'Telefon' },
-    ], { spara: 'Lägg till' });
-    if (!v) return;
-    try { await api('POST', '/customers/' + b.dataset.nykontakt + '/contacts', v); APP.toast(v.name + ' är tillagd.'); kunder(el); }
-    catch (e) { toastErr(e); }
-  });
-  el.querySelectorAll('[data-andra]').forEach(b => b.onclick = async () => {
-    const c = list.find(x => x.id === b.dataset.andra); if (!c) return;
-    const v = await APP.form('Ändra kund', [
-      { k: 'name', l: 'Företagsnamn', req: true, v: c.name },
-      { k: 'org_no', l: 'Organisationsnummer', v: c.org_no },
-      { k: 'motor_customer_id', l: 'Kundnummer hos Dahl', v: c.motor_customer_id },
-    ]);
-    if (!v) return;
-    try { await api('PATCH', '/customers/' + c.id, v); APP.toast('Kunden är uppdaterad.'); kunder(el); }
-    catch (e) { toastErr(e); }
-  });
-  el.querySelectorAll('[data-kam]').forEach(b => b.onclick = async () => {
-    try { const j = await api('GET', '/customers/' + b.dataset.kam + '/kam'); if (j.kam_lank) location.hash = String(j.kam_lank).replace(/^#/, ''); else APP.toast('Kunden saknar kundnummer i motorn'); }
-    catch (e) { toastErr(e); }
-  });
-  el.querySelectorAll('[data-plan]').forEach(b => b.onclick = async () => {
-    const box = el.querySelector('[data-planbox="' + b.dataset.plan + '"]');
-    try { const j = await api('GET', '/customers/' + b.dataset.plan + '/plan');
-      const d = j.data || j;
-      box.innerHTML = '<div class="card" style="margin-top:6px"><h4>Kundplan</h4>' + Object.entries(d).map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(String(v || '–'))}</div>`).join('')
-        + (j.saknas && j.saknas.length ? '<p class="small mute">Saknas: ' + j.saknas.map(esc).join(', ') + '</p>' : '') + '</div>';
-    } catch (e) { box.innerHTML = '<p class="mute">' + esc(e.message) + '</p>'; }
-  });
-  el.querySelectorAll('[data-exp]').forEach(b => b.onclick = async () => {
-    try { const j = await api('GET', '/contacts/' + b.dataset.exp + '/export');
-      const u = URL.createObjectURL(new Blob([JSON.stringify(j, null, 2)], { type: 'application/json' }));
-      const a = document.createElement('a'); a.href = u; a.download = 'kontakt.json'; a.click(); URL.revokeObjectURL(u);
-    } catch (e) { toastErr(e); }
-  });
-  el.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
-    if (!confirm('Radera kontaktens personuppgifter? Godkännanden anonymiseras men beloppen är kvar. Det går inte att ångra.')) return;
-    try { await api('DELETE', '/contacts/' + b.dataset.del); APP.toast('Kontakten är raderad'); kunder(el); } catch (e) { toastErr(e); }
-  });
-}
-
 // ---------- Uppgifter: mina och teamets ----------
 async function uppgifter(el) {
   let mina, team = null;
@@ -1447,9 +1404,325 @@ async function visaNormtid(body, v, d) {
 }
 
 
+// ---------- Exempelprojektet, sökning och kundvård ----------
+// Exempelprojektet är påhittade kunder och affärer i alla steg. Guiden länkar hit med ?exempel=crmExempel,
+// och då trycks knappen nedan; den läggs in med ett klick och tas bort med ett klick.
+const EX = { finns: null };
+async function exStatus() { try { EX.finns = (await api('GET', '/exempel')).finns; } catch (e) { EX.finns = null; } return EX.finns; }
+async function crmTopp(host, rita) {
+  await exStatus();
+  host.innerHTML = `<div class="crmtopp">
+    <div class="crmsok"><input id="crmQ" type="search" placeholder="Sök kund, kontakt, affär eller förfrågan …" autocomplete="off"><div id="crmTr" class="crmtr" hidden></div></div>
+    ${EX.finns === false ? '<button id="crmExempel" title="Lägger in påhittade kunder och affärer i alla steg">Visa exempelprojektet</button>' : ''}
+    ${EX.finns ? '<span class="tag t-info">Exempelprojektet visas</span><button id="crmExBort" class="ghost">Ta bort exemplet</button>' : ''}
+  </div>`;
+  const q = $('#crmQ', host), tr = $('#crmTr', host);
+  let t = null;
+  q.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
+    const v = q.value.trim(); if (v.length < 2) { tr.hidden = true; return; }
+    let r; try { r = await api('GET', '/sok?q=' + encodeURIComponent(v)); } catch (e) { return; }
+    const grp = (rubrik, arr, rad) => arr.length ? `<div class="crmtr-g">${rubrik}</div>` + arr.map(rad).join('') : '';
+    const html = grp('Kunder', r.kunder, k => `<a data-k="${esc(k.id)}"><b>${esc(k.name)}</b> <span class="mute">${esc([k.ort, k.org_no].filter(Boolean).join(' · '))}</span></a>`)
+      + grp('Kontakter', r.kontakter, k => `<a data-k="${esc(k.customer_id)}"><b>${esc(k.name)}</b> <span class="mute">${esc(k.kund)}${k.role ? ' · ' + esc(k.role) : ''}${k.phone ? ' · ' + esc(k.phone) : ''}</span></a>`)
+      + grp('Affärer', r.affarer, d => `<a data-d="${esc(d.id)}"><b>${esc(d.title)}</b> <span class="mute">${esc(d.kund)} · ${esc(d.stage)} · ${fmt(d.value_sek)}</span></a>`)
+      + grp('Förfrågningar', r.forfragningar, f => `<a data-f="1"><b>${esc(f.projekt || f.namn)}</b> <span class="mute">${esc(f.foretag)} · ${esc(f.status)}</span></a>`);
+    tr.innerHTML = html || '<p class="mute" style="padding:8px 12px;margin:0">Inget hittades.</p>'; tr.hidden = false;
+    tr.querySelectorAll('[data-k]').forEach(a => a.onclick = () => { tr.hidden = true; openKund(a.dataset.k); });
+    tr.querySelectorAll('[data-d]').forEach(a => a.onclick = () => { tr.hidden = true; openAffar(a.dataset.d); });
+    tr.querySelectorAll('[data-f]').forEach(a => a.onclick = () => { tr.hidden = true; location.hash = 'crm-forfragningar'; });
+  }, 180); };
+  q.onkeydown = e => { if (e.key === 'Escape') { tr.hidden = true; q.blur(); } };
+  document.addEventListener('click', e => { if (!host.contains(e.target)) tr.hidden = true; });
+  if ($('#crmExempel', host)) $('#crmExempel', host).onclick = async () => {
+    const b = $('#crmExempel', host); b.disabled = true; b.textContent = 'Lägger in exemplet …';
+    try { const r = await api('POST', '/exempel'); APP.toast(`Exempelprojektet: ${r.kunder.length} kunder och ${r.affarer} affärer i alla steg.`); rita(); }
+    catch (e) { toastErr(e); b.disabled = false; b.textContent = 'Visa exempelprojektet'; }
+  };
+  if ($('#crmExBort', host)) $('#crmExBort', host).onclick = async () => {
+    if (!confirm('Ta bort exempelprojektet? Bara exemplets kunder, affärer och aktiviteter tas bort.')) return;
+    try { await api('DELETE', '/exempel'); APP.toast('Exemplet är borttaget.'); rita(); } catch (e) { toastErr(e); }
+  };
+}
+
+const TYPER = [['samtal', 'Samtal'], ['mote', 'Möte'], ['mejl', 'Mejl'], ['besok', 'Besök'], ['anteckning', 'Anteckning']];
+const TYPIKON = { samtal: '☎', mote: '👥', mejl: '✉', besok: '📍', anteckning: '✎' };
+async function loggaAktivitet(customerId, dealId, klar) {
+  let ov = null; try { ov = await api('GET', '/customers/' + customerId + '/oversikt'); } catch (e) { return toastErr(e); }
+  const v = await APP.form('Logga aktivitet · ' + ov.kund.name, [
+    { k: 'typ', l: 'Vad', t: 'select', v: 'samtal', opt: TYPER },
+    { k: 'contact_id', l: 'Med', t: 'select', opt: [['', '– ingen särskild –']].concat(ov.kontakter.map(k => [k.id, k.name + (k.role ? ' (' + k.role + ')' : '')])) },
+    { k: 'deal_id', l: 'Gäller affär', t: 'select', v: dealId || '', opt: [['', '– kunden i stort –']].concat(ov.affarer.map(d => [d.id, d.title + ' · ' + d.stage])) },
+    { k: 'text', l: 'Vad sades eller hände', t: 'textarea', req: true },
+    { k: 'utfall', l: 'Utfall', ph: 't.ex. vill ha alternativ, ringer tillbaka fredag' },
+    { k: 'uppfoljning_dagar', l: 'Följ upp om', t: 'select', v: '', opt: [['', 'ingen uppföljning'], ['1', 'i morgon'], ['3', '3 dagar'], ['7', 'en vecka'], ['14', 'två veckor'], ['30', 'en månad']] },
+  ], { spara: 'Logga' });
+  if (!v) return;
+  const body = { customer_id: customerId, typ: v.typ, text: v.text, utfall: v.utfall || '' };
+  if (v.contact_id) body.contact_id = v.contact_id;
+  if (v.deal_id) body.deal_id = v.deal_id;
+  if (v.uppfoljning_dagar) body.uppfoljning_dagar = +v.uppfoljning_dagar;
+  try { const r = await api('POST', '/activities', body); APP.toast(r.uppfoljning ? 'Loggat. Uppföljningen ligger i Att göra.' : 'Loggat.'); if (klar) klar(); }
+  catch (e) { toastErr(e); }
+}
+
+function openKund(id) { location.hash = 'crm-kund?id=' + encodeURIComponent(id); }
+const dagarTxt = n => n == null ? 'aldrig' : n === 0 ? 'i dag' : n === 1 ? 'i går' : n + ' d sedan';
+const kontaktTag = n => n == null || n >= 60 ? 'kdag k-sen' : n >= 30 ? 'kdag k-mitt' : 'kdag k-ok';
+
+// ---------- Kunder: listan ----------
+async function kunder(el) {
+  const top = document.createElement('div'); const body = document.createElement('div');
+  el.innerHTML = ''; el.append(top, body);
+  const rita = () => kunder(el);
+  crmTopp(top, rita);
+  let j, roll = await minRoll(); try { j = await api('GET', '/kundlista'); } catch (e) { return fail(body, e); }
+  const chef = ['säljchef', 'admin'].includes(roll);
+  const f = S.kf || (S.kf = { q: '', seg: '', tyst: false, sort: 'pipeline' });
+  const lista = () => {
+    let a = j.kunder.filter(k => (!f.q || (k.name + ' ' + (k.ort || '') + ' ' + (k.org_no || '')).toLowerCase().includes(f.q.toLowerCase()))
+      && (!f.seg || k.segment === f.seg) && (!f.tyst || k.dagar_sedan_kontakt == null || k.dagar_sedan_kontakt >= 60));
+    const s = { pipeline: (x, y) => y.oppen_pipeline_sek - x.oppen_pipeline_sek, vunnet: (x, y) => y.vunnet_sek - x.vunnet_sek,
+      kontakt: (x, y) => (y.dagar_sedan_kontakt ?? 1e9) - (x.dagar_sedan_kontakt ?? 1e9), namn: (x, y) => x.name.localeCompare(y.name, 'sv') }[f.sort];
+    return a.sort(s);
+  };
+  const a = lista();
+  const sum = (k) => j.kunder.reduce((s, x) => s + (x[k] || 0), 0);
+  const tysta = j.kunder.filter(k => k.affarer && (k.dagar_sedan_kontakt == null || k.dagar_sedan_kontakt >= 60)).length;
+  body.innerHTML = `<div class="head"><h2>Kunder</h2><div class="btns">
+      <button class="pri" id="nyKund">Ny kund</button>
+      ${chef ? '<button id="bDubb">Dubbletter</button><button id="bImp">Importera från Salesforce</button>' : ''}</div></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+      <div class="card kpi"><span class="v">${j.kunder.length}</span><span class="l">kunder</span></div>
+      <div class="card kpi"><span class="v">${fmt(sum('oppen_pipeline_sek'))}</span><span class="l">öppen pipeline</span></div>
+      <div class="card kpi"><span class="v">${fmt(sum('vunnet_sek'))}</span><span class="l">vunnet</span></div>
+      <div class="card kpi" style="cursor:pointer" id="kTyst"><span class="v">${tysta}</span><span class="l">ej kontaktade på 60 dagar</span></div>
+    </div>
+    <div class="card"><div class="row" style="gap:10px;flex-wrap:wrap">
+      <label>Filtrera <input id="kq" value="${esc(f.q)}" placeholder="namn, ort, org.nr"></label>
+      <label>Segment <select id="ks"><option value="">alla</option>${j.segment.map(x => `<option ${f.seg === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
+      <label>Sortera <select id="ko">${[['pipeline', 'öppen pipeline'], ['vunnet', 'vunnet'], ['kontakt', 'längst sedan kontakt'], ['namn', 'namn']].map(([v, l]) => `<option value="${v}" ${f.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label><input type="checkbox" id="kt" ${f.tyst ? 'checked' : ''}> Bara ej kontaktade på 60 dagar</label>
+      <span class="mute">${a.length} av ${j.kunder.length}</span></div></div>
+    <div id="dubbBox"></div>
+    ${a.length ? `<div class="card scroll" style="padding:0"><table class="stack"><thead><tr><th>Kund</th><th>Segment</th><th>Ort</th><th>Ansvarig</th><th class="r">Affärer</th><th class="r">Öppen pipeline</th><th class="r">Vunnet</th><th class="r">Hitrate</th><th>Senast kontakt</th><th></th></tr></thead><tbody>
+      ${a.map(k => `<tr data-k="${esc(k.id)}" style="cursor:pointer"><td><b>${esc(k.name)}</b>${k.exempel ? ' <span class="tag">exempel</span>' : ''}<div class="small mute">${k.kontakter} kontakter${k.org_no ? ' · ' + esc(k.org_no) : ''}</div></td>
+        <td>${esc(k.segment || '–')}</td><td>${esc(k.ort || '–')}</td><td>${esc(k.ansvarig || '–')}</td><td class="r">${k.affarer}</td>
+        <td class="r">${fmt(k.oppen_pipeline_sek)}</td><td class="r">${fmt(k.vunnet_sek)}</td><td class="r">${k.hitrate_procent == null ? '–' : k.hitrate_procent + ' %'}</td>
+        <td><span class="${kontaktTag(k.dagar_sedan_kontakt)}">${dagarTxt(k.dagar_sedan_kontakt)}</span></td>
+        <td><button data-akt="${esc(k.id)}" title="Logga samtal, möte, mejl eller besök">Logga</button></td></tr>`).join('')}
+    </tbody></table></div>` : `<div class="card"><p class="mute">${j.kunder.length ? 'Inga kunder matchar filtret.' : 'Inga kunder ännu. Lägg upp en med <b>Ny kund</b>, importera från Salesforce, eller tryck <b>Visa exempelprojektet</b> ovanför för att se hur det ser ut.'}</p></div>`}`;
+  $('#kq', body).oninput = e => { f.q = e.target.value; kunder(el).then(() => { const i = $('#kq', el); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }); };
+  $('#ks', body).onchange = e => { f.seg = e.target.value; rita(); };
+  $('#ko', body).onchange = e => { f.sort = e.target.value; rita(); };
+  $('#kt', body).onchange = e => { f.tyst = e.target.checked; rita(); };
+  $('#kTyst', body).onclick = () => { f.tyst = true; f.sort = 'pipeline'; rita(); };
+  body.querySelectorAll('tr[data-k]').forEach(r => r.onclick = e => { if (!e.target.closest('button')) openKund(r.dataset.k); });
+  body.querySelectorAll('[data-akt]').forEach(b => b.onclick = () => loggaAktivitet(b.dataset.akt, null, rita));
+  $('#nyKund', body).onclick = async () => {
+    const v = await APP.form('Ny kund', [
+      { k: 'name', l: 'Företagsnamn', req: true },
+      { k: 'org_no', l: 'Organisationsnummer', ph: '556677-8899' },
+      { k: 'motor_customer_id', l: 'Kundnummer hos Dahl', hint: 'Knyter kunden till rabattmatrisen i KAM.' },
+      { k: 'segment', l: 'Segment', t: 'select', opt: [['', '–']].concat(j.segment.map(x => [x, x])) },
+      { k: 'ort', l: 'Ort' },
+    ], { spara: 'Skapa kund' });
+    if (!v) return;
+    // dubblettkoll innan kunden läggs upp
+    const lik = j.kunder.filter(k => normNamn(k.name) === normNamn(v.name) || (v.org_no && k.org_no && k.org_no.replace(/\D/g, '') === v.org_no.replace(/\D/g, '')));
+    if (lik.length && !confirm(`${lik.map(k => k.name).join(', ')} finns redan. Lägga upp ${v.name} ändå?`)) return;
+    try { const c = await api('POST', '/customers', { name: v.name, org_no: v.org_no, motor_customer_id: v.motor_customer_id });
+      if ((v.segment || v.ort) && c && c.id) await api('PUT', '/customers/' + c.id + '/kort', { segment: v.segment, ort: v.ort });
+      APP.toast('Kunden ' + v.name + ' är upplagd.'); rita(); }
+    catch (e) { toastErr(e); }
+  };
+  if ($('#bDubb', body)) $('#bDubb', body).onclick = () => visaDubbletter($('#dubbBox', body), rita);
+  if ($('#bImp', body)) $('#bImp', body).onclick = () => importDialog(rita);
+}
+const normNamn = n => String(n || '').toLowerCase().replace(/\b(ab|aktiebolag|hb|kb|handelsbolag|publ)\b/g, ' ').replace(/[^0-9a-zåäöéü]/g, '');
+
+async function visaDubbletter(box, rita) {
+  let g; try { g = await api('GET', '/dubbletter'); } catch (e) { return toastErr(e); }
+  if (!g.length) { box.innerHTML = '<div class="card"><p class="mute" style="margin:0">Inga dubbletter: inga kunder delar organisationsnummer eller namn.</p></div>'; return; }
+  box.innerHTML = `<div class="card"><h3>Möjliga dubbletter <span class="badge">${g.length}</span></h3><p class="small mute">Välj vilken kund som ska behållas. Kontakter, affärer, offerter och aktiviteter flyttas dit, och dubbletten tas bort.</p>
+    ${g.map((x, i) => `<div style="padding:10px 0;border-top:1px solid var(--hair)"><div class="small mute">${esc(x.grund)}</div>
+      ${x.kunder.map(k => `<div class="row" style="gap:8px;align-items:center;padding:3px 0"><b>${esc(k.name)}</b><span class="mute">${esc(k.org_no || '')} ${esc(k.ort || '')} · ${k.affarer} affärer · ${k.kontakter} kontakter</span>
+        <button data-behall="${i}" data-id="${esc(k.id)}">Behåll denna</button></div>`).join('')}</div>`).join('')}</div>`;
+  box.querySelectorAll('[data-behall]').forEach(b => b.onclick = async () => {
+    const grp = g[+b.dataset.behall]; const andra = grp.kunder.filter(k => k.id !== b.dataset.id);
+    if (!confirm(`Slå ihop ${andra.map(k => k.name).join(', ')} med ${grp.kunder.find(k => k.id === b.dataset.id).name}?`)) return;
+    try { for (const k of andra) await api('POST', '/customers/' + b.dataset.id + '/sla-ihop', { fran_id: k.id }); APP.toast('Ihopslaget.'); rita(); }
+    catch (e) { toastErr(e); }
+  });
+}
+
+function importDialog(rita) {
+  const d = document.createElement('dialog'); d.className = 'dlg';
+  d.innerHTML = `<form method="dialog"><h3>Importera från Salesforce</h3>
+    <p class="small mute">Exportera en rapport i Salesforce som CSV (Rapporter → Exportera → Detaljer, CSV). Importera i ordningen konton, kontakter, affärsmöjligheter. Kunder som redan finns (samma org.nr eller namn) används i stället för att läggas upp igen. Först en provkörning, sedan sparar du.</p>
+    <div class="dlgf"><label class="dlgr"><span>Vad filen innehåller</span><select id="impTyp"><option value="konto">Konton (kunder)</option><option value="kontakt">Kontakter</option><option value="affar">Affärsmöjligheter</option></select></label>
+    <label class="dlgr"><span>CSV-fil</span><input type="file" id="impFil" accept=".csv,text/csv"></label></div>
+    <div id="impRes" class="small"></div>
+    <div class="dlgk"><button type="button" class="ghost" id="impAv">Stäng</button><button type="button" id="impProv">Provkör</button><button type="button" class="pri" id="impSpara" disabled>Importera</button></div></form>`;
+  document.body.appendChild(d); d.showModal();
+  const kor = async (dry) => {
+    const fil = d.querySelector('#impFil').files[0]; if (!fil) { APP.toast('Välj en CSV-fil'); return; }
+    const fd = new FormData(); fd.append('typ', d.querySelector('#impTyp').value); fd.append('dry_run', dry ? 'true' : 'false'); fd.append('fil', fil);
+    const res = d.querySelector('#impRes'); res.textContent = dry ? 'Provkör …' : 'Importerar …';
+    try {
+      const r = await fetch(APP.crmBas() + '/import/salesforce', { method: 'POST', headers: APP.token ? { Authorization: 'Bearer ' + APP.token } : {}, body: fd });
+      const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Det gick inte (' + r.status + ').');
+      res.innerHTML = `<div class="card" style="margin:8px 0"><b>${dry ? 'Provkörning' : 'Importerat'}:</b> ${j.rader} rader · ${j.skapade} ${dry ? 'skulle läggas upp' : 'upplagda'} · ${j.fanns_redan} fanns redan · ${j.antal_hoppade} hoppades över
+        ${j.exempel.length ? '<div class="mute">T.ex. ' + j.exempel.map(esc).join(', ') + '</div>' : ''}
+        ${j.hoppade.length ? '<div class="mute">' + j.hoppade.slice(0, 6).map(h => 'rad ' + h.rad + ': ' + esc(h.orsak)).join('<br>') + '</div>' : ''}</div>`;
+      d.querySelector('#impSpara').disabled = !dry || !j.skapade && !j.fanns_redan;
+      if (!dry) rita();
+    } catch (e) { res.innerHTML = '<p class="mute">' + esc(e.message) + '</p>'; }
+  };
+  d.querySelector('#impProv').onclick = () => kor(true);
+  d.querySelector('#impSpara').onclick = () => kor(false);
+  d.querySelector('#impFil').onchange = d.querySelector('#impTyp').onchange = () => { d.querySelector('#impSpara').disabled = true; d.querySelector('#impRes').textContent = ''; };
+  d.querySelector('#impAv').onclick = () => { d.close(); d.remove(); };
+  d.addEventListener('cancel', () => d.remove());
+}
+
+// ---------- Kundkortet ----------
+async function kundkort(el) {
+  let id = APP.hashParams().get('id');
+  const kundNamn = APP.hashParams().get('kund');      // guiden: #crm-kund?kund=Exempel Rör
+  if (!id && kundNamn) {
+    const hitta = async () => (await api('GET', '/kundlista')).kunder.find(x => x.name.toLowerCase().startsWith(kundNamn.toLowerCase()));
+    try { let k = await hitta(); if (!k) { await api('POST', '/exempel'); k = await hitta(); } if (k) { id = k.id; history.replaceState(null, '', location.pathname + location.search + '#crm-kund?id=' + k.id); } }
+    catch (e) { return fail(el, e); }
+  }
+  if (!id) { location.hash = 'crm-kunder'; return; }
+  let o, roll = await minRoll(); try { o = await api('GET', '/customers/' + id + '/oversikt'); } catch (e) { return fail(el, e); }
+  const k = o.kund, n = o.nyckeltal, rita = () => kundkort(el);
+  let folk = []; try { folk = await api('GET', '/saljare'); } catch (e) { folk = []; }
+  el.innerHTML = `<div class="head"><div><div class="small mute"><a href="#crm-kunder">← Kunder</a></div><h2>${esc(k.name)}</h2>
+      <div class="mute">${[k.segment, k.ort, k.org_no && 'org.nr ' + k.org_no, k.motor_customer_id && 'kundnr ' + k.motor_customer_id, k.ansvarig && 'ansvarig ' + k.ansvarig].filter(Boolean).map(esc).join(' · ') || 'Fyll i segment, ort och kundansvarig med Ändra kundkort.'}${k.exempel ? ' <span class="tag">exempel</span>' : ''}</div></div>
+    <div class="btns"><button class="pri" id="kAkt">Logga aktivitet</button><button id="kAffar">Ny affär</button><button id="kKontakt">Ny kontakt</button><button id="kKort">Ändra kundkort</button><button id="kKam">Öppna i KAM</button><button id="kPlan">Kundplan</button></div></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+      <div class="card kpi"><span class="v">${fmt(n.oppen_pipeline_sek)}</span><span class="l">öppen pipeline</span></div>
+      <div class="card kpi"><span class="v">${fmt(n.viktad_pipeline_sek)}</span><span class="l">viktad</span></div>
+      <div class="card kpi"><span class="v">${fmt(n.vunnet_sek)}</span><span class="l">vunnet (${n.vunna} affärer)</span></div>
+      <div class="card kpi"><span class="v">${n.hitrate_procent == null ? '–' : n.hitrate_procent + ' %'}</span><span class="l">hitrate (${n.vunna} av ${n.vunna + n.forlorade})</span></div>
+      <div class="card kpi"><span class="v">${dagarTxt(n.dagar_sedan_kontakt)}</span><span class="l">senaste kontakt</span></div>
+    </div>
+    <div id="planBox"></div>
+    <div class="grid" style="grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:14px;align-items:start">
+      <div>
+        <div class="card"><h3>Aktiviteter <span class="badge">${o.aktiviteter.length}</span></h3>
+          ${o.aktiviteter.length ? o.aktiviteter.map(a => `<div class="akt"><span class="akt-i" title="${esc(a.typ_namn)}">${TYPIKON[a.typ] || '•'}</span><div style="flex:1;min-width:0">
+            <div><b>${esc(a.typ_namn)}</b>${a.kontakt ? ' med ' + esc(a.kontakt) : ''}${a.deal_id ? ' · <a data-open="' + esc(a.deal_id) + '">' + esc((o.affarer.find(d => d.id === a.deal_id) || {}).title || 'affären') + '</a>' : ''} <span class="mute small">${ago(a.at)}${a.av ? ' · ' + esc(a.av) : ''}</span></div>
+            <div>${esc(a.text)}</div>${a.utfall ? '<div class="small"><b>Utfall:</b> ' + esc(a.utfall) + '</div>' : ''}</div>
+            <button class="ghost small" data-delakt="${esc(a.id)}" title="Ta bort">✕</button></div>`).join('') : '<p class="mute">Inga aktiviteter ännu. Logga samtal, möten, mejl och besök så syns senaste kontakt och historiken här.</p>'}</div>
+        <div class="card"><h3>Affärer <span class="badge">${o.affarer.length}</span></h3>
+          ${o.affarer.length ? `<table class="stack"><thead><tr><th>Affär</th><th>Steg</th><th class="r">Värde</th><th>Ändrad</th></tr></thead><tbody>${o.affarer.map(d => `<tr data-open="${esc(d.id)}" style="cursor:pointer"><td><b>${esc(d.title)}</b> ${heatChip(d.heat)}${d.lost_reason ? '<div class="small mute">Förlorad: ' + esc(d.lost_reason) + '</div>' : ''}</td><td>${esc(d.stage)}</td><td class="r">${fmt(d.value_sek)}</td><td class="mute">${ago(d.updated_at)}</td></tr>`).join('')}</tbody></table>` : '<p class="mute">Inga affärer.</p>'}</div>
+      </div>
+      <div>
+        <div class="card"><h3>Kontakter <span class="badge">${o.kontakter.length}</span></h3>
+          ${o.kontakter.length ? o.kontakter.map(c => `<div style="padding:8px 0;border-bottom:1px solid var(--hair)"><b>${esc(c.name)}</b>${c.role ? ' <span class="mute">' + esc(c.role) + '</span>' : ''}
+            <div class="small">${c.phone ? '<a href="tel:' + esc(c.phone.replace(/\s/g, '')) + '">' + esc(c.phone) + '</a>' : ''}${c.phone && c.email ? ' · ' : ''}${c.email ? '<a href="mailto:' + esc(c.email) + '">' + esc(c.email) + '</a>' : ''}</div>
+            <div class="btns" style="margin-top:4px"><button class="small" data-ring="${esc(c.id)}">Logga samtal</button><button class="small ghost" data-exp="${esc(c.id)}">Exportera</button><button class="small ghost" data-del="${esc(c.id)}">Radera</button></div></div>`).join('') : '<p class="mute">Inga kontakter.</p>'}</div>
+        <div class="card"><h3>Öppna uppgifter <span class="badge">${o.uppgifter.length}</span></h3>
+          ${o.uppgifter.length ? o.uppgifter.map(t => `<div style="padding:6px 0"><label><input type="checkbox" data-task="${esc(t.id)}"> ${esc(t.title)}</label> <span class="small mute">${t.due_at ? new Date(t.due_at).toLocaleDateString('sv-SE') : ''}${t.affar ? ' · ' + esc(t.affar) : ''}</span></div>`).join('') : '<p class="mute">Inga öppna uppgifter.</p>'}</div>
+        <div class="card"><h3>Varför vi förlorar</h3>
+          ${o.forlustorsaker.length ? o.forlustorsaker.map(x => `<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(orsakNamn(x.orsak))}</span><b>${x.antal}</b></div>`).join('') + '<p class="small mute">Förlorade affärer och förlorade positioner.</p>' : '<p class="mute">Inget förlorat hos kunden.</p>'}</div>
+        <div class="card"><h3>Anteckning</h3><p style="white-space:pre-wrap;margin:0">${k.anteckning ? esc(k.anteckning) : '<span class="mute">Ingen anteckning.</span>'}</p></div>
+      </div>
+    </div>`;
+  el.querySelectorAll('[data-open]').forEach(x => x.onclick = () => openAffar(x.dataset.open));
+  $('#kAkt', el).onclick = () => loggaAktivitet(k.id, null, rita);
+  el.querySelectorAll('[data-ring]').forEach(b => b.onclick = async () => {
+    const v = await APP.form('Samtal med ' + o.kontakter.find(c => c.id === b.dataset.ring).name, [
+      { k: 'text', l: 'Vad sades', t: 'textarea', req: true }, { k: 'utfall', l: 'Utfall' },
+      { k: 'uppfoljning_dagar', l: 'Följ upp om', t: 'select', opt: [['', 'ingen uppföljning'], ['1', 'i morgon'], ['3', '3 dagar'], ['7', 'en vecka'], ['14', 'två veckor']] }], { spara: 'Logga' });
+    if (!v) return;
+    try { await api('POST', '/activities', { customer_id: k.id, contact_id: b.dataset.ring, typ: 'samtal', text: v.text, utfall: v.utfall || '', ...(v.uppfoljning_dagar ? { uppfoljning_dagar: +v.uppfoljning_dagar } : {}) }); rita(); } catch (e) { toastErr(e); }
+  });
+  el.querySelectorAll('[data-delakt]').forEach(b => b.onclick = async () => { if (!confirm('Ta bort aktiviteten?')) return; try { await api('DELETE', '/activities/' + b.dataset.delakt); rita(); } catch (e) { toastErr(e); } });
+  el.querySelectorAll('[data-task]').forEach(x => x.onchange = async () => { try { await api('PATCH', '/tasks/' + x.dataset.task, { done: true }); rita(); } catch (e) { toastErr(e); } });
+  $('#kAffar', el).onclick = async () => {
+    const v = await APP.form('Ny affär hos ' + k.name, [
+      { k: 'title', l: 'Affärens namn', req: true, ph: 't.ex. Kv. Linden etapp 2' },
+      { k: 'scope', l: 'Omfattning', t: 'select', opt: [['', '–'], ['VVS', 'VVS'], ['Badrum', 'Badrum'], ['Prefab avlopp', 'Prefab avlopp'], ['Smart Hangers', 'Smart Hangers']] },
+      { k: 'value_sek', l: 'Värde (kr)', t: 'number', v: 0 },
+      { k: 'heat', l: 'Värme', t: 'select', v: 'kall', opt: [['kall', 'Kall'], ['ljummen', 'Ljummen'], ['het', 'Het']] }], { spara: 'Skapa affär' });
+    if (!v) return;
+    try { const d = await api('POST', '/deals', { title: v.title, customer: k.name, scope: v.scope || '', value_sek: v.value_sek || 0, heat: v.heat }); openAffar(d.id); } catch (e) { toastErr(e); }
+  };
+  $('#kKontakt', el).onclick = async () => {
+    const v = await APP.form('Ny kontaktperson', [{ k: 'name', l: 'Namn', req: true }, { k: 'role', l: 'Roll', ph: 'Inköp, projektledare …' }, { k: 'email', l: 'E-post' }, { k: 'phone', l: 'Telefon' }], { spara: 'Lägg till' });
+    if (!v) return;
+    if (v.email && o.kontakter.some(c => c.email && c.email.toLowerCase() === v.email.toLowerCase())) { APP.toast(v.email + ' finns redan som kontakt hos kunden.'); return; }
+    try { await api('POST', '/customers/' + k.id + '/contacts', v); rita(); } catch (e) { toastErr(e); }
+  };
+  $('#kKort', el).onclick = async () => {
+    const v = await APP.form('Ändra kundkort', [
+      { k: 'name', l: 'Företagsnamn', req: true, v: k.name }, { k: 'org_no', l: 'Organisationsnummer', v: k.org_no },
+      { k: 'motor_customer_id', l: 'Kundnummer hos Dahl', v: k.motor_customer_id },
+      { k: 'segment', l: 'Segment', t: 'select', v: k.segment, opt: [['', '–']].concat(o.segment.map(x => [x, x])) },
+      { k: 'ort', l: 'Ort', v: k.ort },
+      { k: 'ansvarig_id', l: 'Kundansvarig', t: 'select', v: k.ansvarig_id, opt: [['', '–']].concat(folk.map(p => [p.id, p.name])) },
+      { k: 'anteckning', l: 'Anteckning', t: 'textarea', v: k.anteckning }]);
+    if (!v) return;
+    try { await api('PATCH', '/customers/' + k.id, { name: v.name, org_no: v.org_no, motor_customer_id: v.motor_customer_id });
+      await api('PUT', '/customers/' + k.id + '/kort', { segment: v.segment, ort: v.ort, ansvarig_id: v.ansvarig_id, anteckning: v.anteckning }); rita(); }
+    catch (e) { toastErr(e); }
+  };
+  $('#kKam', el).onclick = async () => {
+    try { const j = await api('GET', '/customers/' + k.id + '/kam'); if (j.kam_lank) location.hash = String(j.kam_lank).replace(/^#/, ''); else APP.toast('Kunden saknar kundnummer hos Dahl. Lägg in det med Ändra kundkort.'); }
+    catch (e) { toastErr(e); }
+  };
+  $('#kPlan', el).onclick = async () => {
+    const box = $('#planBox', el);
+    try { const j = await api('GET', '/customers/' + k.id + '/plan'); const d = j.data || j;
+      box.innerHTML = '<div class="card"><h3>Kundplan</h3>' + Object.entries(d).map(([a, b]) => `<div><b>${esc(a)}:</b> ${esc(String(b || '–'))}</div>`).join('')
+        + (j.saknas && j.saknas.length ? '<p class="small mute">Saknas: ' + j.saknas.map(esc).join(', ') + '</p>' : '') + '</div>';
+    } catch (e) { box.innerHTML = '<p class="mute">' + esc(e.message) + '</p>'; }
+  };
+  el.querySelectorAll('[data-exp]').forEach(b => b.onclick = async () => {
+    try { const j = await api('GET', '/contacts/' + b.dataset.exp + '/export');
+      const u = URL.createObjectURL(new Blob([JSON.stringify(j, null, 2)], { type: 'application/json' }));
+      const a = document.createElement('a'); a.href = u; a.download = 'kontakt.json'; a.click(); URL.revokeObjectURL(u);
+    } catch (e) { toastErr(e); }
+  });
+  el.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (!confirm('Radera kontaktens personuppgifter? Godkännanden anonymiseras men beloppen är kvar. Det går inte att ångra.')) return;
+    try { await api('DELETE', '/contacts/' + b.dataset.del); APP.toast('Kontakten är raderad'); rita(); } catch (e) { toastErr(e); }
+  });
+}
+
+// ---------- Kundvård ----------
+async function kundvard(el) {
+  const f = S.kvd || (S.kvd = 60);
+  let j; try { j = await api('GET', '/kundvard?dagar=' + f); } catch (e) { return fail(el, e); }
+  const rad = (k, extra) => `<tr data-k="${esc(k.id)}" style="cursor:pointer"><td><b>${esc(k.name)}</b>${k.exempel ? ' <span class="tag">exempel</span>' : ''}<div class="small mute">${esc([k.segment, k.ort, k.ansvarig].filter(Boolean).join(' · '))}</div></td>
+    <td><span class="${kontaktTag(k.dagar_sedan_kontakt)}">${dagarTxt(k.dagar_sedan_kontakt)}</span></td><td class="r">${fmt(k.oppen_pipeline_sek)}</td><td class="r">${fmt(k.vunnet_sek)}</td><td>${extra}</td>
+    <td><button data-akt="${esc(k.id)}">Logga kontakt</button></td></tr>`;
+  const tab = (arr, extra, tom) => arr.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Kund</th><th>Senast kontakt</th><th class="r">Öppen pipeline</th><th class="r">Vunnet</th><th></th><th></th></tr></thead><tbody>${arr.map(k => rad(k, extra(k))).join('')}</tbody></table></div>` : '<p class="mute">' + tom + '</p>';
+  el.innerHTML = `<div class="head"><h2>Kundvård</h2><div class="btns"><label class="row" style="gap:6px">Ingen kontakt på <select id="kvd">${[14, 30, 60, 90, 180].map(d => `<option value="${d}" ${d === f ? 'selected' : ''}>${d} dagar</option>`).join('')}</select></label></div></div>
+    <p class="mute">Vem du borde höra av dig till. De viktigaste först: mest öppet och vunnet. Logga kontakten här, så försvinner kunden från listan och syns som kontaktad på kundkortet.</p>
+    <div class="card"><h3>Inte hörda av på ${f} dagar <span class="badge">${j.utan_kontakt.length}</span></h3>${tab(j.utan_kontakt, k => k.oppen_pipeline_sek ? '<span class="tag t-warn">öppen affär</span>' : '', 'Alla kunder med affärer är kontaktade på sistone.')}</div>
+    <div class="card"><h3>Har köpt, men ingen öppen affär <span class="badge">${j.vilande.length}</span></h3><p class="small mute">Kunder som har vunna affärer men inget på gång nu: ett bra tillfälle att fråga om nästa projekt.</p>${tab(j.vilande, () => '<span class="tag t-info">nästa projekt?</span>', 'Alla kunder som köpt har något på gång.')}</div>`;
+  $('#kvd', el).onchange = e => { S.kvd = +e.target.value; kundvard(el); };
+  el.querySelectorAll('tr[data-k]').forEach(r => r.onclick = e => { if (!e.target.closest('button')) openKund(r.dataset.k); });
+  el.querySelectorAll('[data-akt]').forEach(b => b.onclick = () => loggaAktivitet(b.dataset.akt, null, () => kundvard(el)));
+}
+
 const VIEWS = { 'crm-dag': dag, 'crm-forfragningar': forfragningar, 'crm-leads': leads, 'crm-pipeline': pipeline, 'crm-affar': affarView, 'crm-kunder': kunder,
-                'crm-uppgifter': uppgifter, 'crm-rapporter': rapporter, 'crm-admin': admin };
+                'crm-kund': kundkort, 'crm-kundvard': kundvard, 'crm-uppgifter': uppgifter, 'crm-rapporter': rapporter, 'crm-admin': admin };
+// Vyerna med översikt får sökrutan och exempelprojektet överst (kunder ritar dem själv).
+const MED_TOPP = new Set(['crm-dag', 'crm-pipeline', 'crm-kundvard', 'crm-rapporter', 'crm-uppgifter', 'crm-kund', 'crm-forfragningar', 'crm-leads']);
 for (const [route, fn] of Object.entries(VIEWS)) {
-  APP.mods[route] = { render(el) { el.innerHTML = '<div class="card"><p class="mute">Läser CRM …</p></div>'; notiser(); fn(el); } };
+  APP.mods[route] = { render(el) {
+    notiser();
+    if (!MED_TOPP.has(route)) { el.innerHTML = '<div class="card"><p class="mute">Läser CRM …</p></div>'; fn(el); return; }
+    el.innerHTML = '<div class="crm-topp"></div><div class="crm-vy"><div class="card"><p class="mute">Läser CRM …</p></div></div>';
+    const top = el.querySelector('.crm-topp'), vy = el.querySelector('.crm-vy');
+    const forst = APP.hashParams().get('exempel') === 'crmExempel' ? exStatus().then(f => f === false ? api('POST', '/exempel').catch(() => null) : null) : Promise.resolve();
+    forst.then(() => { if (APP.hashParams().get('exempel')) try { history.replaceState(null, '', location.pathname + location.search + '#' + route); } catch (e) { /* fil-url */ }
+      crmTopp(top, () => APP.mods[route].render(el)); fn(vy); });
+  } };
 }
 }

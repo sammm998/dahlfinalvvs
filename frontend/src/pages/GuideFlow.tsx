@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { t as tr } from "../i18n";
-import { EXAMPLE_TOUR, LANES, type FlowStep } from "./guideFlow";
+import { EXAMPLE_TOUR, LANES, TOOLS, type FlowStep } from "./guideFlow";
 
 /* Guiden: hela flödet från förfrågan till hitrate, som på flödesbilden, med var varje steg görs här och ett
  * exempel att öppna. Överst en karta över alla steg i sina fyra delar; ett klick på ett steg rullar till
@@ -79,6 +79,30 @@ export default function GuideFlowPage() {
             </li>
           ))}
         </ol>
+      </section>
+
+      <section className="gf-tools">
+        <div className="gf-sechead">
+          <h2>{tr("Alla delar i plattformen")}</h2>
+          <p className="muted">{tr("Varje del med vad den gör och ett exempel. Exemplen är påhittade: ett hus som PDF-ritning och IFC-modell, och kunder och affärer i CRM. CRM-exemplet tas bort med Ta bort exemplet överst i CRM.")}</p>
+        </div>
+        {[...new Set(TOOLS.map(x => x.grupp))].map(g => (
+          <div key={g} className="gf-toolgrp">
+            <h3>{tr(g)}</h3>
+            <div className="gf-toolgrid">
+              {TOOLS.filter(x => x.grupp === g).map(x => (
+                <article key={x.title} className="gf-tool">
+                  <b>{tr(x.title)}</b>
+                  <p>{tr(x.text)}</p>
+                  <div className="gf-actions">
+                    <Link className="gf-btn pri" to={x.to}>{tr("Öppna")}</Link>
+                    {x.exempel && <Link className="gf-btn" to={x.exempel.to}>{tr(x.exempel.label)}</Link>}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        ))}
       </section>
 
       {LANES.map(l => (

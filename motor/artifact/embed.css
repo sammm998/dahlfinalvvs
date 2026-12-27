@@ -110,3 +110,18 @@ html.embed td{border-color:var(--hair)!important}
 html.embed .tabs{max-width:100%;overflow-x:auto;scrollbar-width:none}
 html.embed .tabs::-webkit-scrollbar{display:none}
 html.embed .tabs button,html.embed .tabs a{flex:none;white-space:nowrap}
+
+/* CRM: sökrutan och exempelprojektet överst, och aktivitetslistan på kundkortet */
+.crmtopp{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
+.crmsok{position:relative;flex:1 1 320px;max-width:560px}
+.crmsok input{width:100%;box-sizing:border-box}
+.crmtr{position:absolute;z-index:40;left:0;right:0;top:calc(100% + 4px);background:var(--card,#fff);border:1px solid var(--line,#dfe3ea);border-radius:12px;box-shadow:0 14px 40px rgba(15,23,42,.16);max-height:420px;overflow:auto;padding:4px 0}
+.crmtr-g{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute,#667085);padding:8px 12px 2px}
+.crmtr a{display:block;padding:7px 12px;cursor:pointer;color:inherit;text-decoration:none}
+.crmtr a:hover{background:rgba(0,61,122,.07)}
+.akt{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--hair,#eef0f3)}
+.akt:last-child{border-bottom:0}
+.akt-i{flex:0 0 30px;height:30px;border-radius:50%;display:grid;place-items:center;background:rgba(0,61,122,.08);font-size:14px}
+.akt a{cursor:pointer}
+.kdag{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+.kdag.k-ok{background:#e7f6ee;color:#11683a}.kdag.k-mitt{background:#eaf1fb;color:#003d7a}.kdag.k-sen{background:#fdf0e4;color:#9a4a00}
