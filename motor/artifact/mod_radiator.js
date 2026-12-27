@@ -20,13 +20,14 @@ const sgn = v => v == null ? '–' : (v > 0 ? '+' : '') + nf0.format(v);
 
 // ---------------- Underlag in ----------------
 // Kolumner hittas på rubriken; finns ingen rubrik läses raden som text och antalet tas ur raden.
-const HDR = { text: /benämn|modell|beskriv|artikel(?!nr)|produkt|text/i, qty: /^antal|^st$|kvant|qty|^ant$/i, plac: /placer|plan|rum|våning|hus/i, pris: /pris/i, artnr: /artikelnr|art\.?nr|rsk|kundens artikel/i, eff: /effekt|^watt$|^w$/i, tp: /temp|program/i, id: /^id$|test-id|pos|rad/i };
+const HDR = { text: /benämn|modell|beskriv|artikel(?!\s*n)|produkt|text/i, qty: /^antal|^st$|kvant|qty|^ant$/i, plac: /placer|plan|rum|våning|hus/i, pris: /pris/i, artnr: /artikel\s*n(?:r|ummer)|art\.?nr|rsk|kundens artikel/i, eff: /effekt|^watt$|^w$/i, tp: /temp|program/i, id: /^id$|test-id|pos|rad/i };
 function rowsFromTable(aoa, file, sheet) {
   const out = []; if (!aoa || !aoa.length) return out;
   let h = -1, col = {};
   for (let i = 0; i < Math.min(15, aoa.length); i++) {
     const r = aoa[i].map(c => String(c ?? '')); const c = {};
     r.forEach((v, j) => { for (const [k, rx] of Object.entries(HDR)) if (c[k] == null && rx.test(v.trim()) && !(k === 'artnr' && /altech/i.test(v))) c[k] = j; });
+    const ben = r.findIndex(v => /benämn|beskriv/i.test(v)); if (ben >= 0) c.text = ben;
     if (c.text != null && (c.qty != null || c.plac != null)) { h = i; col = c; break; }
   }
   // en förteckning utan antalskolumn (sortimentslista, jämförelse): rubrikraden finns ändå, och varje rad är en radiator.

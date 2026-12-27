@@ -195,6 +195,12 @@ async function lasUnderlag(files, st, el) {
   }
   for (const f of files) {
     try {
+      if (/\.dxf$/i.test(f.name) && window.DXFREAD) {
+        st.textContent = f.name + ' – läser DXF och följer rören';
+        const pg = DXFREAD.parse(await f.text()); const sc = pg.scaleInfo.scale; const mk = PIPEMARK.mark(pg, sc, {}, null);
+        S.underlag.push({ namn: f.name.replace(/\.dxf$/i, ''), skala: sc, skalaKalla: 'DXF-modell i verklig storlek', skrafferat: null, spill: spillUr(mk), ror: (mk.rows || []).length, segment: segmentUr(mk, sc) });
+        continue;
+      }
       const doc = await APP.openPdf(f);
       for (let i = 1; i <= doc.numPages; i++) {
         const vart = f.name + ': blad ' + i + '/' + doc.numPages;
@@ -257,7 +263,7 @@ function underlagView(T, el) {
     <p class="small mute">Ritningen läses med samma kedja som mängdningen: skalan kalibreras ur ritningens egna mått,
     beteckningar som är ritade streck läses som text, och rör inne i skrafferade ytor räknas inte - de är konstruktion.
     Av allt som hittas behålls spillvattenstråken, för det är de som blir grodor.</p>
-    <div id="dzA" class="drop"><b>Släpp ritningen här</b><div class="small mute">PDF med vektorinnehåll</div></div>
+    <div id="dzA" class="drop"><b>Släpp ritningen här</b><div class="small mute">PDF med vektorinnehåll eller konsultens DXF</div></div>
     <div id="dzAs" class="small mute" style="margin-top:8px"></div>
   </div>
 
@@ -287,7 +293,7 @@ function underlagView(T, el) {
 
   $('#fProj', T).onchange = e => { S.forfragan.projekt = e.target.value.trim(); persist(); };
   $('#fKund', T).onchange = e => { S.forfragan.kund = e.target.value.trim(); persist(); };
-  APP.dropzone($('#dzA', T), '.pdf', files => lasUnderlag(files, $('#dzAs', T), el));
+  APP.dropzone($('#dzA', T), '.pdf,.dxf', files => lasUnderlag(files, $('#dzAs', T), el));
   T.querySelectorAll('[data-bort]').forEach(b => b.onclick = () => {
     S.underlag.splice(+b.dataset.bort, 1); persist(); AV.render(el);
   });

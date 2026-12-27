@@ -99,11 +99,11 @@ function makeMats(T) {
 function pipeMat(t) {
   t = String(t || '').toUpperCase();
   const code = (/^[A-ZÅÄÖ]{1,4}\d{0,3}-([A-Z])\d{1,3}-/.exec(t) || [])[1];
-  if (code === 'K' || /KOPPAR|COPPER|\bCU\b/.test(t)) return 'koppar';
+  if (code === 'K' || /KOPPAR|COPPER|\bCU\b|EN\s?1057|R290/.test(t)) return 'koppar';
   if (/ROSTFRI|STAINLESS|INOX|\b1\.4\d{3}/.test(t)) return 'rostfritt';
   if (/SPRINK|\bSPR\b/.test(t)) return 'sprinkler';
   if (code === 'S' || code === 'R' || /STÅL|STEEL|MAPRESS|GALV|C-STÅL/.test(t)) return 'stal';
-  if (/PEX|\bPE-X|ALUPEX|KOMPOSIT/.test(t)) return 'pex';
+  if (/PEX|\bPE-X|ALUPEX|KOMPOSIT|\bPAL\b/.test(t)) return 'pex';
   if (code && /[PXE]/.test(code) || /\bPP\b|PLAST|PVC|\bPE\b|SPILL|AVLOPP|DAG/.test(t)) return 'pp';
   return 'stal';
 }

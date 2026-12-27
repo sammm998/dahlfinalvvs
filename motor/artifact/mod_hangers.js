@@ -255,8 +255,19 @@ function demoModels() {
 
 // ---------------- motor ----------------
 const lvlKey = n => (/(\d{1,2})(?!.*\d)/.exec(n || '') || [])[1] ? String(+(/(\d{1,2})(?!.*\d)/.exec(n)[1])).padStart(2, '0') : (n || '?');
-function famOf(sys, bsab) {
+// systemets namn i modellen avgör först (t.ex. "Tappvatten KV VV VVC", "Kondensat, från kylanl.") – BSAB-numret
+// används olika av olika konsulter (52/53 för tappvatten/spillvatten förekommer åt båda hållen)
+function famByName(t) { t = String(t || '').toLowerCase(); if (!t) return null;
+  if (/spill|dagvatten|kondens|avlopp|dränering|fettavsk|tömning/.test(t)) return 'Spillvatten';
+  if (/sprinkler|\bgas\b/.test(t)) return 'Spärrat';
+  if (/tappvatten|kallvatten|varmvatten|cirkulation|\bkv\b|\bvvc?\b/.test(t)) return 'Tappvatten';
+  if (/kyl|köldbär|fjärrkyla/.test(t)) return 'Kyla';
+  if (/värme|radiator|fjärrvärme/.test(t)) return 'Värme';
+  return null; }
+function famOf(sys, bsab, sysName) {
   const sp = S.sys[sys]; if (sp && sp.fam) return sp.fam; const F = S.par.familjer;
+  const byName = famByName(String(sysName || '').replace(/^[^"]*"/, '')); if (byName && F.some(f => f.fam === byName)) return byName;
+  const p0 = PRE(sys); for (const f of F) for (const x of String(f.prefix).toUpperCase().split(/[\s,;]+/).filter(Boolean)) if (x === p0) return f.fam;
   if (bsab) { const b = String(bsab).replace(/\D/g, '').slice(0, 2); const f = F.find(f => f.bsab && f.bsab === b); if (f) return f.fam; }
   const p = PRE(sys); let best = null; for (const f of F) for (const x of String(f.prefix).toUpperCase().split(/[\s,;]+/).filter(Boolean)) if (x === p) best = f.fam;
   return best;
@@ -289,7 +300,8 @@ const CODES = {
   V18: ['STOPP', 'Stöd redan modellerade', 'Modellen innehåller redan stöd (t.ex. MagiCAD Supports). Smart Hangers lägger aldrig egna stöd ovanpå befintliga.', 'Välj om de modellerade stöden ska läsas in eller ersättas, eller exportera modellen utan stöd.'],
   V19: ['INFO', 'HD/F-bjälklag', 'Bjälklaget är håldäck (HD/F). Infästningens läge flyttas så att spännlinorna undviks.', 'Kontrollera spännlinornas läge mot elementritningen innan borrning.'],
   V20: ['VARNING', 'Fri väg – takjärnet skär ett hinder', 'Takjärnet skär en balk, kanal eller kabelstege som går lägre än underkant bjälklag. Proxies räknas som hinder.', 'Flytta hangern längs stråket, dela gatan eller välj annan infästning.'],
-  V21: ['INFO', 'Höjd i BIP avviker från geometrin', 'CenterElevation + våningsnivå stämmer inte med rörets geometri i modellen.', 'Kontrollera våningsnivån i V-modellen (nollan är A-modellens).']
+  V21: ['INFO', 'Höjd i BIP avviker från geometrin', 'CenterElevation + våningsnivå stämmer inte med rörets geometri i modellen.', 'Kontrollera våningsnivån i V-modellen (nollan är A-modellens).'],
+  V22: ['INFO', 'Våningsnivåer härledda', 'V-modellens våningar skiljer inte rörens höjder åt (en våning för hela huset, eller alla våningar på samma nivå). Nivåerna har härletts ur K-modellens bjälklag, eller ur rörens höjder när K saknas.', 'Kontrollera nivåindelningen under UK bjälklag; be gärna konsulten exportera V-modellen med riktiga våningar.']
 };
 H.CODES = CODES;
 
@@ -308,8 +320,32 @@ function buildIndex(models) {
   find.hits = hits; return find;
 }
 
+// Våningsnivåer ur geometrin när V-modellens våningar inte skiljer rörens höjder åt (t.ex. en enda våning
+// för hela huset, eller alla våningar på nivå 0). Rören knyts till bjälklaget närmast ovanför i K/KP;
+// utan K grupperas liggande rör efter höjd. Hangerns plan blir då "Nivå NN" räknat nerifrån.
+function virtLevels(models, vsM) {
+  const pipes = vsM.flatMap(m => m.pipes); if (!pipes.length) return null;
+  const hor = pipes.filter(p => Math.abs(p.p1[2] - p.p0[2]) < 200).map(p => (p.p0[2] + p.p1[2]) / 2).sort((a, b) => a - b);
+  if (!hor.length || hor[hor.length - 1] - hor[0] < 4000) return null;
+  const elevs = new Set(vsM.flatMap(m => (m.storeys || []).map(s => Math.round(s.elev / 100))));
+  if (elevs.size >= 2) { // riktiga våningar finns: använd dem om de faktiskt delar rören i flera nivåer
+    const used = new Set(pipes.map(p => p.storey)); if (used.size >= 2) return null; }
+  const cluster = (vals, gap, minN) => { const g = []; let cur = null; for (const v of vals) { if (cur && v - cur[cur.length - 1] <= gap) cur.push(v); else { cur = [v]; g.push(cur); } } return g.filter(c => c.length >= minN).map(c => c[c.length >> 1]); };
+  const uks = models.filter(m => m.kind === 'K').flatMap(m => (m.slabs || []).filter(s => (s.bb[3] - s.bb[0]) * (s.bb[4] - s.bb[1]) > 2e6).map(s => s.bb[2])).sort((a, b) => a - b);
+  let lv = uks.length ? cluster(uks, 400, 3) : []; let src;
+  if (lv.length >= 2) {
+    src = 'Våningarna i V-modellen skiljer inte rörens höjder åt – ' + lv.length + ' nivåer härledda ur K-modellens bjälklag (UK)';
+    const named = lv.map((z, i) => ({ id: 'VL' + (i + 1), key: String(i + 1).padStart(2, '0'), name: 'Nivå ' + String(i + 1).padStart(2, '0') + ' (UK bjälklag +' + (z / 1000).toFixed(1).replace('.', ',') + ' m)', elev: i ? lv[i - 1] : 0, uk: z }));
+    return { src, levels: named, of: p => { const top = Math.max(p.p0[2], p.p1[2]) + (p.od || 0) / 2; return named.find(l => l.uk >= top - 50) || named[named.length - 1]; } };
+  }
+  lv = cluster(hor, 1200, 5); if (lv.length < 2) return null;
+  src = 'Våningarna i V-modellen skiljer inte rörens höjder åt och K saknas – ' + lv.length + ' rörnivåer grupperade efter höjd';
+  const named = lv.map((z, i) => ({ id: 'VL' + (i + 1), key: String(i + 1).padStart(2, '0'), name: 'Rörnivå ' + String(i + 1).padStart(2, '0') + ' (+' + (z / 1000).toFixed(1).replace('.', ',') + ' m)', elev: z, z }));
+  return { src, levels: named, of: p => { const zc = (p.p0[2] + p.p1[2]) / 2; return named.reduce((b, l) => Math.abs(l.z - zc) < Math.abs(b.z - zc) ? l : b, named[0]); } };
+}
+H.virtLevels = virtLevels;
 function compute(models, ukLegacy) {
-  const P = S.par; const res = { hangers: [], strak: [], runs: 0, skipped: [], reasons: [], flags: {}, forslag: [], perSys: {}, systems: {}, plans: [] };
+  const P = S.par; const res = { hangers: [], strak: [], runs: 0, skipped: [], reasons: [], flags: {}, forslag: [], perSys: {}, systems: {}, plans: [], lev: [] };
   const flag = (k, id, extra) => { const f = res.flags[k] || (res.flags[k] = { k, lvl: CODES[k][0], title: CODES[k][1], text: CODES[k][2], action: CODES[k][3], ids: [], extra: [] }); if (id) f.ids.push(id); if (extra) f.extra.push(extra); };
   const vsM = models.filter(m => m.pipes && m.pipes.length && !/^(VENT|EL|SPR)$/.test(m.kind)); if (!vsM.length) { flag('V1'); res.reasons.push(CODES.V1[2]); return res; }
   if (ukLegacy) for (const [k, v] of Object.entries(ukLegacy)) if (!(k in S.ukMan) && typeof v === 'number') S.ukMan[k] = { uk: v };
@@ -319,10 +355,11 @@ function compute(models, ukLegacy) {
   models.forEach(m => { (m.dupGuid || []).forEach(g => flag('V16', null, m.name + ': ' + g)); if (m.supports) flag('V18', null, m.name + ': ' + m.supports + ' stöd'); });
   const findUK = buildIndex(models);
   // rör: familj, system, omfattning
-  const all = []; vsM.forEach(m => m.pipes.forEach(p => { const st = (m.storeys || []).find(s => s.id === p.storey) || (m.storeys || []).filter(s => s.elev <= Math.min(p.p0[2], p.p1[2]) + 50).slice(-1)[0];
-    const fam = famOf(p.sys, p.bsab); const si = sysInfo(p.sys); all.push(Object.assign({}, p, { od: p.od || p.dn || 22, plan: lvlKey(st ? st.name : '?'), planNamn: st ? st.name : 'Okänd nivå', elev: st ? st.elev : 0, fam, si, bort: !si.scope }));
+  const VL = virtLevels(models, vsM); if (VL) flag('V22', null, VL.src);
+  const all = []; vsM.forEach(m => m.pipes.forEach(p => { const st = VL ? VL.of(p) : (m.storeys || []).find(s => s.id === p.storey) || (m.storeys || []).filter(s => s.elev <= Math.min(p.p0[2], p.p1[2]) + 50).slice(-1)[0];
+    const fam = famOf(p.sys, p.bsab, p.sysType); const si = sysInfo(p.sys); all.push(Object.assign({}, p, { od: p.od || p.dn || 22, plan: st && st.key ? st.key : lvlKey(st ? st.name : '?'), planNamn: st ? st.name : 'Okänd nivå', elev: st ? st.elev : 0, fam, si, bort: !si.scope }));
     if (p.conflict) flag('V15', null, p.conflict);
-    if (p.ce != null && st) { const zg = (p.p0[2] + p.p1[2]) / 2; if (Math.abs(st.elev + p.ce - zg) > 30) flag('V21', null, (p.guid || p.id) + ': ' + Math.round(st.elev + p.ce) + ' ≠ ' + Math.round(zg) + ' mm'); }
+    if (p.ce != null && st && !VL) { const zg = (p.p0[2] + p.p1[2]) / 2; if (Math.abs(st.elev + p.ce - zg) > 30) flag('V21', null, (p.guid || p.id) + ': ' + Math.round(st.elev + p.ce) + ' ≠ ' + Math.round(zg) + ' mm'); }
     const sy = res.systems[p.sys] || (res.systems[p.sys] = { sys: p.sys, fam, n: 0, m: 0, mat: new Set(), isol: p.isol, sugg: suggestSvep(fam, p.isol) }); sy.n++; sy.m += Math.hypot(p.p1[0] - p.p0[0], p.p1[1] - p.p0[1], p.p1[2] - p.p0[2]) / 1000; sy.mat.add(p.mat); }));
   Object.values(res.systems).forEach(s => { if (!s.fam) flag('V11', null, s.sys); if (s.sugg && sysInfo(s.sys).svep !== s.sugg) flag('V13', null, s.sys + ' → ' + SVEPNAMN[s.sugg]); });
   const horiz = all.filter(p => { const L = Math.hypot(p.p1[0] - p.p0[0], p.p1[1] - p.p0[1]); return L > 500 && Math.abs(p.p1[2] - p.p0[2]) / L < 0.05; });
@@ -489,6 +526,7 @@ const lvlTag = l => tag(l === 'STOPP' ? 't-bad' : l === 'VARNING' ? 't-warn' : '
 let RES = null, RESKEY = '';
 const dirty = () => { RES = null; };
 function result() { const key = S.models.map(m => m.name).join('|') + JSON.stringify([S.par, S.sys, S.ukMan, S.dec, S.ex || {}]); if (!RES || key !== RESKEY) { RES = compute(S.models); RESKEY = key; } return RES; }
+H.result = () => result();
 const visSys = s => sysInfo(s).vis;
 function filtered(res, opt = {}) { const f = S.filt; const q = (f.q || '').trim().toUpperCase();
   return res.hangers.filter(h => (opt.bort || !h.bort) && (!f.plan || h.plan === f.plan) && (!f.strak || h.strakKey === f.strak) && (!f.sys || h.rr.some(r => r.sys === f.sys)) && (!q || h.id.toUpperCase().includes(q.replace(/^P(?=\d)/, ''))) && (opt.allVis || h.rr.some(r => visSys(r.sys)))); }
@@ -755,7 +793,7 @@ async function perSysPdf(res) {
   const PL = window.PDFLib; const doc = await PL.PDFDocument.create(); const f = await doc.embedFont(PL.StandardFonts.Helvetica), fb = await doc.embedFont(PL.StandardFonts.HelveticaBold); const W = s => String(s).replace(/[–—]/g, '-').replace(/[^\x20-\x7e\xa0-\xff]/g, '?');
   let pg = doc.addPage([595, 842]), y = 800; const line = (s, b, sz = 10) => { if (y < 50) { pg = doc.addPage([595, 842]); y = 800; } pg.drawText(W(s), { x: 40, y, size: sz, font: b ? fb : f }); y -= sz + 5; };
   line('Smart Hangers - redovisning per system', true, 15); line('Regelversion ' + S.par.version + (prodGodkand() ? ' - frisläppt till produktion' : '')); y -= 6;
-  Object.values(res.perSys).forEach(p => { line(p.sys + '  (' + (famOf(p.sys) || 'okänd familj') + ')', true, 12); line('Hangers totalt ' + p.ids.size + ', varav egna ' + p.egna.size + ', varav delade ' + p.delade.size);
+  Object.values(res.perSys).forEach(p => { line(p.sys + '  (' + (((res.systems[p.sys] || {}).fam) || famOf(p.sys) || 'okänd familj') + ')', true, 12); line('Hangers totalt ' + p.ids.size + ', varav egna ' + p.egna.size + ', varav delade ' + p.delade.size);
     Object.entries(p.med).forEach(([o, ids]) => line('  Delas med ' + o + ': ' + ids.size + ' st  ' + [...ids].sort()[0] + ' ... ' + [...ids].sort().slice(-1)[0]));
     line('Takjärn ' + nf1.format(p.takjarnM) + ' m, infästningar ' + nf1.format(p.inf) + ', pendlar ' + p.nit + ' st / ' + nf1.format(p.pendM) + ' m, kostnad ' + kr(p.kr + p.min / 60 * S.par.timkostnad)); y -= 6; });
   return doc.save();
@@ -775,7 +813,7 @@ VIEWS.prod = (T, res) => {
   $('#sp', T).onclick = async () => APP.download('smarthangers_per_system' + sfx + '.pdf', new Blob([await perSysPdf(res)], { type: 'application/pdf' }));
   $('#dx', T).onclick = () => APP.download('smarthangers_samordning.ifc', daluxIfc(hs));
   $('#xl', T).onclick = () => { const ps = Object.values(res.perSys); APP.writeBook('smarthangers_per_system' + sfx + '.xlsx', {
-    'Per system': stamp().concat([['System', 'Familj', 'Hangers', 'Egna', 'Delade', 'Takjärn m (andel)', 'Infästningar (andel)', 'Pendlar st', 'Pendlar m', 'Kostnad kr']], ps.map(p => [p.sys, famOf(p.sys) || '', p.ids.size, p.egna.size, p.delade.size, +p.takjarnM.toFixed(2), +p.inf.toFixed(2), p.nit, +p.pendM.toFixed(2), Math.round(p.kr + p.min / 60 * S.par.timkostnad)])),
+    'Per system': stamp().concat([['System', 'Familj', 'Hangers', 'Egna', 'Delade', 'Takjärn m (andel)', 'Infästningar (andel)', 'Pendlar st', 'Pendlar m', 'Kostnad kr']], ps.map(p => [p.sys, ((res.systems[p.sys] || {}).fam) || famOf(p.sys) || '', p.ids.size, p.egna.size, p.delade.size, +p.takjarnM.toFixed(2), +p.inf.toFixed(2), p.nit, +p.pendM.toFixed(2), Math.round(p.kr + p.min / 60 * S.par.timkostnad)])),
     'Delade hangers': [['System', 'Delas med', 'Antal', 'Hanger-ID']].concat(ps.flatMap(p => Object.entries(p.med).map(([o, ids]) => [p.sys, o, ids.size, [...ids].sort().join(' ')]))),
     'Takjärn': kaplistaTakjarn(hs), 'Pendlar': kaplistaPendel(hs) }); };
 };
