@@ -6,7 +6,7 @@ import {
   type CadDocument, type Entity, type Level, type Pt, type View, type Discipline, type Wall, type TagField, DISCIPLINES, migrate, newDocument, uid, validate, levelOf, visibleIn, connections,
 } from "../cad/building";
 import { Tx, commit, emptyHistory, undo as undoTx, redo as redoTx, type History } from "../cad/commands";
-import { type Cam, type Snap, type SnapSettings, defaultSnaps, drawPlan, hits, gripsOf, gripped, moved, snapPoint, constrain, toWorld, toScreen, bboxOf, colourOf, wallAt } from "../cad/plan";
+import { type Cam, type Snap, type SnapSettings, defaultSnaps, drawPlan, drawOverlay, entitiesNear, hits, gripsOf, gripped, moved, snapPoint, constrain, toWorld, toScreen, bboxOf, colourOf, wallAt } from "../cad/plan";
 import { TOOLS, toolsFor, build, ghostOf, needed, DEFAULTS, type ToolId, type ToolDefaults } from "../cad/tools";
 import { quantities, materialQuantities, label as qLabel } from "../cad/quantities";
 import { findClashes, proposeOpenings, type Clash } from "../cad/clash";
@@ -15,6 +15,9 @@ import BuildingView3D, { type ViewName } from "../components/BuildingView3D";
 import { type Map2, type ModCmd, COMMANDS, commandOf, translation, rotation, mirroring, scaling, transformed, copies, arrayed, offsetEntity, trim, extend, measure } from "../cad/modify";
 import { segmentsOf } from "../cad/plan";
 import { FileMenu, SheetsPanel, AgentPanel, ghostsOf, txOf, type Proposal } from "./BuildingCadPanels";
+import { CadIcon } from "./BuildingCadIcons";
+
+import { DRAW_ALIASES, DRAW_GROUP, NOTE_GROUP, parsePoint, segInRect, cadAngle, shownXY } from "../cad/input";
 
 /* Bygg-CAD: ett rum där en hel byggnad ritas - från ett tomt blad till en modell med nivåer, väggar, dörrar,
  * bjälklag, tak, stomme och installationer - i 2D och 3D på en gång.
@@ -67,6 +70,7 @@ export default function BuildingCadPage() {
   const [clashes, setClashes] = useState<Clash[] | null>(null);
   const [revisions, setRevisions] = useState<any[]>([]);
   const [view3d, setView3d] = useState<ViewName | null>("iso");
+  const [fit3d, setFit3d] = useState(0);
   const [ortho3d, setOrtho3d] = useState(false);
   const [wire, setWire] = useState(false);
   const [sectionBoxOn, setSectionBoxOn] = useState(false);
@@ -79,6 +83,8 @@ export default function BuildingCadPage() {
   const [imgTick, setImgTick] = useState(0);
   const drag = useRef<{ kind: "pan" | "move" | "grip" | "box"; from: Pt; screen: [number, number]; ids?: string[]; grip?: { id: string; i: number }; box?: [Pt, Pt]; before?: Entity[] } | null>(null);
   const dirty = useRef(false);
+  const inFlight = useRef(false);
+  const [saveTick, setSaveTick] = useState(0);
   const savedRevision = useRef(0);
 
   const level = doc.settings.active_level;
@@ -88,12 +94,27 @@ export default function BuildingCadPage() {
   const [curLayer, setCurLayer] = useState<string | null>(null);
   const layerFor = useMemo(() => (curLayer && doc.layers.some((l) => l.id === curLayer) ? curLayer : doc.layers.find((l) => l.discipline === discipline)?.id ?? doc.layers[0]?.id ?? "l_ark"), [doc.layers, discipline, curLayer]);
   // Ändringskommandot som pågår: vilket, på vilka objekt, och punkterna det fått hittills
-  const [mod, setMod] = useState<{ cmd: ModCmd; ids: string[]; pts: Pt[]; target?: string } | null>(null);
+  const [mod, setMod] = useState<{ cmd: ModCmd; ids: string[]; pts: Pt[]; target?: string; picking?: boolean } | null>(null);
   const [cmdline, setCmdline] = useState("");
+  // Mörk rityta som i AutoCAD. Ritningen inverteras med bibehållna kulörer, så att ett rött rör förblir rött.
+  const [dark, setDark] = useState(() => { try { return localStorage.getItem("bcad_dark") === "1"; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem("bcad_dark", dark ? "1" : "0"); } catch { /* privat läge */ } }, [dark]);
+  // Kommandohistoriken: vad som hänt, senaste sist, som raderna ovanför kommandoraden i ett CAD-program
+  const [log, setLog] = useState<string[]>([]);
+  const say = useCallback((m: string) => setLog((l) => (l[l.length - 1] === m ? l : [...l.slice(-59), m])), []);
+  const lastCmd = useRef<{ kind: "tool"; id: ToolId } | { kind: "mod"; id: ModCmd } | null>(null);
+  const gridSize = useRef(100);
+  const cursorPx = useRef<[number, number] | null>(null);
+  const cmdInput = useRef<HTMLInputElement>(null);
+  const planCache = useRef<{ canvas: HTMLCanvasElement; key: unknown[]; cam: Cam } | null>(null);
+  const wheelAt = useRef(0);
+  const midAt = useRef(0);
+  const settle = useRef(0);
   const offsetDist = useRef(500);
   const clip = useRef<Entity[]>([]);
   const ctx = useMemo(() => ({ doc, view, discipline, layer: layerFor, level, defaults }), [doc, view, discipline, layerFor, level, defaults]);
-  const selected = useMemo(() => new Set(sel), [sel]);
+  const selected = useMemo(() => new Set(mod?.picking ? mod.ids : sel), [sel, mod]);
+  const usedLayers = useMemo(() => new Set(doc.entities.map((e) => e.layer)), [doc.entities]);
   const tol = 10 / cam.s;
 
   // ---------------------------------------------------------------- hämta och spara
@@ -132,9 +153,17 @@ export default function BuildingCadPage() {
      väggens tjocklek - står i verktygets inställningar. De ska fram innan första punkten sätts, inte efteråt
      i egenskaperna på något som redan är ritat. Därför följer panelen med dit när ett ritverktyg armeras. */
   const pickTool = useCallback((id: ToolId) => {
-    setTool(id); setDraft([]);
-    if (id !== "valj") { setSel([]); setPanel("egenskaper"); }
-  }, []);
+    setTool(id); setDraft([]); setMod(null);
+    if (id !== "valj") { setSel([]); setPanel("egenskaper"); lastCmd.current = { kind: "tool", id }; const t = TOOLS.find((x) => x.id === id); if (t) say(`${t.label.toUpperCase()}: ${t.hint}`); }
+  }, [say]);
+
+  const pastN = useRef(0);
+  useEffect(() => {
+    const n = hist.past.length;
+    if (n > pastN.current) { const t = hist.past[n - 1] as any; if (t?.label) say(t.label); }
+    pastN.current = n;
+  }, [hist, say]);
+  useEffect(() => { if (err) say(err); }, [err, say]);
 
   const undo = useCallback(() => { const r = undoTx(doc, hist); if (r.tx) { setDoc(r.doc); setHist(r.hist); dirty.current = true; setDraft([]); } }, [doc, hist]);
   const redo = useCallback(() => { const r = redoTx(doc, hist); if (r.tx) { setDoc(r.doc); setHist(r.hist); dirty.current = true; setDraft([]); } }, [doc, hist]);
@@ -142,10 +171,14 @@ export default function BuildingCadPage() {
   useEffect(() => {
     if (!meta || !dirty.current) return;
     const t = setTimeout(async () => {
+      // En sparning i taget. Två som går samtidigt bygger på samma revision, och den andra blev en falsk
+      // krock ("sparat av någon annan") - på en stor ritning, där sparningen tar en stund, varje gång.
+      if (inFlight.current) return;            // ändringen ligger kvar som osparad; körs när den förra är klar
       dirty.current = false;
       const problems = validate(doc);
       if (problems.length) { setErr(`Sparas inte: ${problems[0].message}${problems.length > 1 ? ` (+${problems.length - 1})` : ""}`); return; }
       setSaving("sparar"); setErr("");
+      inFlight.current = true;
       try {
         const label = hist.past.length ? hist.past[hist.past.length - 1].label : undefined;
         const s = await api.cadSave(sheetId, { content: { ...doc, revision: savedRevision.current }, label, base_revision: savedRevision.current });
@@ -155,10 +188,13 @@ export default function BuildingCadPage() {
       } catch (e: any) {
         if (/409/.test(e.message)) { setSaving("krock"); setErr("Bladet har sparats av någon annan. Ladda om för att fortsätta på den senaste versionen."); }
         else { setErr(e.message); setSaving(""); }
+      } finally {
+        inFlight.current = false;
+        if (dirty.current) setSaveTick((n) => n + 1);
       }
     }, 900);
     return () => clearTimeout(t);
-  }, [doc, meta, sheetId, hist]);
+  }, [doc, meta, sheetId, hist, saveTick]);
 
   const loadRevisions = useCallback(() => { api.cadRevisions(sheetId).then((r: any) => setRevisions(r.rows)).catch(() => { /* valfritt */ }); }, [sheetId]);
   useEffect(() => { if (panel === "revisioner") loadRevisions(); }, [panel, loadRevisions]);
@@ -187,7 +223,32 @@ export default function BuildingCadPage() {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const pts = hover && draft.length ? [...draft, hover.p] : draft;
     const ghost = draft.length ? ghostOf(tool, pts, ctx) : null;
-    drawPlan(g, doc, view, { colour: (e) => colourOf(doc, e), selected, hover, ghost, cam, scale_ratio: view.scale_ratio ?? 100, showGrid: snaps.grid, ghosts: ghostsOf(proposals), images: images.current }, [r.width, r.height]);
+    // Den stillastående ritningen ritas en gång till en egen bild och återanvänds medan pekaren rör sig; en
+    // importerad konsultritning har 50 000 objekt, och att rita om dem vid varje musrörelse gör ritbordet segt.
+    // Under panorering och zoom flyttas och skalas den gamla bilden tills man släpper, sedan ritas den skarpt.
+    const style = { colour: (e: Entity) => colourOf(doc, e), selected, hover, ghost, cam, scale_ratio: view.scale_ratio ?? 100, showGrid: snaps.grid, ghosts: ghostsOf(proposals), images: images.current, bg: dark ? "#d3d8de" : undefined, gridColour: dark ? "#c3c9d0" : undefined, staticOnly: true };
+    const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+    const key = [doc, view, selected, snaps.grid, proposals, imgTick, dark, W, H];
+    const c0 = planCache.current;
+    const same = !!c0 && c0.key.length === key.length && c0.key.every((v, i) => v === key[i]);
+    const camSame = !!c0 && c0.cam.s === cam.s && c0.cam.ox === cam.ox && c0.cam.oy === cam.oy;
+    const moving = !!drag.current && drag.current.kind === "pan" || Date.now() - wheelAt.current < 160;
+    if (c0 && same && !camSame && moving) {
+      const k = cam.s / c0.cam.s;
+      g.fillStyle = dark ? "#d3d8de" : "#fbfbfa"; g.fillRect(0, 0, r.width, r.height);
+      g.drawImage(c0.canvas, cam.ox - c0.cam.ox * k, cam.oy - c0.cam.oy * k, r.width * k, r.height * k);
+      clearTimeout(settle.current); settle.current = window.setTimeout(() => setCam((v) => ({ ...v })), 180);
+    } else {
+      if (!c0 || !same || !camSame) {
+        const off = c0?.canvas ?? document.createElement("canvas");
+        if (off.width !== W || off.height !== H) { off.width = W; off.height = H; }
+        const og = off.getContext("2d")!; og.setTransform(dpr, 0, 0, dpr, 0, 0);
+        drawPlan(og, doc, view, style, [r.width, r.height]);
+        planCache.current = { canvas: off, key, cam: { ...cam } };
+      }
+      g.drawImage(planCache.current!.canvas, 0, 0, r.width, r.height);
+    }
+    drawOverlay(g, doc, style);
     void imgTick;
     // kalibreringens punkter
     if (calib) { g.fillStyle = "#e8590c"; for (const q of calib.pts) { const P = toScreen(cam, q); g.beginPath(); g.arc(P[0], P[1], 5, 0, Math.PI * 2); g.fill(); } g.font = "12px system-ui, sans-serif"; g.fillText(calib.pts.length ? "klicka den andra punkten" : "kalibrera: klicka en punkt med känt avstånd till en annan", 12, 20); }
@@ -205,9 +266,31 @@ export default function BuildingCadPage() {
     }
     // markeringsrutan och måttet som ritas
     const d = drag.current;
-    if (d?.kind === "box" && d.box) { const A = toScreen(cam, d.box[0]), B = toScreen(cam, d.box[1]); g.strokeStyle = "#1f6feb"; g.setLineDash([4, 3]); g.lineWidth = 1; g.strokeRect(Math.min(A[0], B[0]), Math.min(A[1], B[1]), Math.abs(B[0] - A[0]), Math.abs(B[1] - A[1])); g.fillStyle = "rgba(31,111,235,0.07)"; g.fillRect(Math.min(A[0], B[0]), Math.min(A[1], B[1]), Math.abs(B[0] - A[0]), Math.abs(B[1] - A[1])); g.setLineDash([]); }
-    if (pts.length >= 2) { const a = pts[pts.length - 2], b = pts[pts.length - 1]; const B = toScreen(cam, b); const L = Math.hypot(b[0] - a[0], b[1] - a[1]); const ang = ((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI + 360) % 360; g.fillStyle = "#0b7285"; g.font = "12px ui-monospace, monospace"; g.fillText(`${typed ? typed + " mm" : fmtMm(L)}  ${typedAngle !== null ? typedAngle + "°" : ang.toFixed(1) + "°"}`, B[0] + 12, B[1] - 10); }
-  }, [doc, view, selected, hover, draft, tool, ctx, cam, snaps.grid, sectionLine, typed, typedAngle, proposals, calib, imgTick, mod]);
+    // Fönster (dra åt höger, heldragen blå) tar det som ligger helt inuti; kryss (dra åt vänster, streckad grön)
+    // tar allt som rutan nuddar. Samma konvention som i AutoCAD och Revit.
+    if (d?.kind === "box" && d.box) {
+      const A = toScreen(cam, d.box[0]), B = toScreen(cam, d.box[1]); const cross = B[0] < A[0];
+      g.strokeStyle = cross ? "#2f9e44" : "#1f6feb"; g.setLineDash(cross ? [6, 4] : []); g.lineWidth = 1;
+      g.strokeRect(Math.min(A[0], B[0]), Math.min(A[1], B[1]), Math.abs(B[0] - A[0]), Math.abs(B[1] - A[1]));
+      g.fillStyle = cross ? "rgba(47,158,68,0.10)" : "rgba(31,111,235,0.08)"; g.fillRect(Math.min(A[0], B[0]), Math.min(A[1], B[1]), Math.abs(B[0] - A[0]), Math.abs(B[1] - A[1])); g.setLineDash([]);
+    }
+    if (pts.length >= 2) { const a = pts[pts.length - 2], b = pts[pts.length - 1]; const B = toScreen(cam, b); const L = Math.hypot(b[0] - a[0], b[1] - a[1]); const ang = cadAngle(a, b); g.fillStyle = "#0b7285"; g.font = "12px ui-monospace, monospace"; g.fillText(`${typed ? typed + " mm" : fmtMm(L)}  ${typedAngle !== null ? typedAngle + "°" : ang.toFixed(1) + "°"}`, B[0] + 12, B[1] - 10); }
+    // XY-ikonen i nedre vänstra hörnet, som AutoCADs UCS-ikon: åt vilket håll x och y växer
+    { const ox = 22, oy = r.height - 160; g.save(); g.strokeStyle = "#e03131"; g.fillStyle = "#e03131"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(ox, oy); g.lineTo(ox + 34, oy); g.stroke(); g.beginPath(); g.moveTo(ox + 38, oy); g.lineTo(ox + 31, oy - 3.5); g.lineTo(ox + 31, oy + 3.5); g.fill();
+      g.strokeStyle = "#2f9e44"; g.fillStyle = "#2f9e44"; g.beginPath(); g.moveTo(ox, oy); g.lineTo(ox, oy - 34); g.stroke(); g.beginPath(); g.moveTo(ox, oy - 38); g.lineTo(ox - 3.5, oy - 31); g.lineTo(ox + 3.5, oy - 31); g.fill();
+      g.font = "600 10px ui-monospace, monospace"; g.fillStyle = "#e03131"; g.fillText("X", ox + 40, oy + 4); g.fillStyle = "#2f9e44"; g.fillText("Y", ox - 3, oy - 42); g.restore(); }
+    // hårkorset över hela ritytan, med plockrutan när man väljer, som i ett riktigt CAD-program
+    const cp = cursorPx.current;
+    if (cp && !drag.current) {
+      const W = r.width, H = r.height; const picking = (tool === "valj" && !mod) || !!mod?.picking;
+      g.save(); g.strokeStyle = "rgba(33,37,41,0.55)"; g.lineWidth = 1; g.beginPath();
+      const x = Math.round(cp[0]) + 0.5, y = Math.round(cp[1]) + 0.5;
+      g.moveTo(0, y); g.lineTo(picking ? x - 6 : x - 2, y); g.moveTo(picking ? x + 6 : x + 2, y); g.lineTo(W, y);
+      g.moveTo(x, 0); g.lineTo(x, picking ? y - 6 : y - 2); g.moveTo(x, picking ? y + 6 : y + 2); g.lineTo(x, H); g.stroke();
+      if (picking) { g.strokeStyle = "rgba(33,37,41,0.9)"; g.strokeRect(x - 5, y - 5, 10, 10); }
+      g.restore();
+    }
+  }, [doc, view, selected, hover, draft, tool, ctx, cam, snaps.grid, sectionLine, typed, typedAngle, proposals, calib, imgTick, mod, dark]);
   useEffect(() => { paint(); }, [paint]);
   useEffect(() => { const on = () => paint(); window.addEventListener("resize", on); return () => window.removeEventListener("resize", on); }, [paint]);
 
@@ -252,8 +335,21 @@ export default function BuildingCadPage() {
     const r = canvas.current!.getBoundingClientRect();
     const x = ev.clientX - r.left, y = ev.clientY - r.top;
     (ev.target as Element).setPointerCapture?.(ev.pointerId);
+    if (ev.button === 1) {
+      // dubbelklick med mittenknappen: zooma allt, som i AutoCAD
+      if (Date.now() - midAt.current < 350) { midAt.current = 0; fit(); return; }
+      midAt.current = Date.now();
+    }
     if (ev.button === 1 || ev.altKey) { drag.current = { kind: "pan", from: toWorld(cam, x, y), screen: [x, y] }; return; }
     if (ev.button !== 0) return;          // högerklick tas av onContextMenu, som avslutar eller avbryter
+    if (mod?.picking) {
+      // kommandot väntar på objekt: klick väljer och väljer bort, en ruta lägger till, Enter bekräftar
+      const q = toWorld(cam, x, y);
+      const hit = [...doc.entities].reverse().find((e) => doc.layers.find((l) => l.id === e.layer)?.locked !== true && visibleFor(doc, view, e) && hits(doc, e, q, tol));
+      if (hit) setMod((m) => (m ? { ...m, ids: m.ids.includes(hit.id) ? m.ids.filter((i) => i !== hit.id) : [...m.ids, hit.id] } : m));
+      else drag.current = { kind: "box", from: q, screen: [x, y], box: [q, q] };
+      return;
+    }
     if (mod) { modClick(snapAt(x, y).p); return; }
     if (calib) {
       // två punkter i underlaget och ett känt avstånd: skalan följer, och underlaget är uppmätt
@@ -275,7 +371,8 @@ export default function BuildingCadPage() {
     if (tool === "valj") {
       const grip = sel.flatMap((eid) => { const e = doc.entities.find((q) => q.id === eid); return e ? gripsOf(e).map((gp, i) => ({ id: eid, i, d: Math.hypot(gp[0] - s.p[0], gp[1] - s.p[1]) })) : []; }).sort((a, b) => a.d - b.d)[0];
       if (grip && grip.d <= tol) { drag.current = { kind: "grip", from: s.p, screen: [x, y], grip: { id: grip.id, i: grip.i }, before: doc.entities.filter((e) => e.id === grip.id) }; return; }
-      const hit = [...doc.entities].reverse().find((e) => { const l = doc.layers.find((k) => k.id === e.layer); return l?.locked !== true && hits(doc, e, s.p, tol) && visibleFor(doc, view, e); });
+      const near = entitiesNear(doc, s.p, tol); const order = new Map(doc.entities.map((e, i) => [e.id, i]));
+      const hit = near.filter((e) => { const l = doc.layers.find((k) => k.id === e.layer); return l?.locked !== true && hits(doc, e, s.p, tol) && visibleFor(doc, view, e); }).sort((a, b) => (order.get(b.id) ?? 0) - (order.get(a.id) ?? 0))[0];
       if (hit) {
         const next = ev.shiftKey ? (sel.includes(hit.id) ? sel.filter((i) => i !== hit.id) : [...sel, hit.id]) : (sel.includes(hit.id) ? sel : [hit.id]);
         setSel(next);
@@ -283,8 +380,15 @@ export default function BuildingCadPage() {
       } else { if (!ev.shiftKey) setSel([]); drag.current = { kind: "box", from: s.p, screen: [x, y], box: [s.p, s.p] }; }
       return;
     }
+    addPoint(s.p);
+  };
+
+  /** En punkt till det som ritas, från ett klick eller från kommandoraden. */
+  const addPoint = (p: Pt) => {
+    if (mod) { if (!mod.picking) modClick(p); return; }
+    if (tool === "valj") return;
     const n = needed(tool);
-    const pts = [...draft, s.p];
+    const pts = [...draft, p];
     if (n === "one" || n === "wall") return finish(pts);
     if (typeof n === "number" && pts.length >= n) return finish(pts);
     setDraft(pts);
@@ -293,6 +397,7 @@ export default function BuildingCadPage() {
   const onMove = (ev: React.PointerEvent) => {
     const r = canvas.current!.getBoundingClientRect();
     const x = ev.clientX - r.left, y = ev.clientY - r.top;
+    cursorPx.current = [x, y];
     const d = drag.current;
     if (d) {
       const w = toWorld(cam, x, y);
@@ -310,8 +415,19 @@ export default function BuildingCadPage() {
     if (!d) return;
     if (d.kind === "box" && d.box) {
       const [a, b] = d.box; const box: [number, number, number, number] = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
-      const inside = doc.entities.filter((e) => { const bb = bboxOf(doc, e); return visibleFor(doc, view, e) && bb[0] >= box[0] && bb[1] >= box[1] && bb[2] <= box[2] && bb[3] <= box[3]; }).map((e) => e.id);
-      if (inside.length) setSel((s) => Array.from(new Set([...s, ...inside])));
+      const cross = toScreen(cam, b)[0] < toScreen(cam, a)[0];
+      const inside = doc.entities.filter((e) => {
+        if (!visibleFor(doc, view, e) || doc.layers.find((l) => l.id === e.layer)?.locked === true) return false;
+        const bb = bboxOf(doc, e);
+        if (bb[0] >= box[0] && bb[1] >= box[1] && bb[2] <= box[2] && bb[3] <= box[3]) return true;
+        if (!cross || bb[2] < box[0] || bb[0] > box[2] || bb[3] < box[1] || bb[1] > box[3]) return false;
+        const segs = segmentsOf(doc, e);
+        return !segs.length || segs.some(([p, q]) => segInRect(p, q, box));
+      }).map((e) => e.id);
+      if (inside.length) {
+        if (mod?.picking) setMod((m) => (m ? { ...m, ids: Array.from(new Set([...m.ids, ...inside])) } : m));
+        else setSel((s) => Array.from(new Set([...s, ...inside])));
+      }
       paint();
     }
     if ((d.kind === "move" || d.kind === "grip") && d.before) {
@@ -325,6 +441,7 @@ export default function BuildingCadPage() {
   const onWheel = (ev: React.WheelEvent) => {
     const r = canvas.current!.getBoundingClientRect();
     const x = ev.clientX - r.left, y = ev.clientY - r.top;
+    wheelAt.current = Date.now();
     const k = Math.exp(-(ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaY) * 0.0016);
     setCam((v) => { const s = Math.min(4, Math.max(0.0005, v.s * k)); return { s, ox: x - (x - v.ox) * (s / v.s), oy: y - (y - v.oy) * (s / v.s) }; });
   };
@@ -334,7 +451,7 @@ export default function BuildingCadPage() {
     const from = draft[draft.length - 1]; if (!from) return;
     const len = parseFloat(typed); if (!isFinite(len) || len <= 0) return;
     const base = hover?.p ?? from;
-    let ang = typedAngle !== null && typedAngle !== "" ? (parseFloat(typedAngle) * Math.PI) / 180 : Math.atan2(base[1] - from[1], base[0] - from[0]);
+    let ang = typedAngle !== null && typedAngle !== "" ? -(parseFloat(typedAngle) * Math.PI) / 180 : Math.atan2(base[1] - from[1], base[0] - from[0]);
     if (!isFinite(ang)) ang = 0;
     const p: Pt = [from[0] + len * Math.cos(ang), from[1] + len * Math.sin(ang)];
     const pts = [...draft, p];
@@ -360,7 +477,10 @@ export default function BuildingCadPage() {
   const startCmd = useCallback((cmd: ModCmd) => {
     const spec = COMMANDS.find((c) => c.id === cmd)!;
     setDraft([]); setTool("valj"); setTyped(""); setErr("");
-    if (spec.needsSelection && !sel.length) { setErr(`${spec.label}: välj objekt först, sedan kommandot.`); return; }
+    lastCmd.current = { kind: "mod", id: cmd };
+    say(`${spec.label.toUpperCase()}: ${spec.hint}`);
+    // Inget valt: kommandot frågar efter objekten, som i AutoCAD ("Välj objekt:"), i stället för att vägra.
+    if (spec.needsSelection && !sel.length) { setMod({ cmd, ids: [], pts: [], picking: true }); return; }
     if (cmd === "monster") {
       const raw = window.prompt("Mönster: kolumner, rader, avstånd i x och avstånd i y (mm), t.ex. 4, 1, 1200, 0", "3, 1, 1000, 0");
       const [c, r, dx, dy] = (raw ?? "").split(/[;, ]+/).map((v) => Number(v.replace(",", ".")));
@@ -370,7 +490,17 @@ export default function BuildingCadPage() {
       return;
     }
     setMod({ cmd, ids: spec.needsSelection ? sel.slice() : [], pts: [] });
-  }, [sel, doc, apply]);
+  }, [sel, doc, apply, say]);
+
+  /** Objekten är valda: kommandot går vidare till sina punkter. */
+  const confirmPick = useCallback(() => {
+    if (!mod?.picking) return;
+    if (!mod.ids.length) { setMod(null); say("Inga objekt valda, kommandot avbröts."); return; }
+    if (mod.cmd === "monster") { setSel(mod.ids); setMod(null); setTimeout(() => startCmdRef.current?.("monster"), 0); return; }
+    setSel(mod.ids); setMod({ ...mod, picking: false }); say(`${mod.ids.length} objekt valda.`);
+  }, [mod, say]);
+  const startCmdRef = useRef<((c: ModCmd) => void) | null>(null);
+  useEffect(() => { startCmdRef.current = startCmd; }, [startCmd]);
 
   /** Ett tal skrivet under ett kommando: avstånd, vinkel, skalfaktor eller förskjutning. */
   const modNumber = useCallback((n: number) => {
@@ -450,19 +580,60 @@ export default function BuildingCadPage() {
     const tx = new Tx(`Klistra in ${made.length} objekt`); for (const e of made) tx.add("entities", e); apply(tx); setSel(made.map((e) => e.id));
   }, [doc, hover, snaps.grid, apply, level]);
 
-  const runCmdline = () => {
-    const c = commandOf(cmdline);
-    if (c) { startCmd(c); setCmdline(""); return; }
-    const n = parseFloat(cmdline.replace(",", "."));
-    if (mod && isFinite(n)) { modNumber(n); setCmdline(""); return; }
-    setErr(`Okänt kommando: ${cmdline}`);
+  const repeatLast = () => {
+    const l = lastCmd.current; if (!l) return false;
+    if (l.kind === "tool") pickTool(l.id); else startCmd(l.id);
+    return true;
   };
+  const runCmdline = () => {
+    const raw = cmdline.trim(); const low = raw.toLowerCase();
+    setCmdline("");
+    if (!raw) { if (mod?.picking) confirmPick(); else if (draft.length >= 2) closeDraft(); else repeatLast(); return; }
+    say(`Kommando: ${raw}`);
+    // en punkt: x,y  @dx,dy  @längd<vinkel
+    const ref = draft.length ? draft[draft.length - 1] : mod?.pts.length ? mod.pts[mod.pts.length - 1] : null;
+    const pt = parsePoint(raw, ref);
+    if (pt && (tool !== "valj" || (mod && !mod.picking))) { addPoint(pt); return; }
+    const c = commandOf(raw);
+    if (c) { startCmd(c); return; }
+    const n = parseFloat(raw.replace(",", "."));
+    if (mod && isFinite(n) && /^-?[\d.,]+$/.test(raw)) { modNumber(n); return; }
+    if (draft.length && isFinite(n) && /^[\d.,]+$/.test(raw) && n > 0) {
+      const from = draft[draft.length - 1]; const at = hover?.p ?? [from[0] + 1, from[1]];
+      const a = Math.atan2(at[1] - from[1], at[0] - from[0]) || 0; addPoint([from[0] + n * Math.cos(a), from[1] + n * Math.sin(a)]); return;
+    }
+    if (["z", "ze", "zoom", "za", "zooma", "z e", "zoom e"].includes(low)) { fit(); setFit3d((n) => n + 1); return; }
+    if (["u", "undo", "ångra"].includes(low)) { undo(); return; }
+    if (["redo", "gör om", "om"].includes(low)) { redo(); return; }
+    if (["e", "erase", "radera", "del", "ta bort"].includes(low)) {
+      if (!sel.length) { setErr("Välj objekt först, sedan RADERA."); return; }
+      const tx = new Tx(`Ta bort ${sel.length} objekt`); for (const e of doc.entities) if (sel.includes(e.id) || ("host" in e && sel.includes((e as any).host))) tx.remove("entities", e); apply(tx); setSel([]); return;
+    }
+    if (["esc", "avbryt"].includes(low)) { endMod(); cancelDraft(); return; }
+    if (["layiso", "isolera"].includes(low)) {
+      // bara de valda objektens lager syns; LAYON tar tillbaka resten
+      const keep = new Set(doc.entities.filter((e) => sel.includes(e.id)).map((e) => e.layer));
+      if (!keep.size) { setErr("Välj objekt på de lager som ska synas, sedan LAYISO."); return; }
+      const tx = new Tx(`Isolera ${keep.size} lager`); for (const l of doc.layers) if (!keep.has(l.id) && l.visible) tx.update("layers", l, { ...l, visible: false }); apply(tx); return;
+    }
+    if (["layon", "alla lager"].includes(low)) { const tx = new Tx("Visa alla lager"); for (const l of doc.layers) if (!l.visible) tx.update("layers", l, { ...l, visible: true }); apply(tx); return; }
+    if (["grid", "rutnät", "f7"].includes(low)) { toggleGrid(); return; }
+    if (["ortho", "f8"].includes(low)) { setOrtho((o) => (o === 90 ? 0 : 90)); return; }
+    const tid = DRAW_ALIASES[low];
+    if (tid) {
+      if (!tools.some((t) => t.id === tid)) { const t = TOOLS.find((x) => x.id === tid)!; const dsc = t.disciplines === "all" ? null : t.disciplines[0]; if (dsc) setDiscipline(dsc); }
+      pickTool(tid); return;
+    }
+    setErr(`Okänt kommando: ${raw}. Prova L, PL, REC, C, A, T, DIM, H, FL, KO, RO, SP, SK, FÖ, TR, MÄT, ZE eller U.`);
+  };
+  const toggleGrid = () => setSnaps((s) => { if (s.grid) gridSize.current = s.grid; return { ...s, grid: s.grid ? 0 : gridSize.current || 100 }; });
   const measured = mod?.cmd === "mat" && mod.pts.length >= 2 ? measure([...mod.pts]) : null;
   const modPrompt = (() => {
     if (!mod) return "";
     const n = mod.pts.length;
+    if (mod.picking) return `Välj objekt (${mod.ids.length} valda). Enter eller högerklick bekräftar`;
     switch (mod.cmd) {
-      case "flytta": case "kopiera": return n ? "Klicka den nya platsen, eller skriv ett avstånd och Enter" : "Klicka baspunkten";
+      case "flytta": case "kopiera": if (mod.picking) return `Välj objekt (${mod.ids.length} valda). Enter eller högerklick bekräftar`; return n ? "Klicka den nya platsen, eller skriv ett avstånd och Enter" : "Klicka baspunkten";
       case "rotera": return n ? "Skriv vinkeln i grader och Enter, eller klicka riktningen" : "Klicka vridpunkten";
       case "spegla": return n ? "Klicka den andra punkten på speglingslinjen" : "Klicka den första punkten på speglingslinjen";
       case "skala": return n ? "Skriv skalfaktorn och Enter (t.ex. 2 eller 0.5)" : "Klicka baspunkten";
@@ -485,6 +656,14 @@ export default function BuildingCadPage() {
       if ((ev.ctrlKey || ev.metaKey) && k.toLowerCase() === "v") { ev.preventDefault(); paste(); return; }
       if ((ev.ctrlKey || ev.metaKey) && k.toLowerCase() === "a") { ev.preventDefault(); setSel(doc.entities.filter((e) => visibleFor(doc, view, e) && doc.layers.find((l) => l.id === e.layer)?.locked !== true).map((e) => e.id)); return; }
       if ((ev.ctrlKey || ev.metaKey) && k.toLowerCase() === "d") { ev.preventDefault(); if (sel.length) { const made = copies(doc, sel, translation(snaps.grid || 100, -(snaps.grid || 100))); const tx = new Tx(`Duplicera ${sel.length} objekt`); for (const e of made) tx.add("entities", e); apply(tx); setSel(made.map((e) => e.id)); } return; }
+      if (k === "F7") { ev.preventDefault(); toggleGrid(); return; }
+      if (k === "F10") { ev.preventDefault(); setOrtho((o) => (o === 45 ? 0 : 45)); return; }
+      if (k === "F2") { ev.preventDefault(); cmdInput.current?.focus(); return; }
+      if (mod?.picking) {
+        if (k === "Enter" || k === " ") { ev.preventDefault(); confirmPick(); return; }
+        if (k === "Escape") { ev.preventDefault(); endMod(); return; }
+        return;
+      }
       if (mod) {
         if (k === "Escape" || (k === "Enter" && !typed && (mod.cmd === "kopiera" || mod.cmd === "mat"))) { ev.preventDefault(); endMod(); return; }
         if (k === "Enter" && typed) { ev.preventDefault(); modNumber(parseFloat(typed)); setTyped(""); return; }
@@ -492,8 +671,9 @@ export default function BuildingCadPage() {
         if (k === "Backspace") { setTyped((v) => v.slice(0, -1)); return; }
         return;
       }
-      if (k === "Escape") { setDraft([]); setTyped(""); setTypedAngle(null); setSel([]); setSectionLine(null); return; }
+      if (k === "Escape") { if (!draft.length && !sel.length && tool !== "valj") setTool("valj"); setDraft([]); setTyped(""); setTypedAngle(null); setSel([]); setSectionLine(null); return; }
       if (k === "Delete") { if (sel.length) { ev.preventDefault(); const tx = new Tx(`Ta bort ${sel.length} objekt`); for (const e of doc.entities) if (sel.includes(e.id) || ("host" in e && sel.includes((e as any).host))) tx.remove("entities", e); apply(tx); setSel([]); } return; }
+      if ((k === "Enter" || k === " ") && !draft.length && !typed && tool === "valj") { ev.preventDefault(); repeatLast(); return; }
       if (k === "Enter") { if (typed && draft.length) { ev.preventDefault(); applyTyped(); return; } if (draft.length >= 2) { ev.preventDefault(); finish(draft, ["bjalklag", "platta", "tak", "undertak", "rum", "skraffering", "tomtgrans"].includes(tool)); } return; }
       if (k === "Tab" && draft.length) { ev.preventDefault(); setTypedAngle((a) => (a === null ? "" : a)); return; }
       if (/^[0-9.,]$/.test(k) && draft.length) { if (typedAngle !== null) setTypedAngle((a) => (a ?? "") + k.replace(",", ".")); else setTyped((v) => v + k.replace(",", ".")); return; }
@@ -506,7 +686,7 @@ export default function BuildingCadPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [undo, redo, sel, doc, apply, draft, typed, typedAngle, tool, finish, applyTyped, tools, pickTool, mod, view, snaps.grid, paste, endMod, modNumber]);
+  });
 
   // ---------------------------------------------------------------- ändringar från panelerna
 
@@ -566,7 +746,7 @@ export default function BuildingCadPage() {
   const section = useMemo(() => (sectionLine ? sectionOfDocument(doc, { a: sectionLine[0], b: sectionLine[1], depth: 3000 }) : null), [doc, sectionLine]);
   const elevation = useMemo(() => (panel === "snitt" && !sectionLine ? elevationOfDocument(doc, elevationPlane(doc, elevDir)) : null), [doc, panel, sectionLine, elevDir]);
 
-  const selEntities = doc.entities.filter((e) => selected.has(e.id));
+  const selEntities = selected.size ? doc.entities.filter((e) => selected.has(e.id)) : [];
   const one = selEntities.length === 1 ? selEntities[0] : null;
   const sectionBox = useMemo(() => {
     if (!sectionBoxOn) return null;
@@ -592,16 +772,29 @@ export default function BuildingCadPage() {
             onChange={(e) => { setDiscipline(e.target.value as Discipline); setTool("valj"); setDraft([]); }}>
             {DISCIPLINES.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
           </select>
-          {tools.map((t) => <button key={t.id} className={`bcad-tool${tool === t.id ? " on" : ""}`} title={`${t.hint} (${t.key})`} onClick={() => pickTool(t.id)}>{t.label}<kbd>{t.key}</kbd></button>)}
-          <span className="bcad-sep" aria-hidden />
-          {COMMANDS.map((c) => <button key={c.id} className={`bcad-tool mod${mod?.cmd === c.id ? " on" : ""}`} title={`${c.hint} (${c.alias})`} onClick={() => (mod?.cmd === c.id ? endMod() : startCmd(c.id))}>{c.label}</button>)}
+          {/* Bandet: verktygen i grupper med ikon, som i AutoCAD och Revit. Välj står först och störst. */}
+          <div className="rb">
+            <div className="rb-g"><div className="rb-b">
+              <button className={`rb-big${tool === "valj" && !mod ? " on" : ""}`} title={tr("Välj (V). Dra åt höger: fönster. Dra åt vänster: kryss.")} onClick={() => { pickTool("valj"); endMod(); }}><CadIcon id="valj" size={20} /><span>{tr("Välj")}</span></button>
+            </div><div className="rb-t">{tr("Markera")}</div></div>
+            {([
+              [tr("Rita"), tools.filter((t) => DRAW_GROUP.includes(t.id))],
+              [DISC_LABEL[discipline], tools.filter((t) => t.id !== "valj" && !DRAW_GROUP.includes(t.id) && !NOTE_GROUP.includes(t.id))],
+              [tr("Text och mått"), tools.filter((t) => NOTE_GROUP.includes(t.id))],
+            ] as [string, typeof tools][]).filter(([, ts]) => ts.length).map(([name, ts]) => (
+              <div className="rb-g" key={name}><div className="rb-b">
+                {ts.map((t) => <button key={t.id} className={`rb-s${tool === t.id ? " on" : ""}`} title={`${t.label}: ${t.hint} (${t.key})`} onClick={() => pickTool(t.id)}><CadIcon id={t.id} /><span>{t.label}</span></button>)}
+              </div><div className="rb-t">{name}</div></div>
+            ))}
+            <div className="rb-g"><div className="rb-b">
+              {COMMANDS.map((c) => <button key={c.id} className={`rb-s mod${mod?.cmd === c.id ? " on" : ""}`} title={`${c.label}: ${c.hint} (${c.alias})`} onClick={() => (mod?.cmd === c.id ? endMod() : startCmd(c.id))}><CadIcon id={c.id} /><span>{c.label}</span></button>)}
+            </div><div className="rb-t">{tr("Ändra")}</div></div>
+          </div>
         </div>
         <div className="bcad-right">
           <FileMenu sheetId={sheetId} name={meta.name} doc={doc} viewId={view.id} scaleRatio={view.scale_ratio ?? 100} level={level} centre={() => { const r = wrap.current?.getBoundingClientRect(); return r ? toWorld(cam, r.width / 2, r.height / 2) : [0, 0]; }} apply={apply} onError={setErr} onUnderlayAdded={(uid_, cal) => { setSel([uid_]); if (cal) setCalib({ id: uid_, pts: [] }); }} />
           <button className="ghost small" onClick={undo} disabled={!hist.past.length} title={tr("Ångra (Ctrl+Z)")}>↶</button>
           <button className="ghost small" onClick={redo} disabled={!hist.future.length} title={tr("Gör om (Ctrl+Y)")}>↷</button>
-          <button className={`ghost small${snaps.on ? " on" : ""}`} onClick={() => setSnaps((s) => ({ ...s, on: !s.on }))} title={tr("Fångst (F3)")}>{tr("Fångst")}</button>
-          <button className={`ghost small${ortho ? " on" : ""}`} onClick={() => setOrtho((o) => (o === 90 ? 0 : 90))} title={tr("Ortho (F8)")}>Ortho</button>
           <span className="bcad-modes">
             {(["2d", "split", "3d"] as Mode[]).map((m) => <button key={m} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>{m === "2d" ? "2D" : m === "3d" ? "3D" : "Delad"}</button>)}
           </span>
@@ -641,7 +834,7 @@ export default function BuildingCadPage() {
         <div className="bcad-sec">
           <div className="bcad-h">Lager <button className="ghost small" title={tr("Nytt lager")} onClick={() => { const name = window.prompt("Det nya lagrets namn", "Nytt lager"); if (!name) return; const l = { id: `l_${uid()}`, name, color: "#495057", visible: true, locked: false, width: 0.25 }; apply(new Tx(`Nytt lager ${name}`).add("layers", l)); setCurLayer(l.id); }}>+</button></div>
           {doc.layers.map((l) => {
-            const used = doc.entities.some((e) => e.layer === l.id);
+            const used = usedLayers.has(l.id);
             const set = (patch: Partial<typeof l>, label: string) => apply(new Tx(`${label} ${l.name}`).update("layers", l, { ...l, ...patch }));
             return (
               <div key={l.id} className={`bcad-row bcad-layer${layerFor === l.id ? " on" : ""}`}>
@@ -685,21 +878,40 @@ export default function BuildingCadPage() {
       <main className="bcad-stage">
         {mode !== "3d" && (
           <div ref={wrap} className={`bcad-plan${mode === "split" ? " half" : ""}`}>
-            <canvas ref={canvas} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => setHover(null)} onWheel={onWheel} onDoubleClick={closeDraft} onContextMenu={(e) => { e.preventDefault(); if (mod) endMod(); else if (draft.length) closeDraft(); else { setTool("valj"); setSel([]); } }} style={{ display: "block", cursor: tool === "valj" && !mod ? "default" : "crosshair", touchAction: "none" }} />
-            <form className="bcad-cmd" onSubmit={(e) => { e.preventDefault(); runCmdline(); }}>
-              <span className="bcad-cmd-p">{mod ? `${COMMANDS.find((c) => c.id === mod.cmd)!.label}: ${modPrompt}${typed ? ` · ${typed}` : ""}` : "Kommando"}</span>
-              <input value={cmdline} onChange={(e) => setCmdline(e.target.value)} placeholder={mod ? "tal och Enter, Esc avbryter" : "t.ex. KO, RO, SP, TR, FÖ, MÄT"} aria-label={tr("Kommandorad")}
-                onKeyDown={(e) => { if (e.key === "Escape") { endMod(); setCmdline(""); (e.target as HTMLInputElement).blur(); } }} />
-              {mod && <button type="button" className="ghost small" onClick={endMod}>{tr("Avsluta")}</button>}
-            </form>
-            <div className="bcad-planbar"><span>{levelOf(doc, level)?.name}</span><button className="ghost small" onClick={fit}>Anpassa</button><span className="muted small">1 px = {(1 / cam.s).toFixed(0)} mm</span></div>
+            <canvas ref={canvas} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => setHover(null)} onWheel={onWheel} onDoubleClick={closeDraft} onContextMenu={(e) => { e.preventDefault(); if (mod?.picking) confirmPick(); else if (mod) endMod(); else if (draft.length) closeDraft(); else { setTool("valj"); setSel([]); } }} onPointerOut={() => { cursorPx.current = null; paint(); }} style={{ display: "block", cursor: "none", touchAction: "none", filter: dark ? "invert(1) hue-rotate(180deg)" : undefined }} />
+            <div className={`bcad-bottom${dark ? " dark" : ""}`}>
+              <div className="bcad-hist" aria-live="polite">{log.slice(-3).map((l, i) => <div key={log.length - 3 + i}>{l}</div>)}</div>
+              <form className="bcad-cmd" onSubmit={(e) => { e.preventDefault(); runCmdline(); }}>
+                <span className="bcad-cmd-p">{mod ? `${COMMANDS.find((c) => c.id === mod.cmd)!.label}: ${modPrompt}${typed ? ` · ${typed}` : ""}` : draft.length ? `${curTool.label}: ${tr("nästa punkt eller [Enter]")}${typed ? ` · ${typed}` : ""}` : tool !== "valj" ? `${curTool.label}: ${tr("första punkten")}` : tr("Kommando:")}</span>
+                <input ref={cmdInput} value={cmdline} onChange={(e) => setCmdline(e.target.value)} placeholder={mod || draft.length || tool !== "valj" ? tr("x,y · @dx,dy · @längd<vinkel · tal") : tr("L, PL, REC, C, DIM, FL, KO, RO, TR, ZE … (F2)")} aria-label={tr("Kommandorad")}
+                  onKeyDown={(e) => { if (e.key === "Escape") { endMod(); cancelDraft(); setCmdline(""); (e.target as HTMLInputElement).blur(); } }} />
+                {mod && <button type="button" className="ghost small" onClick={endMod}>{tr("Avsluta")}</button>}
+              </form>
+              <div className="bcad-status">
+                <span className="bcad-xy">{hover ? shownXY(hover.p).map((v) => v.toLocaleString(locale())).join(", ") : "–"}<small> mm</small></span>
+                {hover && hover.kind !== "fri" && <span className="bcad-snapk">{hover.kind}</span>}
+                <span className="bcad-tg">
+                  <button className={snaps.grid ? "on" : ""} onClick={toggleGrid} title={tr("Rutnät (F7)")}>{tr("RUTNÄT")}</button>
+                  <button className={snaps.on ? "on" : ""} onClick={() => setSnaps((s) => ({ ...s, on: !s.on }))} title={tr("Objektfångst (F3)")}>{tr("FÅNGST")}</button>
+                  <button className={ortho === 90 ? "on" : ""} onClick={() => setOrtho((o) => (o === 90 ? 0 : 90))} title={tr("Ortho, 90° (F8)")}>ORTHO</button>
+                  <button className={ortho === 45 ? "on" : ""} onClick={() => setOrtho((o) => (o === 45 ? 0 : 45))} title={tr("Polär spårning, 45° (F10)")}>{tr("POLÄR")}</button>
+                  <button className={dark ? "on" : ""} onClick={() => setDark((d) => !d)} title={tr("Mörk rityta")}>{tr("MÖRK")}</button>
+                </span>
+                <span className="bcad-st-r">
+                  <span>{levelOf(doc, level)?.name}</span>
+                  <span>1:{view.scale_ratio ?? 100}</span>
+                  <button onClick={fit} title={tr("Zooma till allt (ZE)")}>{tr("Zooma allt")}</button>
+                </span>
+              </div>
+            </div>
           </div>
         )}
         {mode !== "2d" && (
           <div className={`bcad-3d${mode === "split" ? " half" : ""}`}>
-            <BuildingView3D doc={doc} view={view} selected={sel} onSelect={on3dSelect} onMove={on3dMove} transparency={transp} sectionBox={sectionBox} standardView={view3d} ortho={ortho3d} wire={wire} />
+            <BuildingView3D doc={doc} view={view} selected={sel} onSelect={on3dSelect} onMove={on3dMove} transparency={transp} sectionBox={sectionBox} standardView={view3d} ortho={ortho3d} wire={wire} fitKey={fit3d} />
             <div className="bcad-3dbar">
               {(["iso", "top", "front", "back", "left", "right"] as ViewName[]).map((v) => <button key={v} className={view3d === v ? "on" : ""} onClick={() => { setView3d(null); setTimeout(() => setView3d(v), 0); }}>{{ iso: "Iso", top: "Ovan", front: "Fram", back: "Bak", left: "Vänster", right: "Höger", bottom: "Under" }[v]}</button>)}
+              <button onClick={() => setFit3d((n) => n + 1)} title={tr("Zooma allt")}>{tr("Zooma allt")}</button>
               <button className={ortho3d ? "on" : ""} onClick={() => setOrtho3d((o) => !o)}>Orto</button>
               <button className={sectionBoxOn ? "on" : ""} onClick={() => setSectionBoxOn((o) => !o)}>Sektionsbox</button>
               <button className={wire ? "on" : ""} onClick={() => setWire((w) => !w)}>{tr("Tråd")}</button>

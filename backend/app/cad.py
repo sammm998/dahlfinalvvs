@@ -594,7 +594,7 @@ def _asset_key(sheet_id: str, ext: str) -> str:
 
 
 @router.post("/sheets/{sheet_id}/import")
-async def import_file(sheet_id: str, file: UploadFile = File(...), level: str | None = Form(default=None), scale_ratio: float = Form(default=100.0),
+async def import_file(sheet_id: str, file: UploadFile = File(...), level: str | None = Form(default=None), scale_ratio: float = Form(default=100.0), page: int = Form(default=0),
                       user: User = Depends(current_user), db: Session = Depends(get_db)):
     """En fil blir objekt (DXF, SVG, IFC) eller en referens (GLB/GLTF/OBJ/STL). Ingenting skrivs i bladet:
     svaret är ett förslag som ritbordet lägger in som en transaktion, så att det går att ångra."""
@@ -604,6 +604,13 @@ async def import_file(sheet_id: str, file: UploadFile = File(...), level: str | 
     data = await _read_upload(file)
     if ext == "dxf":
         r = cad_import.from_dxf(data.decode("utf-8", "ignore"), level=level, text_ratio=max(1.0, scale_ratio))
+    elif ext == "pdf":
+        try:
+            r = cad_import.from_pdf(data, page=page, scale_ratio=max(1.0, scale_ratio), level=level)
+        except ValueError as e:
+            raise HTTPException(400, f"PDF: {e}") from e
+        except Exception as e:  # noqa: BLE001 - trasig PDF är ett svar, inte en krasch
+            raise HTTPException(400, f"PDF:en gick inte att läsa: {type(e).__name__}") from e
     elif ext == "svg":
         try:
             r = cad_import.from_svg(data.decode("utf-8", "ignore"), level=level, text_ratio=max(1.0, scale_ratio))
@@ -623,7 +630,7 @@ async def import_file(sheet_id: str, file: UploadFile = File(...), level: str | 
     elif ext in ("dwg",):
         raise HTTPException(400, "DWG är ett slutet format och stöds inte. Spara som DXF eller IFC från CAD-programmet.")
     else:
-        raise HTTPException(400, "Format som stöds: dxf, svg, ifc, glb, gltf, obj, stl")
+        raise HTTPException(400, "Format som stöds: dxf, pdf, svg, ifc, glb, gltf, obj, stl")
     r["kind"] = "entities"
     r["filename"] = file.filename
     r["count"] = len(r["entities"])
