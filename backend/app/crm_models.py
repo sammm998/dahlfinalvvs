@@ -52,6 +52,13 @@ class CrmDeal(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
     stage_changed_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
     decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 01.03, 07.01: när kunden ska ha svar
+    svarsdatum: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
+    # 06.24, 07.02: tilldelad av projektkontoret och låst för mängd och artikel tills säljaren lämnar tillbaka
+    last_mangd: Mapped[bool] = mapped_column(Boolean, default=False)
+    tilldelad_av: Mapped[str] = mapped_column(String(255), default="")
+    # 08.09: säljarens ja eller nej på frågan om kundanpassad logistik ("" = inte besvarad)
+    kundanpassad_logistik: Mapped[str] = mapped_column(String(8), default="")
 
 
 class CrmEvent(Base):
@@ -288,6 +295,8 @@ class CrmInquiry(Base):
     onskad_start: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
     varde_hint_sek: Mapped[int] = mapped_column(Integer, default=0)
     kalla: Mapped[str] = mapped_column(String(32), default="webb")
+    projekt: Mapped[str] = mapped_column(String(255), default="")               # 02.01
+    svarsdatum: Mapped[dt.date | None] = mapped_column(Date, nullable=True)      # 02.01
 
     status: Mapped[str] = mapped_column(String(16), default="ny")     # se STATUS
     tilldelad_id: Mapped[str] = mapped_column(String(32), default="")
@@ -382,6 +391,10 @@ class CrmPriceAdjustment(Base):
     beslutad_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     kommentar: Mapped[str] = mapped_column(String(1000), default="")
     ny_version_id: Mapped[str] = mapped_column(String(32), default="")
+    kalkylgrupp: Mapped[str] = mapped_column(String(64), default="")      # 07.04: tomt = hela offerten
+    ur_krigskassa: Mapped[bool] = mapped_column(Boolean, default=False)    # 07.06
+    fraga: Mapped[str] = mapped_column(String(1000), default="")          # 07.09: godkännarens fråga
+    svar: Mapped[str] = mapped_column(String(1000), default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -418,6 +431,36 @@ class CrmOfferLine(Base):
     vald_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="oppen")       # oppen | sald | forlorad
     forlust_orsak: Mapped[str] = mapped_column(String(64), default="")
+    # 06.13: samma position har samma id i alla versioner av offerten
+    pos_id: Mapped[str] = mapped_column(String(32), default="", index=True)
+    # 06.27: märkt som ej offererad (får sakna pris vid tilldelning)
+    ej_offererad: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 08.06: säljarens ändrade antal i beställningen (None = som offererat)
+    antal_bestalld: Mapped[float | None] = mapped_column(Float, nullable=True)
     konkurrent: Mapped[str] = mapped_column(String(120), default="")                # 09.11, vem vann
     prisskillnad_sek: Mapped[int | None] = mapped_column(Integer, nullable=True)    # 09.11, mot konkurrenten
     varugrupp: Mapped[str] = mapped_column(String(64), default="")                  # kalkylgrupp, 09.05
+
+
+class CrmDeliveryCost(Base):
+    """Kostnad på en leverans utöver varorna: lossning, inbärning, särskild tid (08.15)."""
+    __tablename__ = "crm_delivery_costs"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    delivery_id: Mapped[str] = mapped_column(ForeignKey("crm_deliveries.id"), index=True)
+    typ: Mapped[str] = mapped_column(String(24), default="ovrigt")       # lossning | inbarning | sarskild_tid | ovrigt
+    beskrivning: Mapped[str] = mapped_column(String(255), default="")
+    belopp_sek: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class CrmOrder(Base):
+    """Beställningen som skrivs till CRM (08.04). En version kan bara bli en beställning (08.20)."""
+    __tablename__ = "crm_orders"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    version_id: Mapped[str] = mapped_column(ForeignKey("crm_offer_versions.id"), unique=True, index=True)
+    deal_id: Mapped[str] = mapped_column(ForeignKey("crm_deals.id"), index=True)
+    skapad_av: Mapped[str] = mapped_column(String(255), default="")
+    rader: Mapped[list] = mapped_column(JSON, default=list)
+    summa_sek: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(16), default="ny")          # ny | skickad_m3 (när kopplingen finns)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)

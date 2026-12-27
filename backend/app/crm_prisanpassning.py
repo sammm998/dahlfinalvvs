@@ -44,8 +44,25 @@ BESLUTANDE = ("säljchef", "admin")
 STATUS = ("verkstalld", "vantar", "godkand", "avslagen")
 
 
-def grans_for(user: User) -> dict:
-    g = GRANSER.get(role_of(user), GRANSER["kalkylator"])
+GRANS_NYCKEL = "crm:granser"
+KASSA_NYCKEL = "crm:krigskassa"
+
+
+def granser(db: Session | None = None) -> dict[str, dict[str, float | None]]:
+    """07.08, 01.15: gränserna är en inställning. Koden har bara startvärdena."""
+    ut = {k: dict(v) for k, v in GRANSER.items()}
+    if db is not None:
+        from .db import ServiceSetting
+        row = db.get(ServiceSetting, GRANS_NYCKEL)
+        for roll, g in ((row.value or {}).get("granser") or {}).items() if row else []:
+            if roll in ut:
+                ut[roll] = {"procent": g.get("procent"), "belopp_sek": g.get("belopp_sek")}
+    return ut
+
+
+def grans_for(user: User, db: Session | None = None) -> dict:
+    gs = granser(db)
+    g = gs.get(role_of(user), gs["kalkylator"])
     return {"roll": role_of(user), **g}
 
 
@@ -63,6 +80,7 @@ def _rader(v: CrmOfferVersion) -> list[dict]:
             "inkop_sek": float(i.get("inkop_sek", 0) or 0),
             "marginal_procent": float(i.get("marginal_procent", 0) or 0),
             "timmar": float(i.get("timmar", 0) or 0),
+            "kalkylgrupp": str(i.get("kalkylgrupp", "") or ""), "fabrikat": str(i.get("fabrikat", "") or ""),
         })
     return ut
 
@@ -75,19 +93,24 @@ def _summor(rader: list[dict]) -> dict:
             "tb_sek": int(round(tb)), "tg_procent": round(tb / total * 100, 1) if total else 0.0}
 
 
-def rakna_om(rader: list[dict], procent: float = 0.0, belopp_sek: float = 0.0) -> list[dict]:
+def rakna_om(rader: list[dict], procent: float = 0.0, belopp_sek: float = 0.0, kalkylgrupp: str = "") -> list[dict]:
     """Sänker priset med en andel eller ett belopp, jämnt över raderna, och äter marginalen.
 
     Beloppet fördelas i proportion till radens pris, så att en rad som är tio procent av offerten
     bär tio procent av rabatten. Inköpet rörs inte - det är vad varan kostar.
     """
-    fore = sum(r["pris_sek"] for r in rader)
+    # 07.04, 06.12: med kalkylgrupp gäller anpassningen bara gruppens rader; övriga lämnas som de är
+    berors = [r for r in rader if not kalkylgrupp or r.get("kalkylgrupp") == kalkylgrupp]
+    fore = sum(r["pris_sek"] for r in berors)
     if not fore:
         return [dict(r) for r in rader]
     andel = procent / 100.0 if procent else (belopp_sek / fore if belopp_sek else 0.0)
     ut = []
     for r in rader:
         ny = dict(r)
+        if kalkylgrupp and r.get("kalkylgrupp") != kalkylgrupp:
+            ut.append(ny)
+            continue
         nytt_pris = r["pris_sek"] * (1 - andel)
         ny["pris_sek"] = int(round(nytt_pris))
         kostnad = r["inkop_sek"] * r["antal"]
@@ -97,9 +120,19 @@ def rakna_om(rader: list[dict], procent: float = 0.0, belopp_sek: float = 0.0) -
     return ut
 
 
-def simulera(v: CrmOfferVersion, procent: float = 0.0, belopp_sek: float = 0.0) -> dict:
+def kalkylgrupper(v: CrmOfferVersion) -> list[dict]:
+    g: dict[str, int] = {}
+    for r in _rader(v):
+        if r.get("kalkylgrupp"):
+            g[r["kalkylgrupp"]] = g.get(r["kalkylgrupp"], 0) + r["pris_sek"]
+    return [{"kalkylgrupp": k, "pris_sek": p} for k, p in sorted(g.items())]
+
+
+def simulera(v: CrmOfferVersion, procent: float = 0.0, belopp_sek: float = 0.0, kalkylgrupp: str = "") -> dict:
     fore = _rader(v)
-    efter = rakna_om(fore, procent, belopp_sek)
+    if kalkylgrupp and not any(r.get("kalkylgrupp") == kalkylgrupp for r in fore):
+        raise HTTPException(422, f"Kalkylgruppen {kalkylgrupp} finns inte på offerten")
+    efter = rakna_om(fore, procent, belopp_sek, kalkylgrupp)
     sf, se = _summor(fore), _summor(efter)
     rabatt = sf["total_sek"] - se["total_sek"]
     forlust = [r["beskrivning"] for r in efter if r["pris_sek"] < r["inkop_sek"] * r["antal"]]
@@ -116,9 +149,9 @@ def simulera(v: CrmOfferVersion, procent: float = 0.0, belopp_sek: float = 0.0) 
     }
 
 
-def inom_gransen(user: User, sim: dict) -> tuple[bool, str]:
+def inom_gransen(user: User, sim: dict, db: Session | None = None) -> tuple[bool, str]:
     """Får personen ge det här själv? Svaret följer med skälet, så att det går att visa."""
-    g = grans_for(user)
+    g = grans_for(user, db)
     if sim["under_inkop"]:
         return False, ("priset hamnar under inköp på "
                        + ", ".join(sim["under_inkop"][:3])
@@ -141,7 +174,8 @@ def _ny_version(db: Session, v: CrmOfferVersion, rader: list[dict], anteckning: 
         "internt": anteckning,
         "rader": [{"beskrivning": r["beskrivning"], "rsk": r["rsk"], "antal": r["antal"],
                    "enhet": r["enhet"], "key": r["key"], "timmar": r["timmar"],
-                   "inkop_sek": r["inkop_sek"], "marginal_procent": r["marginal_procent"]}
+                   "inkop_sek": r["inkop_sek"], "marginal_procent": r["marginal_procent"],
+                   "kalkylgrupp": r.get("kalkylgrupp", ""), "fabrikat": r.get("fabrikat", "")}
                   for r in rader],
     }
     snapshot, internal = svc.build_snapshot_and_internal(payload)
@@ -160,6 +194,7 @@ def _ny_version(db: Session, v: CrmOfferVersion, rader: list[dict], anteckning: 
 class JusteringIn(BaseModel):
     procent: float = Field(default=0.0, ge=0, le=100)
     belopp_sek: float = Field(default=0.0, ge=0)
+    kalkylgrupp: str = Field(default="", max_length=64)
 
     @field_validator("belopp_sek")
     @classmethod
@@ -171,6 +206,7 @@ class JusteringIn(BaseModel):
 
 class BegaranIn(JusteringIn):
     motiv: str = Field(default="", max_length=1000)
+    ur_krigskassa: bool = False          # 07.06: äska ur projektkrigskassan
 
 
 def _version(db: Session, user: User, version_id: str) -> CrmOfferVersion:
@@ -182,8 +218,39 @@ def _version(db: Session, user: User, version_id: str) -> CrmOfferVersion:
 
 
 @router.get("/prisanpassning/granser")
-def granser(user: User = Depends(current_user)) -> dict:
-    return {"din": grans_for(user), "alla": GRANSER, "beslutande": list(BESLUTANDE)}
+def granser_api(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    return {"din": grans_for(user, db), "alla": granser(db), "beslutande": list(BESLUTANDE)}
+
+
+class GransIn(BaseModel):
+    procent: float | None = Field(default=None, ge=0, le=100)
+    belopp_sek: float | None = Field(default=None, ge=0)
+
+
+class GranserIn(BaseModel):
+    granser: dict[str, GransIn]
+
+
+@router.put("/prisanpassning/granser")
+def satt_granser(body: GranserIn, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """07.08: administratören ändrar beloppsgränserna utan kodändring. Varje ändring loggas med vem och när."""
+    if role_of(user) != "admin":
+        raise HTTPException(403, "Bara administratör ändrar beloppsgränserna")
+    okanda = [r for r in body.granser if r not in GRANSER]
+    if okanda:
+        raise HTTPException(422, "Okända roller: " + ", ".join(okanda))
+    from .db import ServiceSetting
+    row = db.get(ServiceSetting, GRANS_NYCKEL)
+    nu = {k: v.model_dump() for k, v in body.granser.items()}
+    historik = list((row.value or {}).get("historik") or []) if row else []
+    historik.append({"av": user.email, "at": dt.datetime.now(dt.timezone.utc).isoformat(), "granser": nu})
+    varde = {"granser": {**((row.value or {}).get("granser") or {} if row else {}), **nu}, "historik": historik[-50:]}
+    if row is None:
+        db.add(ServiceSetting(key=GRANS_NYCKEL, value=varde, note="Beloppsgränser för prisanpassning per roll (07.08)"))
+    else:
+        row.value = varde
+    db.commit()
+    return {"alla": granser(db), "version": len(historik)}
 
 
 @router.post("/offers/{version_id}/simulera")
@@ -191,9 +258,10 @@ def simulera_api(version_id: str, body: JusteringIn, db: Session = Depends(get_d
                  user: User = Depends(current_user)) -> dict:
     """Räknar utan att spara. Alla som ser affären får simulera - det är själva poängen."""
     v = _version(db, user, version_id)
-    sim = simulera(v, body.procent, body.belopp_sek)
-    ok, skal = inom_gransen(user, sim)
-    return {**sim, "far_verkstalla": ok, "skal": skal, "grans": grans_for(user)}
+    sim = simulera(v, body.procent, body.belopp_sek, body.kalkylgrupp)
+    ok, skal = inom_gransen(user, sim, db)
+    return {**sim, "far_verkstalla": ok, "skal": skal, "grans": grans_for(user, db),
+            "kalkylgrupper": kalkylgrupper(v), "krigskassa": kassa(db)}
 
 
 @router.post("/offers/{version_id}/prisanpassning", status_code=201)
@@ -202,8 +270,18 @@ def begar(version_id: str, body: BegaranIn, db: Session = Depends(get_db),
     v = _version(db, user, version_id)
     if not body.procent and not body.belopp_sek:
         raise HTTPException(422, "Ingen anpassning angiven")
-    sim = simulera(v, body.procent, body.belopp_sek)
-    ok, skal = inom_gransen(user, sim)
+    sim = simulera(v, body.procent, body.belopp_sek, body.kalkylgrupp)
+    ok, skal = inom_gransen(user, sim, db)
+    if body.ur_krigskassa:
+        # 07.06: pengar ur krigskassan äskas alltid, med belopp och motivering, och måste rymmas i kassan
+        if len(body.motiv.strip()) < 3:
+            raise HTTPException(422, "Skriv en motivering när du äskar ur krigskassan")
+        k = kassa(db)
+        if k["tilldelat_sek"] is None:
+            raise HTTPException(409, "Ingen krigskassa är tilldelad")
+        if sim["rabatt_sek"] > k["tillgangligt_sek"]:
+            raise HTTPException(409, f"Krigskassan räcker inte: {int(k['tillgangligt_sek'])} kr kvar")
+        ok, skal = False, "äskat ur projektkrigskassan"
 
     p = CrmPriceAdjustment(
         version_id=v.id, deal_id=v.deal_id, procent=body.procent, belopp_sek=body.belopp_sek,
@@ -211,13 +289,14 @@ def begar(version_id: str, body: BegaranIn, db: Session = Depends(get_db),
         tb_fore_sek=sim["fore"]["tb_sek"], tb_efter_sek=sim["efter"]["tb_sek"],
         motiv=body.motiv.strip(), begard_av=user.email, begard_roll=role_of(user),
         status="verkstalld" if ok else "vantar", skal=skal,
+        kalkylgrupp=body.kalkylgrupp, ur_krigskassa=body.ur_krigskassa,
     )
     db.add(p)
     db.flush()
 
     deal = _deal_or_404(db, user, v.deal_id)
     if ok:
-        ny = _ny_version(db, v, rakna_om(_rader(v), body.procent, body.belopp_sek),
+        ny = _ny_version(db, v, rakna_om(_rader(v), body.procent, body.belopp_sek, body.kalkylgrupp),
                          f"Prisanpassning {sim['rabatt_procent']} % av {user.email}: {body.motiv.strip()}")
         p.ny_version_id = ny.id
         svc.log_event(db, deal, "event",
@@ -240,13 +319,13 @@ def godkann(pid: str, body: BeslutIn | None = None, db: Session = Depends(get_db
             user: User = Depends(current_user)) -> dict:
     p = _vantande(db, user, pid)
     v = db.get(CrmOfferVersion, p.version_id)
-    sim = simulera(v, p.procent, p.belopp_sek)
+    sim = simulera(v, p.procent, p.belopp_sek, p.kalkylgrupp)
     # Gränsen gäller även den som godkänner: en säljchef kan inte släppa igenom vad som helst.
-    ok, skal = inom_gransen(user, sim)
+    ok, skal = inom_gransen(user, sim, db)
     if not ok:
         raise HTTPException(403, f"Du kan inte godkänna den här: {skal}")
 
-    ny = _ny_version(db, v, rakna_om(_rader(v), p.procent, p.belopp_sek),
+    ny = _ny_version(db, v, rakna_om(_rader(v), p.procent, p.belopp_sek, p.kalkylgrupp),
                      f"Prisanpassning godkänd av {user.email}: {(body.kommentar if body else '').strip()}")
     p.status = "godkand"
     p.ny_version_id = ny.id
@@ -323,7 +402,86 @@ def _dict(p: CrmPriceAdjustment, sim: dict | None) -> dict:
         "begard_av": p.begard_av, "begard_roll": p.begard_roll,
         "beslutad_av": p.beslutad_av, "kommentar": p.kommentar,
         "ny_version_id": p.ny_version_id,
+        "kalkylgrupp": p.kalkylgrupp, "ur_krigskassa": bool(p.ur_krigskassa),
+        "fraga": p.fraga, "svar": p.svar,
     }
     if sim:
         d["simulering"] = sim
     return d
+
+
+# --------------------------------------------------------------------------- fråga (07.09)
+class FragaIn(BaseModel):
+    text: str = Field(min_length=2, max_length=1000)
+
+
+@router.post("/prisanpassningar/{pid}/fraga")
+def fraga(pid: str, body: FragaIn, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """Godkännaren frågar i stället för att avgöra. Begäran väntar kvar, och den som bad får en uppgift."""
+    p = _vantande(db, user, pid)
+    p.fraga = body.text.strip()
+    p.svar = ""
+    deal = _deal_or_404(db, user, p.deal_id)
+    from .crm_models import CrmTask
+    fragad = db.query(User).filter(User.email == p.begard_av).first()
+    if fragad is not None:
+        db.add(CrmTask(deal_id=deal.id, owner_id=fragad.id, rule="prisanpassning_fraga",
+                       title=f"Fråga om prisanpassningen på {deal.title}: {p.fraga}"[:255]))
+    svc.log_event(db, deal, "event", f"Fråga om prisanpassningen från {user.email}: {p.fraga}", actor=_owner_user(db, user))
+    db.commit()
+    return _dict(p, None)
+
+
+@router.post("/prisanpassningar/{pid}/svar")
+def svara(pid: str, body: FragaIn, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    p = db.get(CrmPriceAdjustment, pid)
+    if p is None:
+        raise HTTPException(404, "Prisanpassningen finns inte")
+    deal = _deal_or_404(db, user, p.deal_id)
+    if p.status != "vantar" or not p.fraga:
+        raise HTTPException(409, "Det finns ingen öppen fråga att svara på")
+    if user.email != p.begard_av and user.id != deal.owner_id:
+        raise HTTPException(403, "Bara den som bad om anpassningen svarar")
+    p.svar = body.text.strip()
+    svc.log_event(db, deal, "event", f"Svar om prisanpassningen: {p.svar}", actor=_owner_user(db, user))
+    db.commit()
+    return _dict(p, None)
+
+
+# --------------------------------------------------------------------------- krigskassan (07.06, 07.12)
+def kassa(db: Session) -> dict:
+    """Tilldelat, reserverat (väntande äskanden) och använt (godkända äskanden)."""
+    from .db import ServiceSetting
+    row = db.get(ServiceSetting, KASSA_NYCKEL)
+    tilldelat = (row.value or {}).get("tilldelat_sek") if row else None
+    rader = db.query(CrmPriceAdjustment).filter(CrmPriceAdjustment.ur_krigskassa.is_(True)).all()
+    reserverat = sum(p.rabatt_sek for p in rader if p.status == "vantar")
+    anvant = sum(p.rabatt_sek for p in rader if p.status in ("godkand", "verkstalld"))
+    return {"tilldelat_sek": tilldelat, "reserverat_sek": int(reserverat), "anvant_sek": int(anvant),
+            "tillgangligt_sek": int((tilldelat or 0) - reserverat - anvant),
+            "period": (row.value or {}).get("period", "") if row else ""}
+
+
+@router.get("/krigskassa")
+def las_kassa(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    return kassa(db)
+
+
+class KassaIn(BaseModel):
+    tilldelat_sek: int = Field(ge=0)
+    period: str = Field(default="", max_length=32)
+
+
+@router.put("/krigskassa")
+def satt_kassa(body: KassaIn, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    if role_of(user) not in BESLUTANDE:
+        raise HTTPException(403, "Bara säljchef eller administratör tilldelar krigskassan")
+    from .db import ServiceSetting
+    row = db.get(ServiceSetting, KASSA_NYCKEL)
+    varde = {"tilldelat_sek": body.tilldelat_sek, "period": body.period, "satt_av": user.email}
+    if row is None:
+        db.add(ServiceSetting(key=KASSA_NYCKEL, value=varde, note="Projektkrigskassan (07.06, 07.12)"))
+    else:
+        row.value = varde
+    db.commit()
+    return kassa(db)

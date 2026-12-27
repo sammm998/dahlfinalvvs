@@ -61,6 +61,8 @@ class ForfraganIn(BaseModel):
     omfattning: str = Field(default="", max_length=2000)
     onskad_start: dt.date | None = None
     varde_hint_sek: int = Field(default=0, ge=0, le=10_000_000_000)
+    projekt: str = Field(default="", max_length=255)          # 02.01
+    svarsdatum: dt.date | None = None                         # 02.01
     kalla: str = Field(default="webb", max_length=32)
 
     @field_validator("kalla")
@@ -114,6 +116,9 @@ def lagg_in(body: ForfraganIn, db: Session = Depends(get_db),
 def lista(status: str = "", db: Session = Depends(get_db),
           user: User = Depends(current_user)) -> dict:
     q = db.query(CrmInquiry)
+    # 01.23: säljaren ser sina egna och de otilldelade (inkorgen); fördelare och läsare ser alla
+    if role_of(user) not in (*FORDELARE, "kalkylator"):
+        q = q.filter((CrmInquiry.tilldelad_id == user.id) | (CrmInquiry.tilldelad_id == ""))
     if status:
         if status not in STATUS:
             raise HTTPException(422, f"okänd status: {status}")
@@ -236,7 +241,8 @@ def omvandla(fid: str, body: OmvandlaIn, db: Session = Depends(get_db),
                      title=body.titel.strip() or f.omfattning[:60] or f.namn,
                      scope=(f.omfattning or "")[:64],
                      value_sek=body.varde_sek or f.varde_hint_sek,
-                     heat="varm", stage="Förfrågan", probability=svc.PROBABILITY["Förfrågan"])
+                     heat="varm", stage="Förfrågan", probability=svc.PROBABILITY["Förfrågan"],
+                     svarsdatum=f.svarsdatum)
         db.add(ny)
         db.flush()
         f.deal_id = ny.id
@@ -261,7 +267,8 @@ def _dict(db: Session, f: CrmInquiry) -> dict:
         vantat = round((_nu() - _tz(f.tilldelad_at)).total_seconds() / 3600, 1)
     return {
         "id": f.id, "namn": f.namn, "foretag": f.foretag, "epost": f.epost, "telefon": f.telefon,
-        "ort": f.ort, "omfattning": f.omfattning,
+        "ort": f.ort, "omfattning": f.omfattning, "projekt": f.projekt,
+        "svarsdatum": f.svarsdatum.isoformat() if f.svarsdatum else None,
         "onskad_start": f.onskad_start.isoformat() if f.onskad_start else None,
         "varde_hint_sek": f.varde_hint_sek, "kalla": f.kalla, "status": f.status,
         "tilldelad_id": f.tilldelad_id,

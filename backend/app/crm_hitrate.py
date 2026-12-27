@@ -162,7 +162,7 @@ def dela(version_id: str, line_id: str, body: DelaIn, db: Session = Depends(get_
         raise HTTPException(status_code=422, detail="Det sålda antalet måste vara mindre än positionens antal")
     andel = body.sald_antal / rad.antal
     sald_belopp = int(round(rad.pris_sek * andel))
-    rest = CrmOfferLine(version_id=v.id, pos=rad.pos, nyckel=rad.nyckel, rsk=rad.rsk, beskrivning=rad.beskrivning,
+    rest = CrmOfferLine(version_id=v.id, pos=rad.pos, pos_id=rad.pos_id, nyckel=rad.nyckel, rsk=rad.rsk, beskrivning=rad.beskrivning,
                         antal=rad.antal - body.sald_antal, enhet=rad.enhet, pris_sek=rad.pris_sek - sald_belopp,
                         timmar=round(rad.timmar * (1 - andel), 2), alternativ_till=rad.alternativ_till,
                         fabrikat=rad.fabrikat, alternativgrupp=rad.alternativgrupp, varugrupp=rad.varugrupp,

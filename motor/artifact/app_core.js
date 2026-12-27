@@ -48,8 +48,9 @@ APP.crmBas = (bas) => bas || '/api/crm';
 APP.crm = async (method, path, body, bas) => {
   const headers = { Accept: 'application/json' };
   if (APP.token) headers.Authorization = 'Bearer ' + APP.token;
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const r = await fetch(APP.crmBas(bas) + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const harKropp = body !== undefined && body !== null;   // null = ingen kropp; en GET får aldrig ha en
+  if (harKropp) headers['Content-Type'] = 'application/json';
+  const r = await fetch(APP.crmBas(bas) + path, { method, headers, body: harKropp ? JSON.stringify(body) : undefined });
   if (r.status === 404 && /claude\.ai|claude\.com/.test(location.hostname))
     throw new Error('Det här körs på servern och syns inte i den här förhandsvisningen. Öppna portalen via Lovable-länken.');
   if (r.status === 401) throw new Error('Din inloggning har gått ut. Logga in igen.');
