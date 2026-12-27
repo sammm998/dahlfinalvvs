@@ -261,6 +261,8 @@ app.include_router(crm_fas1_api.pixel)
 from . import crm_gdpr, crm_security, crm_fas2  # noqa: E402
 app.include_router(crm_fas2.router)
 app.include_router(crm_gdpr.router)
+from . import konto_radera  # noqa: E402
+app.include_router(konto_radera.router)
 from . import crm_fas3  # noqa: E402
 app.include_router(crm_fas3.router)
 
