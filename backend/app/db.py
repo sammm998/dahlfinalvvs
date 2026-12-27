@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import uuid
+import zlib
 
 from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, create_engine
+from sqlalchemy.types import TypeDecorator
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 from .config import settings
@@ -39,6 +42,100 @@ def _now() -> dt.datetime:
 
 class Base(DeclarativeBase):
     pass
+
+
+PACK_MAGIC = b"VZ1"
+PACK_FROM_BYTES = 4096
+
+
+def pack_json_text(raw: str | bytes) -> bytes | str:
+    """JSON-text som den ska ligga i SQLite: stor komprimeras, liten står kvar som text."""
+    b = raw.encode("utf-8") if isinstance(raw, str) else raw
+    if len(b) < PACK_FROM_BYTES:
+        return b.decode("utf-8")
+    return PACK_MAGIC + zlib.compress(b, 6)
+
+
+class PackedJSON(TypeDecorator):
+    """JSON som komprimeras i SQLite när den är stor.
+
+    Ett CAD-blad som lästs in ur en PDF är 7-15 MB JSON, och varje sparning lägger en hel kopia i historiken.
+    Okomprimerat växte databasen i drift med ett tiotal MB per sparning; komprimerat blir samma blad en tiondel.
+    Gamla rader (text) läses som förut, nya skrivs packade. I Postgres står kolumnen som vanlig JSON."""
+    impl = JSON
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        return dialect.type_descriptor(Text() if dialect.name == "sqlite" else JSON())
+
+    def process_bind_param(self, value, dialect):
+        if dialect.name != "sqlite" or value is None:
+            return value
+        return pack_json_text(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+
+    def process_result_value(self, value, dialect):
+        if dialect.name != "sqlite" or value is None:
+            return value
+        if isinstance(value, (bytes, bytearray, memoryview)):
+            b = bytes(value)
+            if b[:3] == PACK_MAGIC:
+                b = zlib.decompress(b[3:])
+            return json.loads(b)
+        return json.loads(value)
+
+
+def repack_large_json(batch: int = 4, pause_s: float = 0.2) -> dict:
+    """Packa om de stora JSON-rader som skrevs innan de komprimerades (CAD-blad och deras historik).
+
+    Raden skrivs bara om den är oförändrad sedan den lästes, så en sparning som sker samtidigt vinner alltid."""
+    if not _sqlite:
+        return {"packed": 0, "saved_bytes": 0}
+    import time
+    from sqlalchemy import text
+    packed = saved = 0
+    for table in ("cad_revisions", "cad_sheets"):
+        while True:
+            with engine.begin() as cx:
+                rows = cx.execute(text(f"select id, content from {table} where typeof(content)='text' "
+                                       f"and length(content)>=:n limit :b"), {"n": PACK_FROM_BYTES, "b": batch}).all()
+            if not rows:
+                break
+            for rid, old in rows:
+                new = pack_json_text(old)
+                with engine.begin() as cx:
+                    got = cx.execute(text(f"update {table} set content=:new where id=:id and content=:old"),
+                                     {"new": new, "id": rid, "old": old}).rowcount
+                if got:
+                    packed += 1
+                    saved += len(old.encode("utf-8")) - len(new)
+            time.sleep(pause_s)
+    return {"packed": packed, "saved_bytes": saved}
+
+
+def shrink_if_mostly_empty(min_free_bytes: int = 100 * 1024 * 1024) -> dict | None:
+    """Ge tillbaka tomrummet i SQLite-filen till volymen när det mesta av filen är tomma sidor.
+
+    Efter omkomprimeringen står filen kvar i sin gamla storlek: sidorna är fria men bara för databasen själv.
+    VACUUM skriver om filen till sin verkliga storlek. Det görs bara när det lönar sig och får plats på disken."""
+    if not _sqlite:
+        return None
+    import os
+    import shutil
+    from sqlalchemy import text
+    path = settings.database_url.replace("sqlite:///", "", 1)
+    with engine.connect() as cx:
+        page = cx.execute(text("pragma page_size")).scalar() or 4096
+        free = (cx.execute(text("pragma freelist_count")).scalar() or 0) * page
+    try:
+        size = os.path.getsize(path)
+        disk_free = shutil.disk_usage(os.path.dirname(path) or ".").free
+    except OSError:
+        return None
+    if free < min_free_bytes or free < 0.4 * size or disk_free < (size - free) + 200 * 1024 * 1024:
+        return None
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as cx:
+        cx.execute(text("vacuum"))
+    return {"before": size, "after": os.path.getsize(path)}
 
 
 class User(Base):
@@ -621,7 +718,7 @@ class CadSheet(Base):
     width_mm: Mapped[float] = mapped_column(Float, default=420.0)
     height_mm: Mapped[float] = mapped_column(Float, default=297.0)
     scale_ratio: Mapped[int] = mapped_column(Integer, default=50)          # 1:50
-    content: Mapped[dict] = mapped_column(JSON, default=dict)              # lager och ritobjekt
+    content: Mapped[dict] = mapped_column(PackedJSON, default=dict)        # lager och ritobjekt
     drawing_id: Mapped[str | None] = mapped_column(ForeignKey("drawings.id"), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
@@ -841,7 +938,7 @@ class CadRevision(Base):
     label: Mapped[str] = mapped_column(String(255), default="")
     user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     touched: Mapped[list] = mapped_column(JSON, default=list)              # objekt-id som ändrades
-    content: Mapped[dict] = mapped_column(JSON, default=dict)
+    content: Mapped[dict] = mapped_column(PackedJSON, default=dict)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

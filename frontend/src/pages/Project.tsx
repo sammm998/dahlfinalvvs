@@ -14,6 +14,8 @@ import { AbtPanel } from "../components/AbtRooms";
 
 const DATE = new Intl.DateTimeFormat(locale(), { day: "2-digit", month: "short", year: "numeric" });
 
+const SUPPORTED = /\.(pdf|png|jpe?g|tiff?|dxf|dwg|ifc|ifczip|zip|eml|txt|docx|xlsx|xlsm|csv)$/i;
+
 export default function ProjectPage() {
   const { id } = useParams();
   const [project, setProject] = useState<any>(null);
@@ -24,6 +26,14 @@ export default function ProjectPage() {
   const [notice, setNotice] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const fileRef = useRef<HTMLInputElement>(null);
+  const folderRef = useRef<HTMLInputElement | null>(null);
+  // filerna som ska laddas upp: valda en och en, som ZIP, eller en hel mapp med undermappar
+  const [chosen, setChosen] = useState<File[]>([]);
+  const choose = (list: File[]) => {
+    const ok = list.filter((f) => SUPPORTED.test(f.name) && !f.name.startsWith("."));
+    setChosen(ok);
+    setPicked(ok.length === 1 ? ok[0].name : ok.length ? trf("{0} filer valda", ok.length) : "");
+  };
   const [ifcKey, setIfcKey] = useState(0);
   const [disciplines, setDisciplines] = useState<Discipline[]>(FALLBACK_DISCIPLINES);
   // vad nästa uppladdade ritning ska läsas som; tomt = projektets disciplin
@@ -47,7 +57,7 @@ export default function ProjectPage() {
     return () => clearInterval(t);
   }, [id, live]);
   const upload = async () => {
-    const files = Array.from(fileRef.current?.files ?? []); if (!files.length) return;
+    const files = chosen; if (!files.length) return;
     setBusy(true); setErr(""); setNotice("");
     let uploaded = 0, duplicates = 0;
     const failed: File[] = [], errors: string[] = [];
@@ -55,18 +65,32 @@ export default function ProjectPage() {
       for (const [i, f] of files.entries()) {
         setProgress(`${i + 1} / ${files.length} · ${f.name}`);
         // en IFC-modell är ingen ritning: den läses till material i IFC-panelen nedanför
-        const ifc = /\.(ifc|ifczip|zip)$/i.test(f.name);
+        let ifc = /\.(ifc|ifczip)$/i.test(f.name);
+        const zip = /\.zip$/i.test(f.name);
         const list = /\.(eml|txt|docx|xlsx|xlsm|csv)$/i.test(f.name);
-        try { const result = ifc ? await api.uploadIfc(id!, f) : list ? await api.uploadMaterialList(id!, f) : await api.upload(id!, f, readAs || undefined); if (result.duplicate) duplicates++; else uploaded++; if (ifc || list) setIfcKey((k) => k + 1); }
+        try {
+          if (zip) {
+            // en ZIP är oftast en hel handling: varje ritning i den läggs in. Har den bara en IFC-modell läses modellen.
+            const z = await api.uploadZip(id!, f, readAs || undefined);
+            if (z.ifc_only) { ifc = true; const r = await api.uploadIfc(id!, f); if (r.duplicate) duplicates++; else uploaded++; }
+            else {
+              uploaded += z.uploaded; duplicates += z.duplicates;
+              (z.failed || []).forEach((x: any) => errors.push(`${f.name} › ${x.file}: ${x.error}`));
+              if (!z.uploaded && !z.duplicates) failed.push(f);
+            }
+          } else {
+            const result = ifc ? await api.uploadIfc(id!, f) : list ? await api.uploadMaterialList(id!, f) : await api.upload(id!, f, readAs || undefined);
+            if (result.duplicate) duplicates++; else uploaded++;
+          }
+          if (ifc || list) setIfcKey((k) => k + 1);
+        }
         catch (ex: any) { failed.push(f); errors.push(`${f.name}: ${ex.message}`); }
       }
       // clearing the field is tidying up after a finished upload, not part of it: if the input is gone by now
       // the upload still happened, and asserting it is there turns a success into an error message
-      if (fileRef.current) {
-        const remaining = new DataTransfer();
-        failed.forEach(f => remaining.items.add(f));
-        fileRef.current.files = remaining.files;
-      }
+      if (fileRef.current) fileRef.current.value = "";
+      if (folderRef.current) folderRef.current.value = "";
+      setChosen(failed);
       setPicked(failed.length ? trf("{0} filer valda", failed.length) : "");
       setErr(errors.join("\n"));
       setNotice(trf("{0} uppladdade · {1} fanns redan · {2} misslyckades", uploaded, duplicates, failed.length));
@@ -118,8 +142,11 @@ export default function ProjectPage() {
         {!specOnly && <div className="row">
           <input type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/tiff,.png,.jpg,.jpeg,.tif,.tiff,.dxf,.dwg,.ifc,.ifczip,.zip,.eml,.txt,.docx,.xlsx,.xlsm,.csv" multiple disabled={busy} ref={fileRef} id="pdf" className="file"
             title={tr("Vektor-PDF läses ur ritningens egna linjer. En skanning eller bild läses ur bildpunkterna och ska granskas. En CAD-fil (DXF eller DWG) läses med sina lager och exakt skala. En IFC-modell (.ifc eller .zip) läses till VVS-material.")}
-            onChange={(e) => { const files = e.target.files; setPicked(files?.length === 1 ? files[0].name : files?.length ? trf("{0} filer valda", files.length) : ""); }} />
-          <label className="pick" htmlFor="pdf">{picked || tr("Välj PDF, bild, DXF/DWG eller IFC…")}</label>
+            onChange={(e) => choose(Array.from(e.target.files ?? []))} />
+          <label className="pick" htmlFor="pdf">{picked || tr("Välj PDF, bild, DXF/DWG, ZIP eller IFC…")}</label>
+          <input type="file" multiple disabled={busy} ref={(el) => { folderRef.current = el; if (el) { el.setAttribute("webkitdirectory", ""); el.setAttribute("directory", ""); } }} id="pdfmapp" className="file"
+            onChange={(e) => choose(Array.from(e.target.files ?? []))} />
+          <label className="pick ghost" htmlFor="pdfmapp" title={tr("Välj en hel mapp med ritningar. Undermappar tas med.")}>{tr("Välj mapp…")}</label>
           <label className="small" title={tr("Vad ritningen ska läsas som. Ett projekt kan ha ritningar från flera discipliner.")}>{tr("Läs som")}{" "}
             <select value={readAs} onChange={(e) => setReadAs(e.target.value)}>
               <option value="">{trf("Projektets ({0})", tr(disciplines.find((x) => x.id === project.discipline)?.name || project.discipline || "VVS"))}</option>

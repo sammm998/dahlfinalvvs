@@ -125,6 +125,8 @@ export const api = {
     req(`/api/projects/${projectId}/estimate`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   deleteProject: (id: string) => req(`/api/projects/${id}`, { method: "DELETE" }),
   // discipline: vad ritningen ska läsas som (vvs, el, ventilation ...); tomt = projektets disciplin
+  // en hel handling packad som ZIP: varje PDF, bild och CAD-fil i den blir en ritning
+  uploadZip: (projectId: string, file: File, discipline?: string) => { const fd = new FormData(); fd.append("file", file); return req(`/api/projects/${projectId}/drawings/zip${discipline ? `?discipline=${encodeURIComponent(discipline)}` : ""}`, { method: "POST", body: fd }); },
   upload: (projectId: string, file: File, discipline?: string) => { const fd = new FormData(); fd.append("file", file); return req(`/api/projects/${projectId}/drawings${discipline ? `?discipline=${encodeURIComponent(discipline)}` : ""}`, { method: "POST", body: fd }); },
   drawing: (id: string) => req(`/api/drawings/${id}`),
   // en ritning som kom som DXF/DWG: hela förteckningen, samma fil i en annan plotskala, och förteckningen som Excel

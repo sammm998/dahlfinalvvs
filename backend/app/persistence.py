@@ -78,7 +78,17 @@ def storage_facts() -> dict:
         n += len(files)
         if n > 100000:
             break
-    return {"root": root, "writable": ok, "files": n, "on_its_own_mount": _on_its_own_mount(root)}
+    out = {"root": root, "writable": ok, "files": n, "on_its_own_mount": _on_its_own_mount(root)}
+    try:
+        import shutil
+        du = shutil.disk_usage(root)
+        # en läst ritning tar några MB till ett par tiotal (överlägg, underlag för varje meter); 25 MB är ett tak
+        out["disk"] = {"total_mb": du.total // 2 ** 20, "free_mb": du.free // 2 ** 20,
+                       "used_pct": round(100 * (du.total - du.free) / du.total, 1) if du.total else None,
+                       "room_for_readings_about": du.free // (25 * 2 ** 20)}
+    except OSError:
+        pass
+    return out
 
 
 def counts() -> dict:
