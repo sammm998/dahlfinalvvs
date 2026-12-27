@@ -29,6 +29,8 @@ jobs:
         working-directory: frontend
       - run: node --experimental-strip-types tools/test_palette.mjs
         working-directory: frontend
+      # portalens rena moduler (grodgruppering i Prefab Avlopp, planunderlag ur IFC) - inga beroenden
+      - run: node --test motor/test/groda_grupp.test.js motor/test/ifc_arch.test.js
 
   engine:
     runs-on: ubuntu-latest

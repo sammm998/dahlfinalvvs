@@ -85,7 +85,7 @@ function extractModel(E, name, hdr, schema) {
   const plc = new Map(); function placement(id) { if (!id) return ID; if (plc.has(id)) return plc.get(id); const a = A(id); const rel = ref(a[0]) ? placement(ref(a[0])) : ID; const loc = ref(a[1]) && E.get(ref(a[1])).t === 'IFCAXIS2PLACEMENT3D' ? ax3(ref(a[1])) : ID; const T = comp(rel, loc); plc.set(id, T); return T; }
   const contain = new Map(); for (const [id, e] of E) if (e.t === 'IFCRELCONTAINEDINSPATIALSTRUCTURE') { const a = A(id); const st = ref(a[5]); list(a[4]).forEach(r => contain.set(ref(r), st)); }
   const psetOf = new Map();
-  const PIPE_T = /^IFC(PIPESEGMENT|FLOWSEGMENT)$/; const STRUCT_T = /^IFC(SLAB|BEAM|MEMBER|BUILDINGELEMENTPROXY|PLATE|ROOF|DUCTSEGMENT|CABLECARRIERSEGMENT)$/;
+  const PIPE_T = /^IFC(PIPESEGMENT|FLOWSEGMENT)$/; const STRUCT_T = /^IFC(SLAB|BEAM|MEMBER|BUILDINGELEMENTPROXY|PLATE|ROOF|DUCTSEGMENT|CABLECARRIERSEGMENT)$/; const ARCH_T = /^IFC(WALL|WALLSTANDARDCASE|WALLELEMENTEDCASE|COLUMN|COLUMNSTANDARDCASE|CURTAINWALL)$/;
   for (const [id, e] of E) if (e.t === 'IFCRELDEFINESBYPROPERTIES') { const a = A(id); const ps = E.get(ref(a[5])); if (!ps || ps.t !== 'IFCPROPERTYSET') continue;
     const objs = list(a[4]).map(ref).filter(o => { const t = E.get(o); return t && PIPE_T.test(t.t); }); if (!objs.length) continue;
     const props = {}; for (const pr of list(A(ref(a[5]))[4])) { const pe = E.get(ref(pr)); if (!pe || pe.t !== 'IFCPROPERTYSINGLEVALUE') continue; const pa = A(ref(pr)); const v = /\(\s*'?(.*?)'?\s*\)$/.exec(pa[2] || ''); const k = str(pa[0]).toLowerCase().replace(/[\s_]/g, ''); (props[k] = props[k] || []).push(v ? v[1].replace(/\\X\\([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))) : ''); }
@@ -143,12 +143,19 @@ function extractModel(E, name, hdr, schema) {
     let x0 = 1e18, y0 = 1e18, z0 = 1e18, x1 = -1e18, y1 = -1e18, z1 = -1e18; for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); z0 = Math.min(z0, p[2]); z1 = Math.max(z1, p[2]); }
     const foot = g.length === 1 && g[0].foot ? g[0].foot.map(p => [p[0] * unit, p[1] * unit]) : null;
     elems.push({ id, t: e.t.replace(/^IFC/, '').replace('STANDARDCASE', ''), name: str(a[2]), bb: [x0 * unit, y0 * unit, z0 * unit, x1 * unit, y1 * unit, z1 * unit], foot, storey: contain.get(id) || null }); }
+  // Väggar och pelare ur A- och K-modellen: planunderlag i montageläget när inget planblad är inläst.
+  const arch = [];
+  for (const [id, e] of E) { if (!ARCH_T.test(e.t) || arch.length >= 20000) continue; const a = A(id); const T = placement(ref(a[5])); let g = []; try { if (ref(a[6])) g = geom(ref(a[6]), T, true); } catch (er) { continue; }
+    const pts = g.flatMap(x => x.solid || x.axis || []); if (!pts.length) continue;
+    let x0 = 1e18, y0 = 1e18, z0 = 1e18, x1 = -1e18, y1 = -1e18, z1 = -1e18; for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); z0 = Math.min(z0, p[2]); z1 = Math.max(z1, p[2]); }
+    const foot = g.length === 1 && g[0].foot ? g[0].foot.map(p => [p[0] * unit, p[1] * unit]) : null;
+    arch.push({ t: e.t.replace(/^IFC/, '').replace('STANDARDCASE', ''), bb: [x0 * unit, y0 * unit, z0 * unit, x1 * unit, y1 * unit, z1 * unit], foot }); }
   const grid = []; for (const [id, e] of E) if (e.t === 'IFCGRID') { const a = A(id); const T = placement(ref(a[5])); for (const k of [7, 8, 9]) for (const ga of list(a[k])) { const gaa = A(ref(ga)); const c = E.get(ref(gaa[1])); if (!c || c.t !== 'IFCPOLYLINE') continue; const P = list(A(ref(gaa[1]))[0]).map(p => apply(T, pt(ref(p)).concat([0, 0, 0]).slice(0, 3)).map(v => v * unit)); grid.push({ tag: str(gaa[0]), a: P[0], b: P[P.length - 1] }); } }
   let supports = 0, ducts = 0, proxies = 0; for (const [id, e] of E) { if (/^IFC(DISCRETEACCESSORY|MECHANICALFASTENER)$/.test(e.t) || (e.t === 'IFCBUILDINGELEMENTPROXY' && /support|hanger|upphäng|pendel|takjärn/i.test(str(A(id)[2]) + str(A(id)[4])))) supports++; if (e.t === 'IFCDUCTSEGMENT') ducts++; if (e.t === 'IFCBUILDINGELEMENTPROXY') proxies++; }
   const dupGuid = (() => { const seen = new Map(), d = []; for (const p of pipes) { if (seen.has(p.guid)) d.push(p.guid); else seen.set(p.guid, 1); } return [...new Set(d)]; })();
   const storeys = []; for (const [id, e] of E) if (e.t === 'IFCBUILDINGSTOREY') { const a = A(id); storeys.push({ id, name: str(a[2]) || str(a[7]), elev: num(a[9]) * unit, z: placement(ref(a[5])).o[2] * unit }); }
   storeys.sort((a, b) => a.elev - b.elev);
-  return { name, schema, hdr: (hdr || '').split(',').slice(0, 6).map(s => s.replace(/'/g, '').trim()), unit, storeys, pipes, pipeCount, noGeom, elems, grid, slabs: elems.filter(x => x.t === 'SLAB'), supports, ducts, proxies, dupGuid, kind: ducts > 20 && pipes.length < ducts ? 'VENT' : kindOf(name, pipes.length, elems.length) };
+  return { name, schema, hdr: (hdr || '').split(',').slice(0, 6).map(s => s.replace(/'/g, '').trim()), unit, storeys, pipes, pipeCount, noGeom, elems, grid, arch, slabs: elems.filter(x => x.t === 'SLAB'), supports, ducts, proxies, dupGuid, kind: ducts > 20 && pipes.length < ducts ? 'VENT' : kindOf(name, pipes.length, elems.length) };
 }
 
 function parseIfc(text, name) { const { E, hdr, schema } = buildE(text); return extractModel(E, name, hdr, schema); }
