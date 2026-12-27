@@ -23,7 +23,7 @@ export default function CadPickPage() {
   const [projects, setProjects] = useState<any[]>([]);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [name, setName] = useState("Nytt blad");
+  const [name, setName] = useState(() => tr("Nytt blad"));
   const [paper, setPaper] = useState("A3");
   const [ratio, setRatio] = useState(50);
   const [project, setProject] = useState("");
@@ -38,10 +38,10 @@ export default function CadPickPage() {
   useEffect(load, []);
 
   const create = async () => {
-    if (!project) { setErr("Bladet hör hemma i ett projekt. Skapa ett projekt först."); return; }
+    if (!project) { setErr(tr("Bladet hör hemma i ett projekt. Skapa ett projekt först.")); return; }
     setBusy(true); setErr("");
     try {
-      const s = await api.cadCreate({ project_id: project, name: name.trim() || "Nytt blad", paper, scale_ratio: ratio });
+      const s = await api.cadCreate({ project_id: project, name: name.trim() || tr("Nytt blad"), paper, scale_ratio: ratio });
       nav(`/cad/${s.id}`);
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -57,9 +57,7 @@ export default function CadPickPage() {
         <div>
           <h1>CAD</h1>
           <p className="lead">
-            Ritbordet. Här ritas ett blad från grunden - linjer, rör, text och mått i byggets egna millimeter,
-            med objektfångst och låsta vinklar så att det som möts verkligen möts. Ett färdigt blad trycks ut
-            som en ritning och kan då mängdas precis som en inlämnad handling.
+            {tr("Ritbordet. Här ritas ett blad från grunden - linjer, rör, text och mått i byggets egna millimeter, med objektfångst och låsta vinklar så att det som möts verkligen möts. Ett färdigt blad trycks ut som en ritning och kan då mängdas precis som en inlämnad handling.")}
           </p>
         </div>
       </div>
@@ -69,28 +67,28 @@ export default function CadPickPage() {
       <div className="card cad-new">
         <h3 style={{ marginTop: 0 }}>{tr("Nytt blad")}</h3>
         <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
-          <label className="small" style={{ minWidth: 200 }}>Namn
+          <label className="small" style={{ minWidth: 200 }}>{tr("Namn")}
             <input value={name} onChange={(e) => setName(e.target.value)} style={{ width: "100%" }} />
           </label>
-          <label className="small">Projekt
+          <label className="small">{tr("Projekt")}
             <select value={project} onChange={(e) => setProject(e.target.value)}>
               {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
-          <label className="small">Format
+          <label className="small">{tr("Format")}
             <select value={paper} onChange={(e) => setPaper(e.target.value)}>
               {PAPERS.map(([p, mm]) => <option key={p} value={p}>{p} · {mm}</option>)}
             </select>
           </label>
-          <label className="small">Skala 1:
+          <label className="small">{tr("Skala 1:")}
             <select value={ratio} onChange={(e) => setRatio(Number(e.target.value))}>
               {RATIOS.map((r) => <option key={r}>{r}</option>)}
             </select>
           </label>
-          <button onClick={create} disabled={busy}>{busy ? "Skapar…" : "Börja rita"}</button>
+          <button onClick={create} disabled={busy}>{busy ? tr("Skapar…") : tr("Börja rita")}</button>
         </div>
         {!projects.length && <p className="muted small" style={{ marginBottom: 0 }}>
-          Du har inget projekt ännu. <Link to="/projekt">{tr("Skapa ett")}</Link> så hamnar bladet där.
+          {tr("Du har inget projekt ännu.")} <Link to="/projekt">{tr("Skapa ett")}</Link> {tr("så hamnar bladet där.")}
         </p>}
       </div>
 

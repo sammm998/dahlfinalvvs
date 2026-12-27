@@ -316,4 +316,12 @@ export const mangd: Record<string, string> = {
   "gäller inte ett schema": "does not apply to a schematic",
   "schema, mängdas på planritningarna": "schematic, measured on the plans",
   "SCHEMA": "SCHEMATIC",
+  // Mängda för hand och uppladdningen
+  "Mät, räkna och markera direkt på ett blad: längd, yta, volym och antal, med egen skala där bladet inte har någon. Det ligger vid sidan av läsningen och redovisas för sig.": "Measure, count and mark directly on a sheet: length, area, volume and count, with your own scale where the sheet has none. It sits beside the reading and is reported separately.",
+  "Ett påhittat hus med en VS-plan i skala 1:50. Mät längder, räkna radiatorer och markera direkt på bladet. Läsningen av samma ritning finns under Projekt.": "A made-up house with a heating and plumbing plan at 1:50. Measure lengths, count radiators and mark directly on the sheet. The reading of the same drawing is under Projects.",
+  "{0} sida": "{0} page",
+  "Laddar upp {0} av {1}…": "Uploading {0} of {1}…",
+  "{0} filer": "{0} files",
+  "Ladda upp och öppna": "Upload and open",
+  "Ladda upp och mängda": "Upload and take off",
 };

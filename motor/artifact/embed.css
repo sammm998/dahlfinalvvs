@@ -251,3 +251,12 @@ html:root:not(.x):not(.y) .storyband b{color:var(--ink,#0b1b28)}
 .krad td:first-child{min-width:240px}
 .krad td:first-child b{white-space:nowrap}
 .krad td:last-child button{padding:6px 12px!important;font-size:10px!important}
+
+/* På en telefon: ramen är runt 330 px bred, så marginalerna krymper, och en tabell eller ett fält som är
+   bredare än rutan rullar i sidled i stället för att skjutas ut ur bilden. */
+@media (max-width:700px){
+  html.embed main{padding:16px 12px 48px!important}
+  html.embed h2{font-size:22px!important}
+  html.embed input,html.embed select,html.embed textarea{max-width:100%;min-width:0}
+  html.embed table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+}

@@ -115,7 +115,7 @@ export default function Nav({ light = false }: { light?: boolean }) {
         <Link className="fc-nav-mark" to="/" aria-label={tr("Dahl, till startsidan")}>
           <DahlLogo height={20} />
         </Link>
-        <nav className="fc-nav-links" aria-label="Huvudmeny">
+        <nav className="fc-nav-links" aria-label={tr("Huvudmeny")}>
           {NAV_LINKS.slice(0, 4).map((l) => (
             <Link key={l.to} to={l.to} className={pathname.startsWith(l.to) ? "on" : ""} data-cursor="cta">{tr(l.label)}</Link>
           ))}
@@ -127,18 +127,18 @@ export default function Nav({ light = false }: { light?: boolean }) {
           </MagneticButton>
           <button ref={opener} className="fc-nav-menu" onClick={() => setOpen(true)}
             aria-expanded={open} aria-haspopup="dialog">
-            <span className="fc-nav-menu-t">Meny</span>
+            <span className="fc-nav-menu-t">{tr("Meny")}</span>
             <span className="fc-nav-menu-i" aria-hidden="true"><i /><i /></span>
           </button>
         </div>
       </header>
 
       {open && (
-        <div ref={panel} className="fc-menu" role="dialog" aria-modal="true" aria-label="Meny">
+        <div ref={panel} className="fc-menu" role="dialog" aria-modal="true" aria-label={tr("Meny")}>
           <div className="fc-menu-top">
             <span className="fc-label">{tr("Dahl / Meny")}</span>
             <button className="fc-menu-x" onClick={() => { setOpen(false); opener.current?.focus(); }}>
-              Stäng <span aria-hidden="true">✕</span>
+              {tr("Stäng")} <span aria-hidden="true">✕</span>
             </button>
           </div>
           <div className="fc-menu-body">
@@ -147,7 +147,7 @@ export default function Nav({ light = false }: { light?: boolean }) {
                 <li key={l.to} className="fc-menu-row">
                   <Link to={l.to} data-cursor="cta">
                     <span className="fc-menu-n">{l.n}</span>
-                    <span className="fc-menu-row-in">{l.label}</span>
+                    <span className="fc-menu-row-in">{tr(l.label)}</span>
                   </Link>
                 </li>
               ))}
@@ -162,19 +162,19 @@ export default function Nav({ light = false }: { light?: boolean }) {
               <p className="fc-label">{tr("Direkt in")}</p>
               {inne ? (
                 <>
-                  <Link className="fc-link" to="/projekt">Projekt</Link>
+                  <Link className="fc-link" to="/projekt">{tr("Projekt")}</Link>
                   <Link className="fc-link" to="/academy">{tr("Dahl Academy")}</Link>
                   <Link className="fc-link" to="/mangda">{tr("Mängda ett blad")}</Link>
                 </>
               ) : (
                 <>
                   <Link className="fc-link" to="/login">{tr("Logga in")}</Link>
-                  <Link className="fc-link" to="/utbildning">VVS-akademin</Link>
-                  <Link className="fc-link" to="/priser">Priser</Link>
+                  <Link className="fc-link" to="/utbildning">{tr("VVS-akademin")}</Link>
+                  <Link className="fc-link" to="/priser">{tr("Priser")}</Link>
                 </>
               )}
-              <Link className="fc-link" to="/dokumentation">Dokumentation</Link>
-              <p className="fc-label" style={{ marginTop: 28 }}>Kontakt</p>
+              <Link className="fc-link" to="/dokumentation">{tr("Dokumentation")}</Link>
+              <p className="fc-label" style={{ marginTop: 28 }}>{tr("Kontakt")}</p>
               <a className="fc-link" href="https://www.dahl.se/" target="_blank" rel="noreferrer">dahl.se</a>
             </div>
           </div>

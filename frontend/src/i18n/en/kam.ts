@@ -359,4 +359,11 @@ export const kam: Record<string, string> = {
   "Smart Hangers, Prefab Avlopp och besparing": "Smart Hangers, prefab drainage and savings",
   "3D-modell": "3D model",
   "Ladda upp IFC och se byggnaden i 3D med verkliga material": "Upload IFC and see the building in 3D with real materials",
+  // KAM- och radiatorexemplen
+  "Prova med exempelförhandlingen": "Try the example negotiation",
+  "En påhittad kund med påhittat underlag: 14 kalkylgrupper, tre varukorgar, bonus, stöttningar, segment och leverantörernas prisförändringar. Tre grupper är redan justerade.": "A made-up customer with made-up data: 14 costing groups, three baskets, bonus, supplier support, segments and the suppliers' price changes. Three groups are already adjusted.",
+  "Öppna exempelförhandlingen": "Open the example negotiation",
+  "En påhittad lista med åtta rader: exakta mått, närmaste kortare, ingen träff och ett tillbehör": "A made-up list with eight rows: exact sizes, nearest shorter, no match and an accessory",
+  "Prova med exempellistan": "Try the example list",
+  "Exempellistan: påhittade radiatorer med typkod typ-höjd/längd i decimeter, till exempel 22-612 = typ 22, 600 hög, 1200 lång.": "The example list: made-up radiators with type code type-height/length in decimetres, for example 22-612 = type 22, 600 high, 1200 long.",
 };

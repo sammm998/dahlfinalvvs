@@ -506,7 +506,7 @@
 .acp-meta > span { display: inline-flex; align-items: center; gap: 5px; }
 .acp-cta { color: var(--fc-accent); font-weight: 600; font-size: 14px; margin-top: auto; }
 
-.acp-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 28px; }
+.acp-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 28px; }
 .acp-certs { display: grid; gap: 12px; }
 .acp-cert { display: flex; gap: 14px; align-items: center; background: var(--fc-bg); border: 1px solid var(--fc-line);
   border-radius: var(--acp-r); padding: 14px 16px; text-decoration: none; color: inherit; box-shadow: var(--acp-shadow); }

@@ -94,14 +94,14 @@ export default function PublicFrame({ kicker, title, lede, children, wide = fals
             </span>
             <p>{tr("Mängden som ritningen redan säger. Varje meter med sitt belägg kvar.")}</p>
           </div>
-          <nav aria-label="Sidor">
-            <p className="lp-mono">Sidor</p>
-            {PUBLIC_LINKS.map((l) => <Link key={l.to} to={l.to}>{l.label}</Link>)}
+          <nav aria-label={tr("Sidor")}>
+            <p className="lp-mono">{tr("Sidor")}</p>
+            {PUBLIC_LINKS.map((l) => <Link key={l.to} to={l.to}>{tr(l.label)}</Link>)}
           </nav>
           <nav aria-label={tr("Kom igång")}>
             <p className="lp-mono">{tr("Kom igång")}</p>
             <Link to="/login">{tr("Logga in")}</Link>
-            <Link to="/utbildning">VVS-akademin</Link>
+            <Link to="/utbildning">{tr("VVS-akademin")}</Link>
             <Link to="/kontakt">{tr("Kontakta oss")}</Link>
           </nav>
         </div>

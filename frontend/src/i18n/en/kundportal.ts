@@ -115,6 +115,7 @@ export const kundportal: Record<string, string> = {
   "{0} inloggningar": "{0} logins",
   "ingen inloggning": "no login",
   "{0} projekt": "{0} projects",
+  "1 projekt": "1 project",
   "Välj en kund": "Choose a customer",
   "Till vänster finns kunderna i CRM. Välj en för att bjuda in och dela projekt.": "The CRM customers are on the left. Choose one to invite and share projects.",
   "Din inloggning till kundportalen": "Your login to the customer portal",

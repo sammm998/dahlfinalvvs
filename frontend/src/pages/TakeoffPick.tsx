@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t as tr } from "../i18n";
+import { t as tr, trf } from "../i18n";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import DrawingUpload from "../components/DrawingUpload";
@@ -28,8 +28,7 @@ export default function TakeoffPickPage() {
         <div>
           <h1>{tr("Mängda för hand")}</h1>
           <p className="lead">
-            Mät, räkna och markera direkt på ett blad: längd, yta, volym och antal, med egen skala där bladet
-            inte har någon. Det ligger vid sidan av läsningen och redovisas för sig.
+            {tr("Mät, räkna och markera direkt på ett blad: längd, yta, volym och antal, med egen skala där bladet inte har någon. Det ligger vid sidan av läsningen och redovisas för sig.")}
           </p>
         </div>
       </div>
@@ -48,7 +47,7 @@ export default function TakeoffPickPage() {
             <div className="no" />
             <div>
               <Link className="ttl" to={`/mangda/${d.id}`} style={{ fontSize: 18 }}>{d.filename.replace(/\.pdf$/i, "")}</Link>
-              <div className="sub">{d.project} · {d.n_pages} {d.n_pages === 1 ? "sida" : "sidor"}</div>
+              <div className="sub">{d.project} · {d.n_pages === 1 ? trf("{0} sida", d.n_pages) : trf("{0} sidor", d.n_pages)}</div>
             </div>
             <div className="meta"><Link className="when" to={`/mangda/${d.id}`}>{tr("Mängda →")}</Link></div>
           </article>

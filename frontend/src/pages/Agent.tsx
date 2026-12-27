@@ -64,10 +64,10 @@ function kb(n: number) {
 
 function lage(f: Fil) {
   const j = f.jobb;
-  if (!j) return { txt: "inte läst", cls: "" };
-  if (j.status === "COMPLETED") return { txt: "läst", cls: "ok" };
-  if (j.status === "FAILED") return { txt: "gick inte att läsa", cls: "bad" };
-  return { txt: `läser ${Math.round((j.andel || 0) * 100)} %`, cls: "run" };
+  if (!j) return { txt: tr("inte läst"), cls: "" };
+  if (j.status === "COMPLETED") return { txt: tr("läst"), cls: "ok" };
+  if (j.status === "FAILED") return { txt: tr("gick inte att läsa"), cls: "bad" };
+  return { txt: trf("läser {0} %", Math.round((j.andel || 0) * 100)), cls: "run" };
 }
 
 function Papper() {
@@ -122,13 +122,13 @@ export default function AgentPage() {
 
   const take = async (list: FileList | File[]) => {
     const arr = Array.from(list).filter((f) => f.name.toLowerCase().endsWith(".pdf"));
-    if (!arr.length) { setErr("Agenten läser PDF. Spara om filen som PDF och släpp den igen."); return; }
+    if (!arr.length) { setErr(tr("Agenten läser PDF. Spara om filen som PDF och släpp den igen.")); return; }
     setErr("");
     for (const f of arr) {
       try {
         const up = await api.deskUpload(f);
         setFiles((x) => [...x, up]);
-      } catch (e: any) { setErr(e?.message || "filen kunde inte tas emot"); }
+      } catch (e: any) { setErr(e?.message || tr("filen kunde inte tas emot")); }
     }
     box.current?.focus();
   };
@@ -214,7 +214,7 @@ export default function AgentPage() {
       onDrop={(e) => { e.preventDefault(); drag.current = 0; setOver(false); take(e.dataTransfer.files); }}>
 
       <header className="deskbar">
-        <span className="org">Agenten</span>
+        <span className="org">{tr("Agenten")}</span>
         <span className="muted small">{tr("fristående · läser med samma motor som analysen")}</span>
         <div className="sp" />
         {!live && !tomt && (
@@ -249,7 +249,7 @@ export default function AgentPage() {
                 {tr("Be agenten om vad som helst du själv kan göra i systemet: läsa och mängda ritningar, skapa projekt, arbeta i CAD, lägga upp kunder och affärer i CRM, söka i Dahls katalog. Du ser varje steg medan den arbetar, och sidan den arbetar på öppnas live bredvid samtalet. Borttagningar godkänner du själv.")}
               </p>
               <div className="deskstart">
-                {START.map((s) => <button key={s} className="chip" onClick={() => send(s)}>{s}</button>)}
+                {START.map((s) => <button key={s} className="chip" onClick={() => send(tr(s))}>{tr(s)}</button>)}
               </div>
             </div>
           )}
@@ -332,7 +332,7 @@ export default function AgentPage() {
                 {files.map((f) => {
                   const l = lage(f);
                   return (
-                    <span key={f.id} className={`filechip ${l.cls}`} title={`${f.sidor} sid · ${kb(f.storlek)}`}>
+                    <span key={f.id} className={`filechip ${l.cls}`} title={`${trf("{0} sid", f.sidor)} · ${kb(f.storlek)}`}>
                       <Papper />
                       <span className="nm">{f.filnamn}</span>
                       <span className="st">{l.txt}</span>

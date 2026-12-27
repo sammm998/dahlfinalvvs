@@ -1537,7 +1537,7 @@ details.settings .body p { margin: 2px 0 0; font-size: 12px; }
 }
 .lf-ul { margin: 0 0 18px; padding-left: 20px; }
 .lf-ul li { margin-bottom: 8px; font-size: 15px; line-height: 1.62; }
-.lf-terms { margin: 0 0 20px; display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-m); overflow: hidden; }
+.lf-terms { margin: 0 0 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-m); overflow: hidden; }
 .lf-terms > div { background: #fff; padding: 13px 16px; }
 .lf-terms dt { font-weight: 600; font-size: 14px; margin-bottom: 3px; }
 .lf-terms dd { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.58; }
@@ -2249,7 +2249,7 @@ tr.pa-fixed td:first-child { box-shadow: inset 3px 0 0 var(--ok); }
 .deskstart .chip {
   font-family: var(--sans); font-size: 13px; letter-spacing: 0; text-transform: none;
   color: var(--text); background: var(--bg-2); border: 1px solid var(--line);
-  padding: 7px 14px; box-shadow: none;
+  padding: 7px 14px; box-shadow: none; white-space: normal; max-width: 100%; text-align: center; line-height: 1.35;
 }
 .deskstart .chip:hover { background: var(--chip); border-color: var(--line-2); color: var(--ink); transform: none; }
 
@@ -3524,7 +3524,8 @@ main article.card:hover { box-shadow: var(--e2); transform: translateY(-1px); }
 .gf-sechead { margin: 40px 0 14px; }
 .gf-sechead h2 { margin: 0 0 4px; font-size: 24px; letter-spacing: -.02em; }
 .gf-sechead p { margin: 0; }
-.gf-tourlist { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 10px; }
+.gf-tourlist { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 10px; }
+@media (max-width: 520px) { .gf-tourlist li { flex-wrap: wrap; } .gf-tourlist .gf-tb { min-width: calc(100% - 60px); } }
 .gf-tourlist li { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px; background: #fff; border: 1px solid var(--line); box-shadow: var(--e1); }
 .gf-tn { flex: none; min-width: 44px; height: 30px; padding: 0 8px; border-radius: 9px; display: grid; place-items: center;
   font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: #004976; background: #e8f1f8; }
@@ -3804,3 +3805,23 @@ main article.card:hover { box-shadow: var(--e2); transform: translateY(-1px); }
 @media (max-width: 900px) { .kpa-grid { grid-template-columns: 1fr; } .kpa-kunder { position: static; max-height: 260px; } }
 .kpa-kund, .kpa-faser button { font-family: inherit; }
 .kpa-kund span { white-space: normal; }
+
+/* Undersidorna på en telefon: en rad att svepa i ovanför sidan, eftersom ikonlisten inte rymmer dem. */
+.mobsub { display: none; }
+@media (max-width: 900px) {
+  .side nav .navsub { display: none; }
+  .mobsub { display: flex; gap: 6px; overflow-x: auto; padding: 10px 12px; border-bottom: 1px solid var(--line);
+    background: var(--bg, #fafaf8); position: sticky; top: 0; z-index: 5; scrollbar-width: none; }
+  .mobsub::-webkit-scrollbar { height: 0; }
+  .mobsub a { flex: none; padding: 7px 12px; border-radius: 999px; font-size: 13px; color: var(--muted);
+    border: 1px solid var(--line); background: #fff; white-space: nowrap; text-decoration: none; }
+  .mobsub a.here { color: #fff; background: var(--ink); border-color: var(--ink); }
+}
+
+/* Guidens spelare på en telefon: flikarna, steget och "öppna på riktigt" bryts på två rader i stället för att
+   klämmas ihop så att fliktexten klipps. */
+@media (max-width: 700px) {
+  .gd-top { flex-wrap: wrap; gap: 8px 10px; }
+  .gd-top .sp { display: none; }
+  .gd-open { white-space: nowrap; }
+}

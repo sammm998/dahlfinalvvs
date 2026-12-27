@@ -42,7 +42,7 @@ export default function KamHomePage() {
         <button className="small" disabled={exBusy} onClick={exempel}>{exBusy ? tr("Öppnar…") : tr("Öppna exempelförhandlingen")}</button>
       </section>
       <div className="row" style={{ gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
-        <section className="card" style={{ flex: "0 0 320px", padding: 14 }}>
+        <section className="card" style={{ flex: "0 1 320px", minWidth: 0, padding: 14 }}>
           <h2 style={{ marginTop: 0 }}>{tr("Ny förhandling")}</h2>
           {(["customer", "kundnr", "name", "valid_from"] as const).map((k) => (
             <label key={k} className="small" style={{ display: "block", marginBottom: 6 }}>{tr({ customer: "Kund", kundnr: "Kundnummer", name: "Namn (valfritt)", valid_from: "Gäller från" }[k])}<br />

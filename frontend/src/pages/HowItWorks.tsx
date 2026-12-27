@@ -34,9 +34,9 @@ const REASONS = [
 
 export default function HowItWorksPage() {
   return (
-    <PublicFrame kicker="Hur det funkar" title={<>Från streck till meter,<br />med belägg för varje steg</>}
-      lede="Läsningen går i tolv steg. Varje steg lämnar spår som går att öppna, och där den inte kan gå vidare säger den varför."
-      anchors={[{ href: "#steg", label: "De tolv stegen" }, { href: "#skal", label: "Varför ett rör slutar" }]}
+    <PublicFrame kicker={tr("Hur det funkar")} title={<>{tr("Från streck till meter,")}<br />{tr("med belägg för varje steg")}</>}
+      lede={tr("Läsningen går i tolv steg. Varje steg lämnar spår som går att öppna, och där den inte kan gå vidare säger den varför.")}
+      anchors={[{ href: "#steg", label: tr("De tolv stegen") }, { href: "#skal", label: tr("Varför ett rör slutar") }]}
       aside={
         <div className="pub-keys">
           <div className="pub-key"><div className="n">{STEPS.length}</div><div className="l">{tr("steg i läsningen")}</div></div>
@@ -59,8 +59,8 @@ export default function HowItWorksPage() {
               <span className="no">{s.n}</span>
               <div>
                 {s.tag && <span className="lp-mono pub-tagline">{s.tag}</span>}
-                <h3>{s.h}</h3>
-                <p>{s.p}</p>
+                <h3>{tr(s.h)}</h3>
+                <p>{tr(s.p)}</p>
               </div>
             </li>
           ))}
@@ -71,11 +71,10 @@ export default function HowItWorksPage() {
         <div className="lp-kicker">{tr("Där röret slutar")}</div>
         <h2>{tr("Inget rör slutar tyst")}</h2>
         <p className="pub-p">
-          Varje gång läsningen slutar följa ett rör skriver den ned var och varför, med de vektorer den tittade på.
-          Det är skillnaden mellan en mängd man kan granska och en man får tro på. Skälen är dessa:
+          {tr("Varje gång läsningen slutar följa ett rör skriver den ned var och varför, med de vektorer den tittade på. Det är skillnaden mellan en mängd man kan granska och en man får tro på. Skälen är dessa:")}
         </p>
         <div className="pub-reasons">
-          {REASONS.map(([code, text]) => <div key={code}><code>{code}</code><span>{text}</span></div>)}
+          {REASONS.map(([code, text]) => <div key={code}><code>{code}</code><span>{tr(text)}</span></div>)}
         </div>
       </section>
 
@@ -85,7 +84,7 @@ export default function HowItWorksPage() {
         <div className="lp-kicker">{tr("Vad som aldrig händer")}</div>
         <div className="pub-grid pub-three">
           <div className="pub-card flat"><h3>{tr("Ingen närhetsgissning")}</h3><p>{tr("Ett rör får aldrig ett namn för att en etikett råkar ligga bredvid. Bara en riktig ledare ger identitet.")}</p></div>
-          <div className="pub-card flat"><h3>{tr("Ingen gissad skala")}</h3><p>Ingen ritning antas vara 1:50. Saknas skalan står det, och du kan skriva in den - då står det också.</p></div>
+          <div className="pub-card flat"><h3>{tr("Ingen gissad skala")}</h3><p>{tr("Ingen ritning antas vara 1:50. Saknas skalan står det, och du kan skriva in den - då står det också.")}</p></div>
           <div className="pub-card flat"><h3>{tr("Ingen modell som ritar")}</h3><p>{tr("En språkmodell får välja mellan kandidater ritningen erbjuder. Den får aldrig skapa geometri, DN eller meter.")}</p></div>
         </div>
         <p className="pub-cta">
