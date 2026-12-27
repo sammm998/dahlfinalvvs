@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { t as tr, trf } from "../i18n";
 
@@ -16,15 +16,33 @@ function save(b: Blob, name: string) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = name; a.click();
 }
 
+/* Exempellistan: en påhittad radiatorlista med typkoder (typ-höjd/längd i dm) som ger alla slags träffar:
+ * exakt mått, närmaste kortare, ingen träff och en tillbehörsrad som räknas bort. */
+export const EXEMPEL_RADIATORER = [
+  ["Radiator 22-612", 12, "Plan 1"], ["Radiator V 11-308", 6, "Plan 1"], ["Radiator H 21-510", 4, "Plan 2"],
+  ["Radiator 33-906", 2, "Plan 2"], ["Radiator 22-414", 3, "Plan 3"], ["Radiator 22-615", 1, "Plan 3"],
+  ["Konvektor 21-214", 2, "Entré"], ["Termostatventil med givare", 29, ""],
+].map(([text, qty, location], i) => ({ id: `EX-${String(i + 1).padStart(3, "0")}`, text, qty, location }));
+
 export default function GoldenPanel({ drawingId }: { drawingId?: string }) {
   const [res, setRes] = useState<any>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [project, setProject] = useState("");
+  const [exempel, setExempel] = useState(false);
+  const runExempel = async () => {
+    setBusy(true); setErr(""); setFile(null); setExempel(true); setProject("Exempelprojekt");
+    try { setRes(await api.radiatorsGoldenRows(EXEMPEL_RADIATORER, "Exempelprojekt")); }
+    catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+  };
+  useEffect(() => {
+    if (!drawingId && new URLSearchParams(window.location.search).get("exempel")) runExempel();
+  }, [drawingId]);
 
   const run = async () => {
     setBusy(true); setErr("");
+    setExempel(false);
     try { setRes(drawingId ? await api.radiatorsGolden(drawingId) : await api.radiatorsGoldenList(file!, project || "Projekt")); }
     catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -33,6 +51,7 @@ export default function GoldenPanel({ drawingId }: { drawingId?: string }) {
     try {
       const b: Blob = drawingId
         ? await (api as any).fetchBlob(`/api/drawings/${drawingId}/radiators/golden?fmt=xlsx`)
+        : exempel ? await api.radiatorsGoldenRows(EXEMPEL_RADIATORER, "Exempelprojekt", "xlsx")
         : await api.radiatorsGoldenListXlsx(file!, project || "Projekt");
       save(b, res?.filename || "korsning.xlsx");
     } catch (e: any) { setErr(e.message); }
@@ -51,9 +70,12 @@ export default function GoldenPanel({ drawingId }: { drawingId?: string }) {
         </div>)}
       <div className="row small" style={{ gap: 8, marginTop: 8, flexWrap: "wrap" }}>
         <button className="small" disabled={busy || (!drawingId && !file)} onClick={run}>{busy ? tr("Korsar…") : tr("Korsa mot Altech")}</button>
+        {!drawingId && <button className="secondary small" disabled={busy} onClick={runExempel}
+          title={tr("En påhittad lista med åtta rader: exakta mått, närmaste kortare, ingen träff och ett tillbehör")}>{tr("Prova med exempellistan")}</button>}
         <button className="secondary small" disabled={!res || res.export_blocked} onClick={xlsx}
           title={res?.export_blocked ? tr("En blockerande QA-kontroll stoppar exporten") : ""}>{tr("Excel med Prixel-import")}</button>
       </div>
+      {exempel && res && <p className="muted small" style={{ marginTop: 8 }}>{tr("Exempellistan: påhittade radiatorer med typkod typ-höjd/längd i decimeter, till exempel 22-612 = typ 22, 600 hög, 1200 lång.")}</p>}
       {err && <p className="error small">{err}</p>}
       {res?.notice && <p className="warn small" style={{ marginTop: 8 }}>{tr(res.notice)}</p>}
       {s && (<>

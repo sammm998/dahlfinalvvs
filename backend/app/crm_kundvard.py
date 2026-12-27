@@ -167,7 +167,8 @@ def oversikt(customer_id: str, db: Session = Depends(get_db), user: User = Depen
     return {
         "kund": {"id": c.id, "name": c.name, "org_no": c.org_no, "motor_customer_id": c.motor_customer_id,
                  "segment": c.segment, "ort": c.ort, "ansvarig_id": c.ansvarig_id, "ansvarig": _namn(db, c.ansvarig_id),
-                 "anteckning": c.anteckning, "distrikt": c.distrikt, "exempel": bool(c.exempel)},
+                 "anteckning": c.anteckning, "distrikt": c.distrikt, "exempel": bool(c.exempel),
+                 "created_at": c.created_at.isoformat() if c.created_at else None},
         "nyckeltal": {"oppen_pipeline_sek": sum(d.value_sek for d in deals if d.stage not in AVSLUTADE),
                       "viktad_pipeline_sek": sum(round(d.value_sek * d.probability / 100) for d in deals if d.stage not in AVSLUTADE),
                       "vunnet_sek": sum(d.value_sek for d in vunna), "forlorat_sek": sum(d.value_sek for d in forl),
@@ -177,7 +178,10 @@ def oversikt(customer_id: str, db: Session = Depends(get_db), user: User = Depen
                       "dagar_sedan_kontakt": (_now() - sk).days if sk else None},
         "kontakter": [{"id": k.id, "name": k.name, "email": k.email, "phone": k.phone, "role": k.role} for k in kontakter],
         "affarer": [{"id": d.id, "title": d.title, "stage": d.stage, "value_sek": d.value_sek, "heat": d.heat,
-                     "probability": d.probability, "lost_reason": d.lost_reason,
+                     "probability": d.probability, "lost_reason": d.lost_reason, "scope": d.scope,
+                     "created_at": d.created_at.isoformat() if d.created_at else None,
+                     "decided_at": d.decided_at.isoformat() if d.decided_at else None,
+                     "close_date": d.close_date.isoformat() if d.close_date else None,
                      "updated_at": d.updated_at.isoformat() if d.updated_at else None} for d in deals],
         "aktiviteter": [_akt_dict(db, a, kn) for a in akt],
         "uppgifter": uppg,
@@ -761,6 +765,15 @@ def exempel_lagg_in(db: Session = Depends(get_db), user: User = Depends(current_
     d7.decided_at = now - dt.timedelta(days=200)
     db.commit()
 
+    # datum bakåt i tiden, så att kundresan på kundkortet blir en riktig historia
+    for d, skapad, beslut in ((d1, 8, None), (d2, 21, None), (d3, 34, None), (d4, 95, 14), (d5, 130, 40), (d6, 12, None), (d7, 260, 200)):
+        d.created_at = now - dt.timedelta(days=skapad)
+        if beslut is not None:
+            d.decided_at = now - dt.timedelta(days=beslut)
+    for c, dagar in zip(kunder.values(), (400, 300, 500, 700)):
+        c.created_at = now - dt.timedelta(days=dagar)
+    db.commit()
+
     def akt(kund, typ, text, dagar, kontakt=None, deal=None, utfall=""):
         db.add(CrmActivity(customer_id=kunder[kund].id, deal_id=deal.id if deal else None,
                            contact_id=kontakter[kontakt].id if kontakt else None, typ=typ, text=text, utfall=utfall,
@@ -768,6 +781,8 @@ def exempel_lagg_in(db: Session = Depends(get_db), user: User = Depends(current_
     akt(R, "samtal", "Gick igenom offerten för Kv. Linden. Vill se ett alternativ på radiatorerna.", 2, "Anna Exempelsson", d2, "Alternativ inlagt")
     akt(R, "mote", "Platsbesök Kv. Eken, ritningar och tidplan.", 6, "Johan Provsson", d1)
     akt(B, "mejl", "Skickade reviderad offert för badrummen.", 4, "Maria Testberg", d3)
+    akt(B, "mote", "Startmöte Kv. Granen, genomgång av grodorna per trapphus.", 92, "Maria Testberg", d4, "Vill ha prefab")
+    akt(R, "besok", "Första besöket, presenterade prefab och Smart Hangers.", 30, "Anna Exempelsson", None, "Intresserad")
     akt(B, "besok", "Leveransgenomgång prefab, pall per trapphus.", 18, "Maria Testberg", d4)
     akt(F, "samtal", "Stambytet gick till annan leverantör på pris.", 75, "Lars Demoström", d5, "Förlorad: pris")
     akt(M, "besok", "Slutbesiktning Kv. Almen, nöjda med leveranserna.", 120, "Eva Provdal", d7, "Frågar om nästa etapp i höst")

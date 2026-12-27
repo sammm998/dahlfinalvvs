@@ -24,7 +24,7 @@ const num = (v: number | null, d = 2) =>
   v == null ? "–" : v.toLocaleString(locale(), { maximumFractionDigits: d });
 
 export default function MaterialPage() {
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get("q") || "");   // guiden: /material?q=…
   const [unit, setUnit] = useState("");
   const [group, setGroup] = useState("");
   const [net, setNet] = useState(true);

@@ -136,6 +136,14 @@ export const api = {
     const fd = new FormData(); fd.append("file", file); fd.append("project", project);
     return req("/api/radiators/golden", { method: "POST", body: fd });
   },
+  // exempellistan: rader i stället för en Excel-fil (samma korsning)
+  radiatorsGoldenRows: async (rows: any[], project: string, fmt: "json" | "xlsx" = "json") => {
+    const fd = new FormData(); fd.append("rows", JSON.stringify(rows)); fd.append("project", project); fd.append("fmt", fmt);
+    if (fmt === "json") return req("/api/radiators/golden", { method: "POST", body: fd });
+    const res = await fetch("/api/radiators/golden", { method: "POST", body: fd, headers: { Authorization: `Bearer ${getToken()}` } });
+    if (!res.ok) throw await failure(res);
+    return res.blob();
+  },
   radiatorsGoldenListXlsx: async (file: File, project: string) => {
     const fd = new FormData(); fd.append("file", file); fd.append("project", project); fd.append("fmt", "xlsx");
     const res = await fetch("/api/radiators/golden", { method: "POST", body: fd, headers: { Authorization: `Bearer ${getToken()}` } });
@@ -155,6 +163,7 @@ export const api = {
   kamDelete: (id: string) => req(`/api/kam/cases/${id}`, { method: "DELETE" }),
   // ---- KAM: årlig prisförhandling ----
   negList: () => req("/api/kam/negotiations"),
+  kamExempel: () => req("/api/kam/exempel", { method: "POST" }),
   negCreate: (body: any) => req("/api/kam/negotiations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   neg: (id: string) => req(`/api/kam/negotiations/${id}`),
   negUpdate: (id: string, body: any) => req(`/api/kam/negotiations/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { t as tr, trf } from "../i18n";
 
@@ -15,6 +15,16 @@ export default function KamHomePage() {
   const [loaded, setLoaded] = useState(false);
   const load = () => { setErr(""); api.negList().then((r: any) => { setList(r.negotiations); setLoaded(true); }).catch((e: any) => setErr(e.message)); };
   useEffect(load, []);
+  // Exempelförhandlingen: påhittat underlag, så att justeringsvyn och varukorgsanalysen går att se utan egna filer.
+  // Guiden länkar hit med ?exempel=1, och då öppnas den direkt.
+  const [params] = useSearchParams();
+  const [exBusy, setExBusy] = useState(false);
+  const exempel = async () => {
+    setExBusy(true); setErr("");
+    try { const r: any = await api.kamExempel(); nav(`/kam/${r.id}`, { replace: params.get("exempel") === "1" }); }
+    catch (e: any) { setErr(e.message); setExBusy(false); }
+  };
+  useEffect(() => { if (params.get("exempel") === "1") exempel(); }, []);
   const create = async () => {
     try { const n = await api.negCreate(f); nav(`/kam/${n.id}`); } catch (e: any) { setErr(e.message); }
   };
@@ -24,6 +34,13 @@ export default function KamHomePage() {
       <p className="lead" style={{ maxWidth: 900 }}>{tr("Den årliga prisförhandlingen med en KAM-kund: läs in underlaget, se kundens hela korg per produktområde och kalkylgrupp, justera rabatterna med direkt effekt på pris och marginal, låt verktyget peka ut grupper där ni tappar försäljning eller marginal, och presentera effekten för kunden.")}</p>
       <p className="warn small">{tr("Simulerad: ingen skarp koppling till M3 ännu – underlaget läses ur filer.")}</p>
       {err && <p className="error small">{err} {!loaded && <button className="secondary small" onClick={load}>{tr("Försök igen")}</button>}</p>}
+      <section className="card" style={{ padding: 14, marginBottom: 16, display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
+        <div style={{ flex: "1 1 420px" }}>
+          <b>{tr("Prova med exempelförhandlingen")}</b>
+          <p className="small muted" style={{ margin: "4px 0 0" }}>{tr("En påhittad kund med påhittat underlag: 14 kalkylgrupper, tre varukorgar, bonus, stöttningar, segment och leverantörernas prisförändringar. Tre grupper är redan justerade.")}</p>
+        </div>
+        <button className="small" disabled={exBusy} onClick={exempel}>{exBusy ? tr("Öppnar…") : tr("Öppna exempelförhandlingen")}</button>
+      </section>
       <div className="row" style={{ gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
         <section className="card" style={{ flex: "0 0 320px", padding: 14 }}>
           <h2 style={{ marginTop: 0 }}>{tr("Ny förhandling")}</h2>

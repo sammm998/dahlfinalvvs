@@ -16,6 +16,8 @@ async function minRoll() {
   try { MIN_ROLL = (await api('GET', '/prisanpassning/granser')).din.roll; } catch (e) { MIN_ROLL = ''; }
   return MIN_ROLL;
 }
+// Ett nyckeltal med enheten på samma rad: talet räknas upp (fx.js), enheten står mindre bredvid.
+const kv = x => { const t = String(x); const m = t.match(/^(.*?\d)[\s\u00a0]*(kr|%|d)$/); return `<span class="kvv"><span class="v">${esc(m ? m[1] : t)}</span>${m ? `<span class="ku">${m[2]}</span>` : ''}</span>`; };
 const tid = s => s >= 60 ? Math.floor(s / 60) + ' min ' + (s % 60) + ' s' : (s || 0) + ' s';
 
 // ---------- realtidsnotiser (SSE) ----------
@@ -31,23 +33,27 @@ function notiser() {
 
 // ---------- Min dag ----------
 async function dag(el) {
-  let d, kv = null; try { d = await api('GET', '/my-day'); } catch (e) { return fail(el, e); }
-  try { kv = await api('GET', '/kundvard?dagar=30'); } catch (e) { kv = null; }
+  let d, kv_ = null; try { d = await api('GET', '/my-day'); } catch (e) { return fail(el, e); }
+  try { kv_ = await api('GET', '/kundvard?dagar=30'); } catch (e) { kv_ = null; }
   const kort = (titel, arr, row, tom) => `<div class="card"><h3>${titel} <span class="badge">${arr.length}</span></h3>${arr.length ? arr.map(row).join('') : '<p class="mute">' + tom + '</p>'}</div>`;
+  const tim = new Date().getHours(), hej = tim < 10 ? 'God morgon' : tim < 18 ? 'Hej' : 'God kväll';
+  const att = [d.heta.length && `${d.heta.length} heta offerter`, (d.svar_inom_7_dagar || []).length && `${d.svar_inom_7_dagar.length} kunder som väntar på svar`,
+    d.uppgifter.length && `${d.uppgifter.length} uppgifter`, kv_ && kv_.utan_kontakt.length && `${kv_.utan_kontakt.length} kunder att höra av dig till`].filter(Boolean);
   el.innerHTML = `
-    <div class="head"><h2>Min dag</h2></div>
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
-      <div class="card kpi"><span class="v">${d.oppna_affarer}</span><span class="l">öppna affärer</span></div>
-      <div class="card kpi"><span class="v">${fmt(d.viktad_pipeline_sek)}</span><span class="l">viktad pipeline</span></div>
-      <div class="card kpi"><span class="v">${d.heta.length}</span><span class="l">heta offerter</span></div>
-      <div class="card kpi"><span class="v">${d.uppgifter.length}</span><span class="l">öppna uppgifter</span></div>
+    <section class="storyband dag"><div class="sb-ikon">${tim < 18 ? '☀' : '☾'}</div><div><b>${hej}! ${att.length ? 'I dag har du ' + att.join(', ').replace(/, ([^,]*)$/, ' och $1') + '.' : 'Inget brådskande i dag.'}</b>
+      <p>${new Date().toLocaleDateString('sv-SE', { weekday: 'long', day: 'numeric', month: 'long' })} · ${d.oppna_affarer} öppna affärer, viktat ${fmt(d.viktad_pipeline_sek)}.</p></div></section>
+    <div class="grid ckgrid">
+      ${ckpi(d.oppna_affarer, 'öppna affärer', '◆', 'navy')}
+      ${ckpi(fmt(d.viktad_pipeline_sek), 'viktad pipeline', '◇', 'sky')}
+      ${ckpi(d.heta.length, 'heta offerter', '🔥', 'orange')}
+      ${ckpi(d.uppgifter.length, 'öppna uppgifter', '✓', 'green')}
     </div>
     ${kort('Heta offerter', d.heta, a => `<div class="row" data-open="${esc(a.id)}" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--hair)"><b>${esc(a.title)}</b> ${heatChip(a.heat)} <span class="mute">${esc(a.customer)} · ${fmt(a.value_sek)}</span></div>`, 'Ingen offert är het just nu.')}
     ${kort('Olästa kommentarer', d.olasta_kommentarer || [], c => `<div data-open="${esc(c.deal_id)}" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--hair)"><b>${esc(c.av || 'Kunden')}</b> om ${esc(c.affar)} <span class="mute">${ago(c.nar)}</span><div>${esc(c.text)}</div></div>`, 'Inga obesvarade kommentarer.')}
     ${kort('Kunden väntar på svar', d.svar_inom_7_dagar || [], g => `<div data-open="${esc(g.deal_id)}" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--hair)"><b>${esc(g.affar)}</b> <span class="mute">${esc(g.kund)} · svar senast ${esc(g.svarsdatum)} (${g.dagar_kvar < 0 ? -g.dagar_kvar + ' dagar sent' : g.dagar_kvar + ' dagar kvar'})</span></div>`, 'Inget svarsdatum den närmaste veckan.')}
     ${kort('Går ut inom 7 dagar', d.gar_ut_inom_7_dagar || [], g => `<div data-open="${esc(g.deal_id)}" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--hair)"><b>${esc(g.affar)}</b> <span class="mute">${esc(g.kund)} · v${g.version} · ${g.dagar_kvar} dagar kvar (${esc(g.giltig_till)})</span></div>`, 'Ingen offert går ut den närmaste veckan.')}
     ${kort('Inte öppnade efter 3 arbetsdagar', d.ej_oppnade_efter_3_arbetsdagar || [], x => `<div data-open="${esc(x.deal_id)}" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--hair)"><b>${esc(x.affar)}</b> <span class="mute">${esc(x.kund)} · v${x.version} · skickad ${esc(x.skickad)}</span></div>`, 'Alla skickade offerter är öppnade.')}
-    ${kv && kv.utan_kontakt.length ? kort('Hör av dig till', kv.utan_kontakt.slice(0, 5), k => `<div data-kund="${esc(k.id)}" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--hair)"><b>${esc(k.name)}</b> <span class="mute">${k.dagar_sedan_kontakt == null ? 'aldrig kontaktad' : k.dagar_sedan_kontakt + ' dagar sedan senaste kontakt'} · öppet ${fmt(k.oppen_pipeline_sek)}</span></div>`, '') : ''}
+    ${kv_ && kv_.utan_kontakt.length ? kort('Hör av dig till', kv_.utan_kontakt.slice(0, 5), k => `<div data-kund="${esc(k.id)}" class="kcell" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--hair)">${avatar(k.name, 'sm')}<b>${esc(k.name)}</b> <span class="mute">${k.dagar_sedan_kontakt == null ? 'aldrig kontaktad' : k.dagar_sedan_kontakt + ' dagar sedan senaste kontakt'} · öppet ${fmt(k.oppen_pipeline_sek)}</span></div>`, '') : ''}
     ${kort('Uppgifter', d.uppgifter, t => `<div style="padding:6px 0"><label><input type="checkbox" data-task="${esc(t.id)}"> ${esc(t.title)}</label></div>`, 'Inga öppna uppgifter.')}`;
   el.querySelectorAll('[data-open]').forEach(x => x.onclick = () => openAffar(x.dataset.open));
   el.querySelectorAll('[data-kund]').forEach(x => x.onclick = () => openKund(x.dataset.kund));
@@ -295,9 +301,9 @@ async function tabEngagemang(body, latest) {
       <h3>${esc(m.namn)} ${m.flera_enheter ? '<span class="tag t-info">öppnad på ny enhet, kanske vidarebefordrad</span>' : ''}${m.aterkallad ? '<span class="tag t-bad">återkallad</span>' : ''}</h3>
       <div class="mute">${esc(m.email || '')}</div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr));margin-top:8px">
-        <div class="card kpi"><span class="v">${m.oppningar}</span><span class="l">öppningar</span></div>
-        <div class="card kpi"><span class="v">${tid(m.aktiv_tid_s)}</span><span class="l">aktiv lästid</span></div>
-        <div class="card kpi"><span class="v">${m.enheter.length}</span><span class="l">enheter</span></div>
+        <div class="card kpi">${kv(m.oppningar)}<span class="l">öppningar</span></div>
+        <div class="card kpi">${kv(tid(m.aktiv_tid_s))}<span class="l">aktiv lästid</span></div>
+        <div class="card kpi">${kv(m.enheter.length)}<span class="l">enheter</span></div>
       </div>
       <p class="small mute">${m.sett_3d ? 'Har tittat i 3D-modellen. ' : ''}${m.laddat_ner_pdf ? 'Har laddat ner PDF:en. ' : ''}${m.troligen_oppnat_mejlet ? 'Har troligen öppnat mejlet (osäkert – mejlklienter hämtar bilder i förväg). ' : ''}${m.robotbesok ? m.robotbesok + ' robotbesök räknas inte som öppning. ' : ''}${m.lasta_delar.length ? 'Lästa delar: ' + m.lasta_delar.map(esc).join(', ') + '.' : ''}</p>
       <p class="small mute">Senast sedd: ${m.senast ? ago(m.senast) : 'aldrig'}</p></div>`).join('') : '<div class="card"><p class="mute">Ingen har öppnat länken ännu.</p></div>')
@@ -485,10 +491,10 @@ async function rapporter(el) {
   const forl = Object.entries(r.forlustorsaker).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r">${v}</td></tr>`).join('') || '<tr><td colspan="2" class="mute">Inga förluster ännu</td></tr>';
   el.innerHTML = `<div class="head"><h2>Rapporter</h2><div class="btns"><button id="bXlsx">Ladda ner Excel</button></div></div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
-      <div class="card kpi"><span class="v">${r.vinstandel_antal_pct == null ? '–' : r.vinstandel_antal_pct + ' %'}</span><span class="l">vinstandel (antal)</span></div>
-      <div class="card kpi"><span class="v">${r.vinstandel_varde_pct == null ? '–' : r.vinstandel_varde_pct + ' %'}</span><span class="l">vinstandel (värde)</span></div>
-      <div class="card kpi"><span class="v">${r.dagar_till_beslut_snitt == null ? '–' : r.dagar_till_beslut_snitt + ' d'}</span><span class="l">snitt till beslut</span></div>
-      ${kvoter && kvoter.kvot_sek != null ? `<div class="card kpi"><span class="v">${fmt(kvoter.vunnet_sek || 0)}</span><span class="l">av kvot ${fmt(kvoter.kvot_sek)}</span></div>` : ''}
+      <div class="card kpi">${kv(r.vinstandel_antal_pct == null ? '–' : r.vinstandel_antal_pct + ' %')}<span class="l">vinstandel (antal)</span></div>
+      <div class="card kpi">${kv(r.vinstandel_varde_pct == null ? '–' : r.vinstandel_varde_pct + ' %')}<span class="l">vinstandel (värde)</span></div>
+      <div class="card kpi">${kv(r.dagar_till_beslut_snitt == null ? '–' : r.dagar_till_beslut_snitt + ' d')}<span class="l">snitt till beslut</span></div>
+      ${kvoter && kvoter.kvot_sek != null ? `<div class="card kpi">${kv(fmt(kvoter.vunnet_sek || 0))}<span class="l">av kvot ${fmt(kvoter.kvot_sek)}</span></div>` : ''}
     </div>
     <div class="card"><h3>Pipelinevärde per steg</h3><table>${r.pipeline_per_steg.map(p => `<tr><td>${esc(p.stage)}</td><td class="r">${fmt(p.value_sek)}</td></tr>`).join('')}</table></div>
     ${prognos && prognos['månader'] ? `<div class="card"><h3>Prognos per månad</h3><table><thead><tr><th>Månad</th><th class="r">Viktat</th></tr></thead><tbody>${prognos['månader'].map(m => `<tr><td>${esc(m['månad'] || m.manad || '')}</td><td class="r">${fmt(m.viktat_sek || m['viktat_sek'] || 0)}</td></tr>`).join('')}</tbody></table></div>` : ''}
@@ -1469,6 +1475,52 @@ function openKund(id) { location.hash = 'crm-kund?id=' + encodeURIComponent(id);
 const dagarTxt = n => n == null ? 'aldrig' : n === 0 ? 'i dag' : n === 1 ? 'i går' : n + ' d sedan';
 const kontaktTag = n => n == null || n >= 60 ? 'kdag k-sen' : n >= 30 ? 'kdag k-mitt' : 'kdag k-ok';
 
+
+// ---------- kundkortets berättelse ----------
+const initialer = n => String(n || '?').replace(/\b(AB|Aktiebolag|HB|KB)\b/gi, '').trim().split(/\s+/).filter(w => /^[\wÅÄÖåäö]/.test(w)).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?';
+const hue = n => { let h = 0; for (const c of String(n || '')) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+const avatar = (n, cls = '') => `<span class="av ${cls}" style="--h:${hue(n)}">${esc(initialer(n))}</span>`;
+const datum = iso => iso ? new Date(iso).toLocaleDateString('sv-SE', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+const ckpi = (v, l, ikon, ton) => `<div class="card kpi ck ${ton}"><span class="ck-i">${ikon}</span>${kv(v)}<span class="l">${l}</span></div>`;
+function kundHero(k, n, o) {
+  const oppna = o.affarer.filter(d => !['Vunnen', 'Förlorad'].includes(d.stage));
+  const senast = o.aktiviteter[0], nasta = o.uppgifter[0];
+  const story = [
+    k.created_at ? `Kund sedan ${new Date(k.created_at).toLocaleDateString('sv-SE', { month: 'long', year: 'numeric' })}.` : '',
+    oppna.length ? `<b>${oppna.length} ${oppna.length === 1 ? 'affär' : 'affärer'} på gång</b> värda ${fmt(n.oppen_pipeline_sek)}.` : 'Ingen affär på gång just nu.',
+    n.vunna ? `Vunnit ${n.vunna} för ${fmt(n.vunnet_sek)}.` : '',
+    senast ? `Senast hörda av ${dagarTxt(n.dagar_sedan_kontakt)}: ${esc(senast.typ_namn.toLowerCase())}${senast.kontakt ? ' med ' + esc(senast.kontakt) : ''}.` : 'Ingen kontakt loggad ännu.',
+  ].filter(Boolean).join(' ');
+  return `<section class="ckhero">
+    <div class="ckhero-bg"></div>
+    <div class="ckcube" aria-hidden="true"><div class="cb">${['f', 'b', 'l', 'r', 't', 'u'].map(f => `<i class="${f}" style="--h:${hue(k.name)}">${esc(initialer(k.name))}</i>`).join('')}</div></div>
+    <div class="ckhero-t">
+      <a class="ckback" href="#crm-kunder">← Kunder</a>
+      <h2>${esc(k.name)}</h2>
+      <div class="ckchips">${[k.segment, k.ort, k.org_no && 'org.nr ' + k.org_no, k.motor_customer_id && 'kundnr ' + k.motor_customer_id, k.ansvarig && 'ansvarig ' + k.ansvarig].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('')}${k.exempel ? '<span class="ex">exempel</span>' : ''}</div>
+      <p class="ckstory">${story}</p>
+      ${nasta ? `<p class="cknext"><span>Nästa steg</span> ${esc(nasta.title)}${nasta.due_at ? ' · ' + datum(nasta.due_at) : ''}</p>` : ''}
+      <div class="btns ckbtns"><button class="pri" id="kAkt">Logga aktivitet</button><button id="kAffar">Ny affär</button><button id="kKontakt">Ny kontakt</button><button id="kKort">Ändra kundkort</button><button id="kKam">Öppna i KAM</button><button id="kPlan">Kundplan</button></div>
+    </div></section>`;
+}
+// Kundresan: allt som hänt med kunden på en tidslinje, från första kontakt till senaste affär.
+function kundresa(k, o) {
+  const h = [];
+  if (k.created_at) h.push({ at: k.created_at, ikon: '✦', ton: 'navy', t: 'Ny kund', s: k.segment || '' });
+  for (const d of o.affarer) {
+    if (d.created_at) h.push({ at: d.created_at, ikon: '◆', ton: 'sky', t: d.title, s: 'Förfrågan · ' + fmt(d.value_sek), deal: d.id });
+    if (d.decided_at && d.stage === 'Vunnen') h.push({ at: d.decided_at, ikon: '★', ton: 'green', t: 'Vunnen: ' + d.title, s: fmt(d.value_sek), deal: d.id });
+    if (d.decided_at && d.stage === 'Förlorad') h.push({ at: d.decided_at, ikon: '✕', ton: 'red', t: 'Förlorad: ' + d.title, s: d.lost_reason || '', deal: d.id });
+  }
+  for (const a of o.aktiviteter) h.push({ at: a.at, ikon: TYPIKON[a.typ] || '•', ton: 'akt', t: a.typ_namn + (a.kontakt ? ' med ' + a.kontakt : ''), s: a.utfall || a.text, deal: a.deal_id });
+  h.sort((x, y) => new Date(x.at) - new Date(y.at));
+  const vis = h.slice(-14);
+  if (vis.length < 2) return '';
+  return `<div class="card resa"><h3>Kundresan <span class="mute small">${vis.length < h.length ? 'de senaste ' + vis.length + ' av ' + h.length : h.length + ' händelser'}</span></h3>
+    <div class="resa-scroll"><ol class="resa-track" style="--n:${vis.length}">${vis.map((x, i) => `<li class="${x.ton}" style="--i:${i}"${x.deal ? ` data-open="${esc(x.deal)}"` : ''}>
+      <span class="rd">${datum(x.at)}</span><span class="rn">${x.ikon}</span><b>${esc(x.t)}</b><span class="rs">${esc(String(x.s || '').slice(0, 90))}</span></li>`).join('')}</ol></div></div>`;
+}
+
 // ---------- Kunder: listan ----------
 async function kunder(el) {
   const top = document.createElement('div'); const body = document.createElement('div');
@@ -1486,16 +1538,17 @@ async function kunder(el) {
     return a.sort(s);
   };
   const a = lista();
+  const maxP = Math.max(0, ...j.kunder.map(k => k.oppen_pipeline_sek || 0));
   const sum = (k) => j.kunder.reduce((s, x) => s + (x[k] || 0), 0);
   const tysta = j.kunder.filter(k => k.affarer && (k.dagar_sedan_kontakt == null || k.dagar_sedan_kontakt >= 60)).length;
   body.innerHTML = `<div class="head"><h2>Kunder</h2><div class="btns">
       <button class="pri" id="nyKund">Ny kund</button>
       ${chef ? '<button id="bDubb">Dubbletter</button><button id="bImp">Importera från Salesforce</button>' : ''}</div></div>
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
-      <div class="card kpi"><span class="v">${j.kunder.length}</span><span class="l">kunder</span></div>
-      <div class="card kpi"><span class="v">${fmt(sum('oppen_pipeline_sek'))}</span><span class="l">öppen pipeline</span></div>
-      <div class="card kpi"><span class="v">${fmt(sum('vunnet_sek'))}</span><span class="l">vunnet</span></div>
-      <div class="card kpi" style="cursor:pointer" id="kTyst"><span class="v">${tysta}</span><span class="l">ej kontaktade på 60 dagar</span></div>
+    <div class="grid ckgrid">
+      ${ckpi(j.kunder.length, 'kunder', '◎', 'navy')}
+      ${ckpi(fmt(sum('oppen_pipeline_sek')), 'öppen pipeline', '◆', 'sky')}
+      ${ckpi(fmt(sum('vunnet_sek')), 'vunnet', '★', 'green')}
+      <div class="card kpi ck orange" style="cursor:pointer" id="kTyst" title="Visa dem"><span class="ck-i">☎</span>${kv(tysta)}<span class="l">ej kontaktade på 60 dagar →</span></div>
     </div>
     <div class="card"><div class="row" style="gap:10px;flex-wrap:wrap">
       <label>Filtrera <input id="kq" value="${esc(f.q)}" placeholder="namn, ort, org.nr"></label>
@@ -1505,9 +1558,9 @@ async function kunder(el) {
       <span class="mute">${a.length} av ${j.kunder.length}</span></div></div>
     <div id="dubbBox"></div>
     ${a.length ? `<div class="card scroll" style="padding:0"><table class="stack"><thead><tr><th>Kund</th><th>Segment</th><th>Ort</th><th>Ansvarig</th><th class="r">Affärer</th><th class="r">Öppen pipeline</th><th class="r">Vunnet</th><th class="r">Hitrate</th><th>Senast kontakt</th><th></th></tr></thead><tbody>
-      ${a.map(k => `<tr data-k="${esc(k.id)}" style="cursor:pointer"><td><b>${esc(k.name)}</b>${k.exempel ? ' <span class="tag">exempel</span>' : ''}<div class="small mute">${k.kontakter} kontakter${k.org_no ? ' · ' + esc(k.org_no) : ''}</div></td>
+      ${a.map((k, i) => `<tr data-k="${esc(k.id)}" class="krad" style="cursor:pointer;--i:${Math.min(i, 20)}"><td><div class="kcell">${avatar(k.name)}<div><b>${esc(k.name)}</b>${k.exempel ? ' <span class="tag">exempel</span>' : ''}<div class="small mute">${k.kontakter} kontakter${k.org_no ? ' · ' + esc(k.org_no) : ''}</div></div></div></td>
         <td>${esc(k.segment || '–')}</td><td>${esc(k.ort || '–')}</td><td>${esc(k.ansvarig || '–')}</td><td class="r">${k.affarer}</td>
-        <td class="r">${fmt(k.oppen_pipeline_sek)}</td><td class="r">${fmt(k.vunnet_sek)}</td><td class="r">${k.hitrate_procent == null ? '–' : k.hitrate_procent + ' %'}</td>
+        <td class="r">${fmt(k.oppen_pipeline_sek)}<div class="pbar"><i style="width:${maxP ? Math.round(100 * k.oppen_pipeline_sek / maxP) : 0}%"></i></div></td><td class="r">${fmt(k.vunnet_sek)}</td><td class="r">${k.hitrate_procent == null ? '–' : k.hitrate_procent + ' %'}</td>
         <td><span class="${kontaktTag(k.dagar_sedan_kontakt)}">${dagarTxt(k.dagar_sedan_kontakt)}</span></td>
         <td><button data-akt="${esc(k.id)}" title="Logga samtal, möte, mejl eller besök">Logga</button></td></tr>`).join('')}
     </tbody></table></div>` : `<div class="card"><p class="mute">${j.kunder.length ? 'Inga kunder matchar filtret.' : 'Inga kunder ännu. Lägg upp en med <b>Ny kund</b>, importera från Salesforce, eller tryck <b>Visa exempelprojektet</b> ovanför för att se hur det ser ut.'}</p></div>`}`;
@@ -1598,24 +1651,24 @@ async function kundkort(el) {
   let o, roll = await minRoll(); try { o = await api('GET', '/customers/' + id + '/oversikt'); } catch (e) { return fail(el, e); }
   const k = o.kund, n = o.nyckeltal, rita = () => kundkort(el);
   let folk = []; try { folk = await api('GET', '/saljare'); } catch (e) { folk = []; }
-  el.innerHTML = `<div class="head"><div><div class="small mute"><a href="#crm-kunder">← Kunder</a></div><h2>${esc(k.name)}</h2>
-      <div class="mute">${[k.segment, k.ort, k.org_no && 'org.nr ' + k.org_no, k.motor_customer_id && 'kundnr ' + k.motor_customer_id, k.ansvarig && 'ansvarig ' + k.ansvarig].filter(Boolean).map(esc).join(' · ') || 'Fyll i segment, ort och kundansvarig med Ändra kundkort.'}${k.exempel ? ' <span class="tag">exempel</span>' : ''}</div></div>
-    <div class="btns"><button class="pri" id="kAkt">Logga aktivitet</button><button id="kAffar">Ny affär</button><button id="kKontakt">Ny kontakt</button><button id="kKort">Ändra kundkort</button><button id="kKam">Öppna i KAM</button><button id="kPlan">Kundplan</button></div></div>
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
-      <div class="card kpi"><span class="v">${fmt(n.oppen_pipeline_sek)}</span><span class="l">öppen pipeline</span></div>
-      <div class="card kpi"><span class="v">${fmt(n.viktad_pipeline_sek)}</span><span class="l">viktad</span></div>
-      <div class="card kpi"><span class="v">${fmt(n.vunnet_sek)}</span><span class="l">vunnet (${n.vunna} affärer)</span></div>
-      <div class="card kpi"><span class="v">${n.hitrate_procent == null ? '–' : n.hitrate_procent + ' %'}</span><span class="l">hitrate (${n.vunna} av ${n.vunna + n.forlorade})</span></div>
-      <div class="card kpi"><span class="v">${dagarTxt(n.dagar_sedan_kontakt)}</span><span class="l">senaste kontakt</span></div>
+  el.innerHTML = `${kundHero(k, n, o)}
+    <div class="grid ckgrid">
+      ${ckpi(fmt(n.oppen_pipeline_sek), 'öppen pipeline', '◆', 'navy')}
+      ${ckpi(fmt(n.viktad_pipeline_sek), 'viktad pipeline', '◇', 'sky')}
+      ${ckpi(fmt(n.vunnet_sek), `vunnet · ${n.vunna} affärer`, '★', 'green')}
+      <div class="card kpi ck ring" style="--p:${n.hitrate_procent || 0}"><svg viewBox="0 0 44 44" class="ck-ring"><circle cx="22" cy="22" r="18"/><circle cx="22" cy="22" r="18" class="fg"/></svg>
+        ${kv(n.hitrate_procent == null ? '–' : n.hitrate_procent + ' %')}<span class="l">hitrate · ${n.vunna} av ${n.vunna + n.forlorade}</span></div>
+      ${ckpi(dagarTxt(n.dagar_sedan_kontakt), 'senaste kontakt', '☎', n.dagar_sedan_kontakt == null || n.dagar_sedan_kontakt >= 60 ? 'orange' : 'green')}
     </div>
+    ${kundresa(k, o)}
     <div id="planBox"></div>
     <div class="grid" style="grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:14px;align-items:start">
       <div>
         <div class="card"><h3>Aktiviteter <span class="badge">${o.aktiviteter.length}</span></h3>
-          ${o.aktiviteter.length ? o.aktiviteter.map(a => `<div class="akt"><span class="akt-i" title="${esc(a.typ_namn)}">${TYPIKON[a.typ] || '•'}</span><div style="flex:1;min-width:0">
+          ${o.aktiviteter.length ? '<div class="aktlist">' + o.aktiviteter.map((a, i) => `<div class="akt t-${esc(a.typ)}" style="--i:${i}"><span class="akt-i" title="${esc(a.typ_namn)}">${TYPIKON[a.typ] || '•'}</span><div style="flex:1;min-width:0">
             <div><b>${esc(a.typ_namn)}</b>${a.kontakt ? ' med ' + esc(a.kontakt) : ''}${a.deal_id ? ' · <a data-open="' + esc(a.deal_id) + '">' + esc((o.affarer.find(d => d.id === a.deal_id) || {}).title || 'affären') + '</a>' : ''} <span class="mute small">${ago(a.at)}${a.av ? ' · ' + esc(a.av) : ''}</span></div>
             <div>${esc(a.text)}</div>${a.utfall ? '<div class="small"><b>Utfall:</b> ' + esc(a.utfall) + '</div>' : ''}</div>
-            <button class="ghost small" data-delakt="${esc(a.id)}" title="Ta bort">✕</button></div>`).join('') : '<p class="mute">Inga aktiviteter ännu. Logga samtal, möten, mejl och besök så syns senaste kontakt och historiken här.</p>'}</div>
+            <button class="ghost small" data-delakt="${esc(a.id)}" title="Ta bort">✕</button></div>`).join('') + '</div>' : '<p class="mute">Inga aktiviteter ännu. Logga samtal, möten, mejl och besök så syns senaste kontakt och historiken här.</p>'}</div>
         <div class="card"><h3>Affärer <span class="badge">${o.affarer.length}</span></h3>
           ${o.affarer.length ? `<table class="stack"><thead><tr><th>Affär</th><th>Steg</th><th class="r">Värde</th><th>Ändrad</th></tr></thead><tbody>${o.affarer.map(d => `<tr data-open="${esc(d.id)}" style="cursor:pointer"><td><b>${esc(d.title)}</b> ${heatChip(d.heat)}${d.lost_reason ? '<div class="small mute">Förlorad: ' + esc(d.lost_reason) + '</div>' : ''}</td><td>${esc(d.stage)}</td><td class="r">${fmt(d.value_sek)}</td><td class="mute">${ago(d.updated_at)}</td></tr>`).join('')}</tbody></table>` : '<p class="mute">Inga affärer.</p>'}</div>
       </div>
@@ -1697,12 +1750,13 @@ async function kundkort(el) {
 async function kundvard(el) {
   const f = S.kvd || (S.kvd = 60);
   let j; try { j = await api('GET', '/kundvard?dagar=' + f); } catch (e) { return fail(el, e); }
-  const rad = (k, extra) => `<tr data-k="${esc(k.id)}" style="cursor:pointer"><td><b>${esc(k.name)}</b>${k.exempel ? ' <span class="tag">exempel</span>' : ''}<div class="small mute">${esc([k.segment, k.ort, k.ansvarig].filter(Boolean).join(' · '))}</div></td>
+  const rad = (k, extra) => `<tr data-k="${esc(k.id)}" class="krad" style="cursor:pointer"><td><div class="kcell">${avatar(k.name)}<div><b>${esc(k.name)}</b>${k.exempel ? ' <span class="tag">exempel</span>' : ''}<div class="small mute">${esc([k.segment, k.ort, k.ansvarig].filter(Boolean).join(' · '))}</div></div></div></td>
     <td><span class="${kontaktTag(k.dagar_sedan_kontakt)}">${dagarTxt(k.dagar_sedan_kontakt)}</span></td><td class="r">${fmt(k.oppen_pipeline_sek)}</td><td class="r">${fmt(k.vunnet_sek)}</td><td>${extra}</td>
     <td><button data-akt="${esc(k.id)}">Logga kontakt</button></td></tr>`;
   const tab = (arr, extra, tom) => arr.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Kund</th><th>Senast kontakt</th><th class="r">Öppen pipeline</th><th class="r">Vunnet</th><th></th><th></th></tr></thead><tbody>${arr.map(k => rad(k, extra(k))).join('')}</tbody></table></div>` : '<p class="mute">' + tom + '</p>';
   el.innerHTML = `<div class="head"><h2>Kundvård</h2><div class="btns"><label class="row" style="gap:6px">Ingen kontakt på <select id="kvd">${[14, 30, 60, 90, 180].map(d => `<option value="${d}" ${d === f ? 'selected' : ''}>${d} dagar</option>`).join('')}</select></label></div></div>
-    <p class="mute">Vem du borde höra av dig till. De viktigaste först: mest öppet och vunnet. Logga kontakten här, så försvinner kunden från listan och syns som kontaktad på kundkortet.</p>
+    <section class="storyband"><div class="sb-ikon">☎</div><div><b>${j.utan_kontakt.length ? j.utan_kontakt.length + ' kunder väntar på att höra av dig' : 'Alla kunder är kontaktade på sistone'}</b>
+      <p>${j.utan_kontakt.length ? 'Störst först: ' + j.utan_kontakt.slice(0, 3).map(k => esc(k.name)).join(', ') + '. ' : ''}${j.vilande.length ? j.vilande.length + ' har köpt förut men har inget på gång – fråga om nästa projekt.' : ''} Logga kontakten här, så försvinner kunden från listan.</p></div></section>
     <div class="card"><h3>Inte hörda av på ${f} dagar <span class="badge">${j.utan_kontakt.length}</span></h3>${tab(j.utan_kontakt, k => k.oppen_pipeline_sek ? '<span class="tag t-warn">öppen affär</span>' : '', 'Alla kunder med affärer är kontaktade på sistone.')}</div>
     <div class="card"><h3>Har köpt, men ingen öppen affär <span class="badge">${j.vilande.length}</span></h3><p class="small mute">Kunder som har vunna affärer men inget på gång nu: ett bra tillfälle att fråga om nästa projekt.</p>${tab(j.vilande, () => '<span class="tag t-info">nästa projekt?</span>', 'Alla kunder som köpt har något på gång.')}</div>`;
   $('#kvd', el).onchange = e => { S.kvd = +e.target.value; kundvard(el); };
