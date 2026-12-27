@@ -96,6 +96,24 @@ function css() {
   .i3 .ovl { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(238,241,244,.7); backdrop-filter: blur(4px); z-index: 5; font-size: 15px; color: #0b1b28; flex-direction: column; gap: 14px; }
   .i3 .spin { width: 38px; height: 38px; border-radius: 50%; border: 3px solid #cdd8e1; border-top-color: var(--i3b); animation: i3s 1s linear infinite; } @keyframes i3s { to { transform: rotate(360deg); } }
   .i3 .hint { position: absolute; left: calc(50% + 143px); bottom: 14px; transform: translateX(-50%); max-width: calc(100% - 330px); overflow: hidden; font-size: 12px; color: #4a5a66; background: rgba(255,255,255,.82); padding: 7px 14px; border-radius: 20px; z-index: 2; white-space: nowrap; display: flex; gap: 10px; align-items: center; box-shadow: 0 1px 6px rgba(11,27,40,.08); }
+  .i3 .bygg { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 4; width: min(640px, calc(100% - 40px)); background: rgba(12,26,42,.86); color: #eef4fa; border-radius: 16px; padding: 12px 16px 12px; box-shadow: 0 14px 40px rgba(8,20,40,.35); backdrop-filter: blur(8px); animation: i3byggin .5s cubic-bezier(.2,.9,.3,1) both; }
+  .i3 .bygg.ut { animation: i3byggut .5s ease both; }
+  .i3 .bygg .rad { display: flex; align-items: baseline; gap: 10px; }
+  .i3 .bygg .rad b { font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+  .i3 .bygg .rad i { font-style: normal; font-size: 12px; color: #9fb4c8; }
+  .i3 .bygg .rad button.hopp { margin-left: auto; background: transparent !important; border: 1px solid rgba(255,255,255,.3) !important; color: #dbe7f3 !important; border-radius: 99px; font-size: 11px; padding: 4px 12px; cursor: pointer; box-shadow: none !important; letter-spacing: .04em; }
+  .i3 .bygg .rad button.hopp:hover { background: rgba(255,255,255,.12) !important; }
+  .i3 .bygg ol { display: flex; gap: 4px; list-style: none; margin: 10px 0 8px; padding: 0; }
+  .i3 .bygg li { flex: 1; font-size: 10px; text-align: center; color: #93a8bc; letter-spacing: .02em; padding-top: 6px; border-top: 3px solid rgba(255,255,255,.12); transition: color .3s, border-color .3s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .i3 .bygg li.gjord { color: #b9cadb; border-top-color: #5fb3a1; }
+  .i3 .bygg li.nu { color: #fff; border-top-color: #f3a64a; }
+  .i3 .bygg .bar { height: 3px; background: rgba(255,255,255,.12); border-radius: 3px; overflow: hidden; }
+  .i3 .bygg .bar span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #5fb3a1, #f3a64a); }
+  @keyframes i3byggin { from { opacity: 0; transform: translate(-50%, 12px); } }
+  @keyframes i3byggut { to { opacity: 0; transform: translate(-50%, 12px); } }
+  .i3.bygger .hint { opacity: 0; pointer-events: none; }
+  .i3:not(.panstangd) .bygg { left: calc(50% + 143px); width: min(600px, calc(100% - 330px)); }
+  .i3.bygger .vp::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; background: radial-gradient(ellipse at 50% 120%, rgba(243,166,74,.10), transparent 60%); }
   .i3 .hint > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .i3.medinfo .hint { left: calc(50% - 29px); max-width: calc(100% - 680px); }
   .i3 .hint.ga { background: #0f2238; color: #e8f0fa; box-shadow: 0 6px 22px rgba(8,20,40,.35); padding: 5px 6px 5px 14px; }
@@ -292,17 +310,36 @@ async function laddaBytes(lista, el, opt) {
     if (S.kanter) kanter(true);
     const nya = S.modeller.filter(m => lista.some(f => f.name === m.name)).flatMap(m => m.grp.children.filter(x => x.visible));
     // kameran börjar längre bort och åker in medan byggnaden växer fram
-    S.V.fit('iso', null, true); const c = S.V.ctl.target.clone(); S.V.cam.position.sub(c).multiplyScalar(1.45).add(c); S.V.ctl.update();
-    S.V.fit('iso'); await S.V.buildUp(nya, ordning, 2800);
+    S.V.fit('iso', null, true); await byggUpp(nya);
     APP.toast(lista.length === 1 ? lista[0].name + ' inläst.' : lista.length + ' IFC-filer inlästa.');
   } catch (e) { console.error(e); APP.toast('Kunde inte läsa IFC: ' + (e.message || e)); }
   finally { S.laddar = false; ovl.style.display = 'none'; panel(); }
 }
 
-// byggordning: nedifrån och upp, och på varje våning stomme före installationer
-const RANG = { 'Bjälklag': 0, 'Stomme': 1, 'Väggar': 2, 'Fönster & dörrar': 3, 'Ytskikt': 4, 'Övrigt': 5, 'Inredning': 6, 'Rör': 7, 'Ventilation': 7, 'Upphängning': 7, 'Värme & kyla': 8, 'Sanitet & don': 8, 'El': 8 };
 function stIndex(m) { const md = S.modeller.find(x => x.grp === m.userData.grp); const vs = vaningar(); const i = vs.findIndex(v => v.ids.has((md && md.name) + '#' + m.userData.st)); return i < 0 ? 0 : i; }
-const ordning = m => stIndex(m) * 10 + (RANG[m.userData.kat] ?? 5);
+// byggprocessen med en ruta som berättar vad som byggs: grund, stomme och väggar per våning, tak, fönster, ytskikt,
+// installationer och inredning. Klick eller Esc hoppar till färdigt hus.
+const BFASER = [['grund', 'Grund'], ['stomme', 'Stomme & väggar'], ['tak', 'Tak'], ['oppn', 'Fönster & dörrar'], ['yta', 'Ytskikt'], ['inst', 'Installationer'], ['inred', 'Inredning']];
+function byggUpp(meshes) {
+  const box = S.wrap.querySelector('.bygg'); if (S.bygget) S.bygget.skip();
+  const har = new Set(meshes.map(m => S.V.fasAv(m)));
+  const faser = BFASER.filter(([k]) => har.has(k));
+  box.className = 'bygg'; box.style.display = '';
+  box.innerHTML = `<div class="rad"><b>Bygget startar</b><i></i><button type="button" class="hopp">Hoppa över</button></div><ol>${faser.map(([k, t]) => `<li data-f="${k}">${t}</li>`).join('')}</ol><div class="bar"><span></span></div>`;
+  const rub = box.querySelector('b'), und = box.querySelector('i'), bar = box.querySelector('.bar span');
+  S.wrap.classList.add('bygger'); const vs = vaningar();
+  const p = S.V.construct(meshes, stIndex, 0, e => {
+    bar.style.width = Math.round((e.andel || 0) * 100) + '%';
+    if (e.fas) {
+      rub.textContent = e.text; und.textContent = (e.fas === 'grund' || e.fas === 'stomme') && e.av > 1 ? (vs[e.vaning] ? vs[e.vaning].namn : 'Våning ' + (e.vaning + 1)) + ' · ' + (e.vaning + 1) + ' av ' + e.av : '';
+      const i = faser.findIndex(([k]) => k === e.fas);
+      box.querySelectorAll('li').forEach((li, j) => { li.className = j < i ? 'gjord' : j === i ? 'nu' : ''; });
+    }
+    if (e.klar) { rub.textContent = 'Huset är klart'; und.textContent = ''; box.querySelectorAll('li').forEach(li => { li.className = 'gjord'; }); }
+  });
+  S.bygget = p; box.querySelector('button').onclick = () => p.skip();
+  return p.then(() => { if (S.bygget !== p) return; S.bygget = null; S.wrap.classList.remove('bygger'); setTimeout(() => { if (S.bygget) return; box.classList.add('ut'); setTimeout(() => { if (!S.bygget) box.style.display = 'none'; }, 480); }, 1400); });
+}
 
 function taBort(name, tyst) {
   const i = S.modeller.findIndex(m => m.name === name); if (i < 0) return; const m = S.modeller[i];
@@ -438,7 +475,7 @@ function panel() {
 }
 function animera(vad) {
   const alla = S.modeller.filter(m => m.on).flatMap(m => m.grp.children);
-  if (vad === 'bygg') { if (S.sprang) { S.sprang = false; panel(); S.V.explode(alla, stIndex, vaningar().map((v, i) => i), false); } S.V.buildUp(alla.filter(m => m.visible), ordning, 2800); }
+  if (vad === 'bygg') { if (S.sprang) { S.sprang = false; panel(); S.V.explode(alla, stIndex, vaningar().map((v, i) => i), false); } byggUpp(alla.filter(m => m.visible)); }
   if (vad === 'spräng') { S.sprang = !S.sprang; panel(); S.V.explode(alla, stIndex, vaningar().map((v, i) => i), S.sprang); }
   if (vad === 'snurra') { S.snurra = !S.snurra; S.V.spin(S.snurra); S.V.onSpin = on => { S.snurra = on; panel(); }; panel(); }
 }
@@ -493,6 +530,7 @@ function tangent(e) {
   if (!S.wrap || !S.wrap.isConnected || !S.V) return; const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key;
   if (k === 'Escape') {
+    if (S.bygget) { S.bygget.skip(); return; }
     if (S.ga) galage(false);
     else if (S.mat) { if (S.V.meas.a) S.V.measClear(false); else if (S.V.meas.list.length) S.V.measClear(true); else matlage(false); }
     else if (S.val) valj(null); else if (S.iso || S.dolda.size) visaAlla(); else return;
@@ -520,6 +558,7 @@ function bygg(el) {
     <div class="tb"></div><div class="isobar"></div>
     <div class="info" style="display:none"></div>
     <div class="hint"></div>
+    <div class="bygg" style="display:none"></div>
     <div class="ovl" style="display:none"><div class="spin"></div><div class="t">Läser …</div></div>
     <input type="file" id="i3fil" accept=".ifc,.zip" multiple hidden>`;
   S.wrap = w;

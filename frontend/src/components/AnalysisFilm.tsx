@@ -106,10 +106,22 @@ export default function AnalysisFilm({ jobId, stage: rawStage, progress }: { job
   };
   const cut = (list: any[] | undefined, name: string): any[] =>
     !list ? [] : list.slice(0, Math.ceil(list.length * beat(name)));
+  // a shape that arrives while the reader watches is drawn in (pipes and leaders trace themselves, labels pop);
+  // one that was already there when the page opened is simply shown
+  const live = (name: string) => {
+    const at = seen.current[name];
+    if (at != null) return at > 0;
+    return mounted.current > 0 && performance.now() - mounted.current >= 400;
+  };
+  const cls = (name: string, c: string) => (live(name) ? c : undefined);
 
   void tick;   // the interval above is what re-runs beat() while a stage draws in
   const measured = by.MEASURING?.quantities ?? [];
   const total = by.MEASURING?.total_m ?? 0;
+  // the total counts up to what was measured instead of jumping there
+  const shown = useRef(0);
+  if (Math.abs(total - shown.current) < 0.05 || !live("MEASURING")) shown.current = total;
+  else shown.current += (total - shown.current) * 0.18;
   const running = stage !== "COMPLETED" && stage !== "FAILED";
   // the sweep is the reading's own pace made visible: it crosses the sheet while a stage works, and stops when
   // there is nothing left to read
@@ -142,7 +154,7 @@ export default function AnalysisFilm({ jobId, stage: rawStage, progress }: { job
               filling in a drawing rather than an empty rectangle */}
           {cut(by.READING_PDF?.strokes, "READING_PDF").map((s: number[], i: number) => (
             <line key={`s${i}`} x1={s[0]} y1={s[1]} x2={s[2]} y2={s[3]} stroke="#111" strokeOpacity="0.13"
-              strokeWidth={0.5 / scale} />
+              strokeWidth={0.5 / scale} className={cls("READING_PDF", "fd-fade")} />
           ))}
           {cut(by.RESOLVING_PIPE_REPRESENTATION?.families, "RESOLVING_PIPE_REPRESENTATION").flatMap((f: any, fi: number) =>
             (f.segs ?? []).map((s: number[], i: number) => (
@@ -150,19 +162,27 @@ export default function AnalysisFilm({ jobId, stage: rawStage, progress }: { job
             )))}
           {cut(by.RECONSTRUCTING_TEXT?.rows, "RECONSTRUCTING_TEXT").map((b: number[], i: number) => (
             <rect key={`t${i}`} x={b[0]} y={b[1]} width={Math.max(b[2] - b[0], 0.6)} height={Math.max(b[3] - b[1], 0.6)}
-              fill="#0d0d0d" opacity="0.13" />
+              fill="#0d0d0d" opacity="0.13" className={cls("RECONSTRUCTING_TEXT", "fd-fade")} />
           ))}
           {cut(by.READING_DESIGNATIONS?.labels, "READING_DESIGNATIONS").map((l: any, i: number) => (
             <rect key={`d${i}`} x={l.b[0] - 0.6} y={l.b[1] - 0.6} width={Math.max(l.b[2] - l.b[0] + 1.2, 1)}
-              height={Math.max(l.b[3] - l.b[1] + 1.2, 1)} fill="none" stroke="#0d0d0d" strokeWidth={0.6 / scale} opacity="0.7" />
+              height={Math.max(l.b[3] - l.b[1] + 1.2, 1)} fill="none" stroke="#0d0d0d" strokeWidth={0.6 / scale} opacity="0.7"
+              className={cls("READING_DESIGNATIONS", "fd-pop")} />
           ))}
           {cut(by.FINDING_LEADERS?.leaders, "FINDING_LEADERS").map((pts: number[][], i: number) => (
-            <polyline key={`l${i}`} points={pts.map((p) => p.join(",")).join(" ")} fill="none"
-              stroke="#c026d3" strokeWidth={0.7 / scale} opacity="0.5" />
+            <polyline key={`l${i}`} points={pts.map((p) => p.join(",")).join(" ")} fill="none" pathLength={1}
+              stroke="#c026d3" strokeWidth={0.7 / scale} opacity="0.5" className={cls("FINDING_LEADERS", "fd-draw fast")} />
+          ))}
+          {/* each pipe is traced along its run with a soft glow under it, the way a pen would draw it */}
+          {cut(by.BUILDING_PHYSICAL_PIPES?.pipes, "BUILDING_PHYSICAL_PIPES").map((p: any, i: number) => (
+            <polyline key={`pg${i}`} points={p.p.map((q: number[]) => q.join(",")).join(" ")} fill="none" pathLength={1}
+              stroke={`hsl(${hue(p.i)} 80% 55%)`} strokeOpacity={0.16} strokeWidth={7 / scale} strokeLinecap="round"
+              strokeLinejoin="round" className={cls("BUILDING_PHYSICAL_PIPES", "fd-draw")} />
           ))}
           {cut(by.BUILDING_PHYSICAL_PIPES?.pipes, "BUILDING_PHYSICAL_PIPES").map((p: any, i: number) => (
-            <polyline key={`p${i}`} points={p.p.map((q: number[]) => q.join(",")).join(" ")} fill="none"
-              stroke={`hsl(${hue(p.i)} 68% 42%)`} strokeWidth={2.4 / scale} strokeLinecap="round" strokeLinejoin="round" />
+            <polyline key={`p${i}`} points={p.p.map((q: number[]) => q.join(",")).join(" ")} fill="none" pathLength={1}
+              stroke={`hsl(${hue(p.i)} 68% 42%)`} strokeWidth={2.4 / scale} strokeLinecap="round" strokeLinejoin="round"
+              className={cls("BUILDING_PHYSICAL_PIPES", "fd-draw")} />
           ))}
           {/* the vision agent at work: the boxes it has read, the one it is reading, and the words it found */}
           {seeing.length > 0 && (
@@ -185,23 +205,51 @@ export default function AnalysisFilm({ jobId, stage: rawStage, progress }: { job
             <>
               <defs>
                 <linearGradient id="sweep" x1="0" x2="0" y1="0" y2="1">
-                  <stop offset="0%" stopColor="#0d0d0d" stopOpacity="0" />
-                  <stop offset="82%" stopColor="#0d0d0d" stopOpacity="0.05" />
-                  <stop offset="100%" stopColor="#0d0d0d" stopOpacity="0.16" />
+                  <stop offset="0%" stopColor="#129eb0" stopOpacity="0" />
+                  <stop offset="80%" stopColor="#129eb0" stopOpacity="0.05" />
+                  <stop offset="100%" stopColor="#129eb0" stopOpacity="0.2" />
+                </linearGradient>
+                <linearGradient id="sweepline" x1="0" x2="1" y1="0" y2="0">
+                  <stop offset="0%" stopColor="#129eb0" stopOpacity="0" />
+                  <stop offset="18%" stopColor="#129eb0" stopOpacity="0.9" />
+                  <stop offset="50%" stopColor="#6fd3e6" stopOpacity="1" />
+                  <stop offset="82%" stopColor="#129eb0" stopOpacity="0.9" />
+                  <stop offset="100%" stopColor="#129eb0" stopOpacity="0" />
                 </linearGradient>
               </defs>
-              <rect x="0" y={Math.max(0, sweepY - page.h * 0.34)} width={page.w}
-                height={Math.min(page.h * 0.34, sweepY)} fill="url(#sweep)" />
-              <line x1="0" y1={sweepY} x2={page.w} y2={sweepY} stroke="#0d0d0d" strokeWidth={0.9 / scale} opacity="0.5" />
+              <rect x="0" y={Math.max(0, sweepY - page.h * 0.3)} width={page.w}
+                height={Math.min(page.h * 0.3, sweepY)} fill="url(#sweep)" />
+              <line x1="0" y1={sweepY} x2={page.w} y2={sweepY} stroke="#6fd3e6" strokeWidth={6 / scale} opacity="0.22" />
+              <line x1="0" y1={sweepY} x2={page.w} y2={sweepY} stroke="url(#sweepline)" strokeWidth={1.4 / scale} />
+            </>
+          )}
+          {/* the sheet is read: one sheen passes over it */}
+          {stage === "COMPLETED" && live("MEASURING") && (
+            <>
+              <defs>
+                <linearGradient id="sheen" x1="0" x2="1" y1="0" y2="0.35">
+                  <stop offset="0%" stopColor="#fff" stopOpacity="0" />
+                  <stop offset="50%" stopColor="#fff" stopOpacity="0.75" />
+                  <stop offset="100%" stopColor="#fff" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <rect className="fd-sheen" x={-page.w * 0.4} y="0" width={page.w * 0.35} height={page.h} fill="url(#sheen)" />
             </>
           )}
         </svg>
+        {stage === "COMPLETED" && total > 0 && (
+          <div className={`film-done${live("MEASURING") ? " fresh" : ""}`}>
+            <span className="ok">✓</span>
+            <span>{tr("Klart")}</span>
+            <b>{num(total, 1)} m</b>
+          </div>
+        )}
         </div>
       </div>
 
       <div className="film-side">
         <div className="film-total">
-          <div className="v">{total ? `${num(total, 1)} m` : "—"}</div>
+          <div className="v">{total ? `${num(shown.current, 1)} m` : "—"}</div>
           <div className="l">{tr("mätt hittills")}</div>
         </div>
 

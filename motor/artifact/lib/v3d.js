@@ -88,6 +88,8 @@ function makeMats(T) {
     else if (d.cc) m = new THREE.MeshPhysicalMaterial({ ...o, clearcoat: d.cc, clearcoatRoughness: .25 });
     else m = new THREE.MeshStandardMaterial(o);
     m.name = key; m.side = d.glas ? THREE.DoubleSide : THREE.FrontSide; if (!d.glas) m.side = THREE.DoubleSide;
+    // ytskikt ligger an mot bjälklag och väggar: utan förskjutning slåss de om samma pixlar och flimrar nära kameran
+    if (/^(undertak|golv|puts)$/.test(key.split('#')[0])) { m.polygonOffset = true; m.polygonOffsetFactor = key.startsWith('undertak') ? -2 : -1; m.polygonOffsetUnits = key.startsWith('undertak') ? -4 : -1; }
     return (cache[key] = m);
   };
   get.color = (hex) => { const k = 'c' + hex; if (cache[k]) return cache[k]; return (cache[k] = new THREE.MeshStandardMaterial({ color: hex, roughness: .65, metalness: 0, side: THREE.DoubleSide })); };
@@ -166,7 +168,8 @@ async function create(el, opt = {}) {
       dirty = false; still = performance.now(); kvar = Math.max(0, kvar - 1);
       R.render(scene, cam); L2.render(scene, cam); if (cube) cube.draw(); if (meas.on || meas.list.length) measUpd(); fin = false; return;
     }
-    if (!fin && comp && foto && performance.now() - still > 180) { comp.render(); fin = true; }
+    // i gångläget ritas alltid samma bild: annars växlar den mellan vanlig och fotobild varje gång man stannar, och flimrar
+    if (!fin && comp && foto && !W.on && performance.now() - still > 180) { comp.render(); fin = true; }
   };
   let fin = false;
   const tweens = [];
@@ -204,6 +207,98 @@ async function create(el, opt = {}) {
   }
   /* Byggs upp: delarna faller på plats i turordning (stomme först, installationer sist) medan ett snitt stiger
      genom byggnaden. ordning(mesh) ger ett tal; lägre kommer först. */
+  /* Byggprocessen: huset byggs som på en byggplats. Våning för våning nedifrån gjuts bjälklaget utifrån mitten,
+     stommen och väggarna reser sig från golvet, och sist läggs taket. Sedan sätts fönster och dörrar in, ytskikten
+     kommer på, installationerna dras och inredningen ställs på plats. fas(m) ger varje del dess fas och våning;
+     onFas får veta vad som byggs just nu. Löftet har skip(), som gör klart allt på en gång. */
+  const FASER = [
+    { k: 'grund', t: 'Grund och bjälklag' }, { k: 'stomme', t: 'Stomme och väggar' }, { k: 'tak', t: 'Tak' },
+    { k: 'oppn', t: 'Fönster och dörrar' }, { k: 'yta', t: 'Ytskikt' }, { k: 'inst', t: 'Installationer' }, { k: 'inred', t: 'Inredning' },
+  ];
+  function fasAv(m) {
+    const k = m.userData.kat, mat = m.userData.mat;
+    if (k === 'Bjälklag') return mat === 'tak' ? 'tak' : 'grund';
+    if (k === 'Stomme' || k === 'Väggar' || k === 'Övrigt') return 'stomme';
+    if (k === 'Fönster & dörrar') return 'oppn';
+    if (k === 'Ytskikt') return 'yta';
+    if (k === 'Inredning') return 'inred';
+    return 'inst';
+  }
+  function construct(meshes, vaningAv, total, onFas) {
+    meshes = meshes.filter(m => m.visible); // det som är dolt från början (t.ex. flödet) ska förbli dolt
+    const b = bounds(); if (b.isEmpty() || !meshes.length) return Object.assign(Promise.resolve(), { skip() {} });
+    vaningAv = vaningAv || (() => 0);
+    const nSt = Math.max(1, ...meshes.map(m => vaningAv(m) + 1));
+    // stommen byggs våning för våning; det som kommer efter taket går i ett svep nedifrån och upp
+    const perSt = Math.min(1100, Math.max(420, 3600 / nSt));
+    const plan = []; let t = 750;
+    const add = (ms, fas, st, dur, ett) => { if (!ms.length) return; plan.push({ ms, fas, st, t0: t, dur }); t += ett; };
+    const efter = f => meshes.filter(m => fasAv(m) === f);
+    for (let st = 0; st < nSt; st++) {
+      const hit = meshes.filter(m => vaningAv(m) === st);
+      add(hit.filter(m => fasAv(m) === 'grund'), 'grund', st, perSt * .9, perSt * .45);
+      add(hit.filter(m => fasAv(m) === 'stomme'), 'stomme', st, perSt * 1.1, perSt * .75);
+    }
+    t += 150; add(efter('tak'), 'tak', nSt - 1, 1000, 850);
+    ['oppn', 'yta', 'inst', 'inred'].forEach(f => add(efter(f), f, -1, 1200, 900));
+    const slut = (total ? Math.max(total, t + 300) : t + 300);
+    // varje del: lådan i sina egna koordinater, och var den står från början
+    const d = new Map(); const bx = new THREE.Box3(); const c = new THREE.Vector3();
+    for (const p of plan) for (const m of p.ms) {
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); bx.copy(m.geometry.boundingBox); bx.getCenter(c);
+      const i = d.size; d.set(m, { p, c: c.clone(), y0: bx.min.y, y1: bx.max.y, pos: m.position.clone(), ofs: (i % 7) * 38 });
+      m.userData.bygger = true; m.visible = false;
+    }
+    const h = Math.max(.5, b.max.y - b.min.y);
+    const satt = (m, x, s0) => {
+      const e = d.get(m), p0 = e.pos;
+      if (x <= 0) { m.visible = false; return; }
+      m.visible = m.userData.vis !== false;
+      if (x >= 1) { m.position.copy(p0); m.scale.set(1, 1, 1); return; }
+      const f = e.p.fas;
+      if (f === 'grund') { // gjuts ut från mitten
+        const s = .02 + .98 * EASE.out(x); m.scale.set(s, 1, s); m.position.set(p0.x + e.c.x * (1 - s), p0.y, p0.z + e.c.z * (1 - s));
+      } else if (f === 'stomme' || f === 'yta') { // reser sig från golvet
+        const s = .02 + .98 * EASE.out(x); m.scale.set(1, s, 1); m.position.set(p0.x, p0.y + e.y0 * (1 - s), p0.z);
+      } else if (f === 'tak') { // sänks ner på plats
+        m.scale.set(1, 1, 1); m.position.set(p0.x, p0.y + h * .45 * (1 - EASE.out(x)), p0.z);
+      } else { // sätts in: växer ut lite förbi och sätter sig
+        const s = Math.max(.01, EASE.back(x)); m.scale.set(s, s, s); m.position.set(p0.x + e.c.x * (1 - s), p0.y + e.c.y * (1 - s), p0.z + e.c.z * (1 - s));
+      }
+    };
+    // byggplatsen: ett rutnät på marken och husets fotavtryck som ritas ut innan grunden gjuts
+    const ctr = b.getCenter(new THREE.Vector3()), sx = b.max.x - b.min.x, sz = b.max.z - b.min.z, sida = Math.max(sx, sz) * 2.2, yG = b.min.y + .015;
+    const rut = new THREE.GridHelper(sida, Math.max(10, Math.round(sida / 1.2)), 0x6f8aa3, 0xa9b7c4); rut.position.set(ctr.x, yG, ctr.z);
+    [].concat(rut.material).forEach(mm => { mm.transparent = true; mm.opacity = 0; mm.depthWrite = false; }); scene.add(rut);
+    const fp = []; const mg = .25, hx = sx / 2 + mg, hz = sz / 2 + mg, hor = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz], [-hx, -hz]];
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 40; j++) { const u = j / 40; fp.push(ctr.x + hor[i][0] + (hor[i + 1][0] - hor[i][0]) * u, yG + .005, ctr.z + hor[i][1] + (hor[i + 1][1] - hor[i][1]) * u); }
+    fp.push(ctr.x - hx, yG + .005, ctr.z - hz);
+    const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3)); fg.setDrawRange(0, 0);
+    const linje = new THREE.Line(fg, new THREE.LineBasicMaterial({ color: 0xf3a64a, transparent: true, opacity: 0, depthWrite: false })); scene.add(linje);
+    const plats = tid => {
+      const ut = 1 - Math.min(1, Math.max(0, (tid - (slut - 1000)) / 1000)), inn = Math.min(1, tid / 450);
+      [].concat(rut.material).forEach(mm => { mm.opacity = .42 * inn * ut; }); linje.material.opacity = .95 * ut; fg.setDrawRange(0, Math.floor(161 * Math.min(1, tid / 800)));
+    };
+    let senast = '';
+    // kameran glider runt huset och närmar sig medan det byggs
+    const mal = ctl.target.clone(), v0 = cam.position.clone().sub(mal), vinkel = .55;
+    let jobb = null, klar = false, fri = false; const grab = () => { fri = true; }; ctl.addEventListener('start', grab);
+    const steg = k => {
+      const tid = k * slut; plats(tid);
+      for (const [m, e] of d) satt(m, (tid - e.p.t0 - (e.p.fas === 'stomme' || e.p.fas === 'grund' ? 0 : e.ofs)) / e.p.dur, 0);
+      const nu = plan.filter(p => p.t0 <= tid).pop();
+      if (nu && onFas) { const txt = FASER.find(f => f.k === nu.fas).t; const id = nu.fas + nu.st; if (id !== senast) { senast = id; onFas({ fas: nu.fas, text: txt, vaning: nu.st, av: nSt, andel: tid / slut }); } else onFas({ andel: tid / slut }); }
+      if (!klar && !fri && !W.on) { const q = EASE.io(k), a = vinkel * (q - 1), r = 1.08 + .42 * (1 - q); const cs = Math.cos(a), sn = Math.sin(a); cam.position.set(mal.x + (v0.x * cs - v0.z * sn) * r, mal.y + v0.y * r, mal.z + (v0.x * sn + v0.z * cs) * r); cam.lookAt(mal); }
+    };
+    steg(0);
+    const lofte = new Promise(ok => { jobb = { t0: performance.now(), dur: slut, fn: steg, ease: EASE.lin, ok }; tweens.push(jobb); }).then(() => {
+      klar = true; ctl.removeEventListener('start', grab); scene.remove(rut, linje); rut.geometry.dispose(); [].concat(rut.material).forEach(mm => mm.dispose()); fg.dispose(); linje.material.dispose(); for (const m of d.keys()) { satt(m, 1); m.userData.bygger = false; } ctl.update(); if (onFas) onFas({ klar: true, andel: 1 }); dirty = true;
+    });
+    // hoppa över: nästa bildruta är sista
+    lofte.skip = () => { if (jobb) jobb.t0 = -1e12; };
+    return lofte;
+  }
+  // enkel uppbyggnad i grupper (prefab och upphängning)
   function buildUp(meshes, ordning, total) {
     meshes = meshes.filter(m => m.visible); // det som är dolt från början (t.ex. flödet) ska förbli dolt
     const b = bounds(); if (b.isEmpty()) return Promise.resolve(); const h = Math.max(.5, b.max.y - b.min.y); total = total || 2600;
@@ -508,13 +603,16 @@ async function create(el, opt = {}) {
   function walk(on, at) {
     if (on === W.on && !at) return W.on;
     if (on) {
-      if (!W.on) { W.fov0 = cam.fov; W.near0 = cam.near; } W.on = true; ctl.enabled = false; ctl.autoRotate = false; cam.fov = 70; cam.near = .03; cam.updateProjectionMatrix();
+      if (!W.on) { W.fov0 = cam.fov; W.near0 = cam.near; W.far0 = cam.far; } W.on = true; ctl.enabled = false; ctl.autoRotate = false; cam.fov = 70;
+      // djupet räcker bara till om närplanet inte ligger alldeles intill ögat; annars flimrar ytor som ligger nära varandra
+      cam.near = .12; cam.far = Math.min(W.far0, 600); cam.updateProjectionMatrix();
+      R.shadowMap.autoUpdate = false; R.shadowMap.needsUpdate = true;
       const d = new THREE.Vector3(); cam.getWorldDirection(d); W.yaw = Math.atan2(-d.x, -d.z); W.pitch = 0;
       let start = at, look = null;
       if (!start) { const f = freeSpot(); start = f.p; look = f.yaw; }
       walkPlace(start); if (look != null) { W.yaw = look; walkLook(); } R.domElement.style.cursor = 'grab'; R.domElement.focus && R.domElement.focus();
     } else {
-      W.on = false; W.keys.clear(); cam.fov = W.fov0; cam.near = W.near0; cam.updateProjectionMatrix();
+      W.on = false; W.keys.clear(); cam.fov = W.fov0; cam.near = W.near0; cam.far = W.far0 || cam.far; cam.updateProjectionMatrix(); R.shadowMap.autoUpdate = true;
       const d = new THREE.Vector3(); cam.getWorldDirection(d); ctl.target.copy(cam.position).addScaledVector(d, 6); ctl.enabled = true; ctl.update(); R.domElement.style.cursor = '';
     }
     dirty = true; if (W.onChange) W.onChange(W.on); return W.on;
@@ -559,7 +657,7 @@ async function create(el, opt = {}) {
   const keyOff = e => { W.keys.delete(e.key.toLowerCase()); if (e.key === 'Shift') W.keys.delete('shift'); };
   G.addEventListener('keydown', keyOn, true); G.addEventListener('keyup', keyOff, true); G.addEventListener('blur', () => W.keys.clear());
   const V = { T, THREE, scene, root, cam, ctl, R, mats, fit, setClip, bounds, label, highlight, clearHl, shot, dispose, cylinder, tube, block, V3, pipeMat,
-    render: () => { dirty = true; }, still: () => { kvar = 2; dirty = true; }, tween, flyTo, buildUp, explode,
+    render: () => { dirty = true; }, still: () => { kvar = 2; dirty = true; }, tween, flyTo, buildUp, construct, fasAv, explode,
     spin: (on) => { ctl.autoRotate = !!on; ctl.autoRotateSpeed = .7; dirty = true; }, onSpin: null,
     setFoto: (on) => { foto = !!on; dirty = true; }, setGround: (on) => { golv.visible = mark.visible = !!on; dirty = true; },
     addViewCube, viewDir, measure, measClear, meas, setElementVis, edges, elBoxes, pick,
@@ -691,7 +789,7 @@ async function loadIfc(V, bytes, name, onProgress) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(hk.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(hk.nor, 3));
     g.setIndex(hk.nv > 65535 ? new THREE.Uint32BufferAttribute(hk.idx, 1) : new THREE.Uint16BufferAttribute(hk.idx, 1)); g.computeBoundingSphere();
     const mat = hk.mat.startsWith('c') ? V.mats.color(+hk.mat.slice(1)) : V.mats(hk.mat);
-    const m = new THREE.Mesh(g, mat); m.castShadow = hk.mat !== 'glas'; m.receiveShadow = true; m.userData = { kat: hk.kat, st: hk.st, el: hk.el, grp };
+    const m = new THREE.Mesh(g, mat); m.castShadow = hk.mat !== 'glas'; m.receiveShadow = true; m.userData = { kat: hk.kat, st: hk.st, el: hk.el, grp, mat: hk.mat };
     if (hk.mat === 'glas') m.renderOrder = 2;
     grp.add(m);
   }
