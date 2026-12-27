@@ -242,6 +242,8 @@ app.include_router(crm_prisanpassning.router)
 from . import crm_leverans  # noqa: E402
 app.include_router(crm_leverans.router)
 
+from . import avlopp_api  # noqa: E402
+app.include_router(avlopp_api.router)
 from . import crm_hitrate  # noqa: E402
 app.include_router(crm_hitrate.router)
 

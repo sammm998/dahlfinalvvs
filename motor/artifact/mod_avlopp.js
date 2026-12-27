@@ -3,18 +3,22 @@
    Kalkyl: material netto → + materialpåslag → + svets × svetspris → tillverkningskostnad → ÷(1−TG), avrundat uppåt.
    Med Knappens stycklistor inlästa reproduceras deras facit per typ; det visas i typvyn.
    Rad-för-rad-priser, anslutningsval och positioner är redigerbara (Knappens kan korrigera).
-   Arbetsmaterial och teknisk hypotes – inte produktionsklar geometri. Underlag tillhör Knappens Prefab AB. */
+   Arbetsmaterial och teknisk hypotes – inte produktionsklar geometri. Underlag tillhör Knappens Prefab AB.
+   Påslag, svetspris, timkostnad och TG är tillverkarens och syns bara för tillverkaren (krav 11.19). De ligger på
+   servern (/api/avlopp), inte här eller i datapaketet; övriga får priset per groda räknat av servern. */
 {
 const { esc, kr, nf0, nf1, $ } = APP;
 const AV = APP.mods.avlopp = {};
 
 const S = AV.st = Object.assign(
-  { paslag: 22, svetspris: 21, timkostnad: 520, tg: 15, prissrc: 'facit', view: 'typ1', cust: 'Exempelkund', ovr: {}, val: {} },
+  { prissrc: 'facit', view: 'typ1', cust: 'Exempelkund', ovr: {}, val: {} },
   APP.load('avlopp', {}));
 S.ovr = S.ovr || {}; S.val = S.val || {};
 S.forfragan = S.forfragan || { projekt: '', kund: '' };
 S.underlag = S.underlag || [];   // inlästa blad: namn, skala, spillvattenstråk
-const persist = () => APP.save('avlopp', { paslag: S.paslag, svetspris: S.svetspris, timkostnad: S.timkostnad, tg: S.tg, prissrc: S.prissrc, view: S.view, ovr: S.ovr, val: S.val,
+// Tillverkarens parametrar sparas aldrig i webbläsaren; äldre sparade värden tas bort här.
+['paslag', 'svetspris', 'timkostnad', 'tg'].forEach(k => { delete S[k]; });
+const persist = () => APP.save('avlopp', { prissrc: S.prissrc, view: S.view, ovr: S.ovr, val: S.val,
   forfragan: S.forfragan, underlag: S.underlag });
 
 const GRODTYP = [
@@ -45,6 +49,25 @@ AV.laddaTyper = () => AV._typer || (AV._typer = APP.getJSON('data/avlopp_typer.j
   AV.typerLaddade = true;
 }).catch(() => { AV.typerLaddade = false; }));
 
+// Behörighet och tillverkarens parametrar (11.19). AV.P är parametrarna för tillverkaren, annars null.
+AV.beh = null; AV.P = null; AV.serverPris = {};
+const API = (m, path, body) => APP.crm(m, path, body, '/api/avlopp');
+AV.laddaBeh = () => AV._beh || (AV._beh = API('GET', '/behorighet').then(async b => {
+  AV.beh = b;
+  if (b.tillverkare) { const r = await API('GET', '/parametrar'); AV.P = r.parametrar; }
+}).catch(() => { AV.beh = { tillverkare: false, parametrar_satta: false, fel: true }; }));
+const ar = () => !!(AV.beh && AV.beh.tillverkare);
+const prisNyckel = (mat, svets) => (Math.round(mat * 100) / 100) + '|' + svets;
+// Priser som servern ska räkna för den som inte är tillverkare; hämtas efter ritningen och ritar om.
+function hamtaPriser(el, typer) {
+  if (ar() || !AV.beh || !AV.beh.parametrar_satta) return;
+  const saknas = [];
+  typer.forEach(t => { const k = kalk(t); const n = prisNyckel(k.mat, k.svets); if (!(n in AV.serverPris) && k.mat > 0) saknas.push({ nyckel: n, material: k.mat, svetsar: k.svets }); });
+  if (!saknas.length) return;
+  saknas.forEach(x => { AV.serverPris[x.nyckel] = null; });
+  API('POST', '/pris', { rader: saknas }).then(r => { Object.assign(AV.serverPris, r.priser || {}); AV.render(el); }).catch(() => {});
+}
+
 // Prislista (art.nr → netto). Redigerbar i stycklistan; persisteras.
 const PRIS = AV.pris = APP.load('avlopp.pris', {});
 const savePris = () => APP.save('avlopp.pris', PRIS);
@@ -71,12 +94,17 @@ function kalk(t) {
   const matBer = sumRader(t);
   const mat = S.prissrc === 'ber' && matBer > 0 ? matBer : t.facitMat;
   const svets = getSvets(t);
-  const pls = mat * S.paslag / 100;
-  const sv = svets * S.svetspris;
+  const P = AV.P;
+  if (!P) {   // inte tillverkare, eller parametrarna inte inlagda: bara priset, räknat av servern
+    const pris = AV.serverPris[prisNyckel(mat, svets)];
+    return { matBer, matFacit: t.facitMat, mat, svets, pls: null, sv: null, tillv: null, tg: null, pris: pris == null ? null : pris, tgKr: null, timmar: null };
+  }
+  const pls = mat * P.paslag / 100;
+  const sv = svets * P.svetspris;
   const tillv = mat + pls + sv;
-  const tg = S.tg / 100;
+  const tg = P.tg / 100;
   const pris = Math.ceil(tillv / (1 - tg));
-  return { matBer, matFacit: t.facitMat, mat, svets, pls, sv, tillv, tg, pris, tgKr: pris - tillv, timmar: sv / S.timkostnad };
+  return { matBer, matFacit: t.facitMat, mat, svets, pls, sv, tillv, tg, pris, tgKr: pris - tillv, timmar: sv / P.timkostnad };
 }
 AV.kalk = kalk; AV.rorMeter = rorMeter;
 
@@ -89,12 +117,18 @@ function dl(name, rows) {
 AV.render = (el) => {
   // Knappens stycklistor läses in första gången; sedan ritas vyn om med dem.
   if (!AV._typer) { AV.laddaTyper().then(() => { if (el.isConnected !== false) AV.render(el); }); }
+  if (!AV._beh) { AV.laddaBeh().then(() => { if (el.isConnected !== false) AV.render(el); }); }
+  if (!ar() && S.view === 'param' && !(AV.beh && AV.beh.admin)) S.view = 'typ1';
   // Antal som satts från förslaget ligger i sparat läge; TYPER byggs om vid varje sidladdning.
   if (S.val.antal) { TYPER.typ1.antal = S.val.antal.typ1; TYPER.typ3.antal = S.val.antal.typ3; }
   const types = Object.values(TYPER);
   const proj = types.map(t => ({ t, k: kalk(t) }));
-  const orderv = proj.reduce((s, x) => s + x.k.pris * x.t.antal, 0);
-  const tgTot = proj.reduce((s, x) => s + x.k.tgKr * x.t.antal, 0);
+  const orderv = proj.every(x => x.k.pris != null) ? proj.reduce((s, x) => s + x.k.pris * x.t.antal, 0) : null;
+  const tgTot = ar() && AV.P ? proj.reduce((s, x) => s + x.k.tgKr * x.t.antal, 0) : null;
+  hamtaPriser(el, types);
+  const tgTxt = AV.P ? ' vid TG ' + nf0.format(AV.P.tg) + ' %' : '';
+  const utanParam = AV.beh && !AV.beh.parametrar_satta
+    ? `<div class="note" style="margin-top:10px"><div>${ar() ? 'Lägg in dina kalkylparametrar under <b>Parametrar</b> så räknas priserna.' : 'Tillverkaren har inte lagt in sina kalkylparametrar än; priset per groda visas när de finns.'}</div></div>` : '';
   const svTot = proj.reduce((s, x) => s + x.k.svets * x.t.antal, 0);
   const grodor = proj.reduce((s, x) => s + x.t.antal, 0);
 
@@ -107,14 +141,17 @@ AV.render = (el) => {
 
   <div class="grid g4" style="margin:14px 0">
     <div class="card kpi"><div class="v">${nf0.format(grodor)}</div><div class="l">grodor i projektet (${types.map(t => t.antal + '× ' + t.namn.replace(/^\S+ (?=Typ)/, '')).join(', ')})</div></div>
-    <div class="card kpi"><div class="v">${kr(orderv)}</div><div class="l">ordervärde vid TG ${nf0.format(S.tg)} %</div></div>
-    <div class="card kpi"><div class="v">${kr(tgTot)}</div><div class="l">täckningsbidrag totalt</div></div>
+    <div class="card kpi"><div class="v">${orderv == null ? '–' : kr(orderv)}</div><div class="l">ordervärde${tgTxt}</div></div>
+    ${tgTot != null ? `<div class="card kpi"><div class="v">${kr(tgTot)}</div><div class="l">täckningsbidrag totalt (syns bara för tillverkaren)</div></div>` : ''}
     <div class="card kpi"><div class="v">${nf0.format(svTot)} st</div><div class="l">spegelsvetsar (en per skarv)</div></div>
   </div>
 
+  ${utanParam}
   <div class="tabs" id="tabs"></div><div id="tab"></div>`;
 
-  APP.tabs($('#tabs', el), [['underlag', 'Underlag'], ['typ1', 'Typ1'], ['typ3', 'Typ3'], ['projekt', 'Projekt & order'], ['grodtyper', 'Grodtyper'], ['param', 'Parametrar']], S.view, k => { S.view = k; persist(); AV.render(el); });
+  const flikar = [['underlag', 'Underlag'], ['typ1', 'Typ1'], ['typ3', 'Typ3'], ['projekt', 'Projekt & order'], ['grodtyper', 'Grodtyper']];
+  if (ar() || (AV.beh && AV.beh.admin)) flikar.push(['param', 'Parametrar']);
+  APP.tabs($('#tabs', el), flikar, S.view, k => { S.view = k; persist(); AV.render(el); });
   const T = $('#tab', el);
   if (S.view === 'underlag') underlagView(T, el);
   else if (S.view === 'typ1') typView(T, TYPER.typ1, el);
@@ -347,9 +384,9 @@ function typView(T, t, el) {
   T.innerHTML = `
   <div class="grid g4" style="margin-bottom:14px">
     <div class="card kpi"><div class="v">${kr2(k.mat)}</div><div class="l">material netto (${S.prissrc === 'ber' && k.matBer > 0 ? 'ur prislista' : 'Knappens facit'})</div></div>
-    <div class="card kpi"><div class="v">${nf0.format(k.svets)} st</div><div class="l">spegelsvetsar · ${nf1.format(k.timmar)} h</div></div>
-    <div class="card kpi"><div class="v">${kr(k.pris)}</div><div class="l">pris per groda vid TG ${nf0.format(S.tg)} %</div></div>
-    <div class="card kpi"><div class="v">${kr(k.pris * t.antal)}</div><div class="l">${t.antal} grodor i projektet</div></div>
+    <div class="card kpi"><div class="v">${nf0.format(k.svets)} st</div><div class="l">spegelsvetsar${k.timmar != null ? ' · ' + nf1.format(k.timmar) + ' h' : ''}</div></div>
+    <div class="card kpi"><div class="v">${k.pris == null ? '–' : kr(k.pris)}</div><div class="l">pris per groda${AV.P ? ' vid TG ' + nf0.format(AV.P.tg) + ' %' : ''}</div></div>
+    <div class="card kpi"><div class="v">${k.pris == null ? '–' : kr(k.pris * t.antal)}</div><div class="l">${t.antal} grodor i projektet</div></div>
   </div>
 
   <div class="grid g2">
@@ -357,15 +394,17 @@ function typView(T, t, el) {
       <h3>Kalkyl – granskningsbar</h3>
       <table><tbody>
         ${kalkrad('Material netto', kr2(k.mat))}
-        ${kalkrad('Materialpåslag ' + nf0.format(S.paslag) + ' %', kr2(k.pls))}
-        ${kalkrad('<span class="row" style="gap:6px">Spegelsvetsar à ' + nf0.format(S.svetspris) + ' kr <input type="number" min="0" step="1" id="svIn" value="' + k.svets + '" style="width:60px"> st</span>', kr2(k.sv))}
-        ${kalkrad('Tillverkningskostnad', kr2(k.tillv), true)}
-        ${kalkrad('Täckningsbidrag ' + nf0.format(S.tg) + ' % (på försäljningspris)', kr2(k.tgKr))}
-        ${kalkrad('Pris per groda (avrundat uppåt)', kr(k.pris), true)}
+        ${AV.P ? kalkrad('Materialpåslag ' + nf0.format(AV.P.paslag) + ' %', kr2(k.pls))
+          + kalkrad('<span class="row" style="gap:6px">Spegelsvetsar à ' + nf0.format(AV.P.svetspris) + ' kr <input type="number" min="0" step="1" id="svIn" value="' + k.svets + '" style="width:60px"> st</span>', kr2(k.sv))
+          + kalkrad('Tillverkningskostnad', kr2(k.tillv), true)
+          + kalkrad('Täckningsbidrag ' + nf0.format(AV.P.tg) + ' % (på försäljningspris)', kr2(k.tgKr))
+          : kalkrad('Spegelsvetsar', nf0.format(k.svets) + ' st')}
+        ${kalkrad('Pris per groda (avrundat uppåt)', k.pris == null ? '–' : kr(k.pris), true)}
       </tbody></table>
+      ${AV.P ? '' : '<p class="small mute" style="margin-top:8px">Påslag, svetspris och TG är tillverkarens och visas bara för tillverkaren. Priset räknas av servern.</p>'}
       <div class="${matchar ? 'ok' : 'note'}" style="margin-top:12px"><div>${matchar
-        ? 'Stämmer mot Knappens facit: ' + kr(t.facitPris) + ' per groda, ' + t.svets + ' svetsar vid TG 15 %.'
-        : t.facitPris == null ? 'Knappens facit för typen är inte inläst.' : 'Jämför mot Knappens facit: ' + kr(t.facitPris) + ' per groda, ' + t.svets + ' svetsar vid TG 15 %.'}</div></div>
+        ? 'Stämmer mot Knappens facit: ' + kr(t.facitPris) + ' per groda, ' + t.svets + ' svetsar.'
+        : t.facitPris == null ? 'Knappens facit för typen är inte inläst.' : 'Jämför mot Knappens facit: ' + kr(t.facitPris) + ' per groda, ' + t.svets + ' svetsar.'}</div></div>
       ${diff != null ? `<div class="${Math.abs(diff) < 0.5 ? 'ok' : 'note'}" style="margin-top:10px"><div>Σ radpriser ${kr2(k.matBer)} ${Math.abs(diff) < 0.5 ? '— stämmer med facit.' : '(facit ' + kr2(k.matFacit) + ', diff ' + kr2(diff) + '). Stäm av – facit kan innehålla Excelns kända radfel.'} ${S.prissrc !== 'ber' ? '<button id="useBer" style="margin-left:8px">Använd radpriser</button>' : ''}</div></div>` : ''}
     </div>
 
@@ -396,6 +435,8 @@ function typView(T, t, el) {
   T.querySelectorAll('[data-pr]').forEach(i => i.onchange = e => { const v = e.target.value; const art = e.target.dataset.pr; if (v === '') delete PRIS[art]; else PRIS[art] = +v; savePris(); typView(T, t, el); });
   T.querySelectorAll('[data-ant]').forEach(i => i.onchange = e => { ovrOf(t).pos[e.target.dataset.ant] = Object.assign(ovrOf(t).pos[e.target.dataset.ant] || {}, { ant: +e.target.value || 0 }); persist(); AV.render(el); });
   T.querySelectorAll('[data-mm]').forEach(i => i.onchange = e => { ovrOf(t).pos[e.target.dataset.mm] = Object.assign(ovrOf(t).pos[e.target.dataset.mm] || {}, { mm: +e.target.value || 0 }); persist(); AV.render(el); });
+  // 11.14: antal, kapmått och svetsar justeras av tillverkaren; övriga ser dem låsta
+  if (!ar()) T.querySelectorAll('[data-ant],[data-mm]').forEach(i => { i.disabled = true; i.title = 'Justeras av tillverkaren'; });
   const sv = $('#svIn', T); if (sv) sv.onchange = e => { ovrOf(t).svets = +e.target.value || 0; persist(); AV.render(el); };
   T.querySelectorAll('[data-val]').forEach(s => s.onchange = e => { (S.val[t.key] = S.val[t.key] || {})[e.target.dataset.val] = e.target.value; persist(); });
   const ub = $('#useBer', T); if (ub) ub.onclick = () => { S.prissrc = 'ber'; persist(); AV.render(el); };
@@ -408,19 +449,21 @@ function typView(T, t, el) {
 }
 
 function projView(T, proj, orderv, tgTot) {
-  const rows = proj.map(x => `<tr><td><b>${esc(x.t.namn)}</b></td><td>${esc(x.t.grod)}</td><td class="n">${x.k.svets}</td><td class="n">${kr(x.k.pris)}</td><td class="n">${x.t.antal}</td><td class="n">${kr(x.k.pris * x.t.antal)}</td><td class="n">${kr(x.k.tgKr * x.t.antal)}</td></tr>`).join('');
+  const visTg = tgTot != null;   // täckningsbidraget syns bara för tillverkaren (11.19)
+  const k0 = v => v == null || isNaN(v) ? '–' : kr(v);
+  const rows = proj.map(x => `<tr><td><b>${esc(x.t.namn)}</b></td><td>${esc(x.t.grod)}</td><td class="n">${x.k.svets}</td><td class="n">${k0(x.k.pris)}</td><td class="n">${x.t.antal}</td><td class="n">${k0(x.k.pris == null ? null : x.k.pris * x.t.antal)}</td>${visTg ? `<td class="n">${kr(x.k.tgKr * x.t.antal)}</td>` : ''}</tr>`).join('');
   // Knappens kalkyl för referensordern står i datafilen (order: ordervärde och TG), inte i koden.
   const fo = AV.facitOrder || {};
-  const facitOk = fo.ordervarde != null && Math.round(orderv) === fo.ordervarde;
+  const facitOk = fo.ordervarde != null && orderv != null && Math.round(orderv) === fo.ordervarde;
   T.innerHTML = `
   <div class="card scroll">
-    <h3>Order ${esc(fo.namn || 'referensprojekt')} (exempel, TG ${nf0.format(S.tg)} %)</h3>
-    <table><thead><tr><th>Grodtyp</th><th>Byggmetod</th><th class="n">Svetsar</th><th class="n">Pris/groda</th><th class="n">Antal</th><th class="n">Summa</th><th class="n">TG</th></tr></thead>
-    <tbody>${rows}<tr style="font-weight:700;border-top:2px solid var(--line)"><td colspan="5">Ordervärde</td><td class="n">${kr(orderv)}</td><td class="n">${kr(tgTot)}</td></tr></tbody></table>
+    <h3>Order ${esc(fo.namn || 'referensprojekt')} (exempel${AV.P ? ', TG ' + nf0.format(AV.P.tg) + ' %' : ''})</h3>
+    <table><thead><tr><th>Grodtyp</th><th>Byggmetod</th><th class="n">Svetsar</th><th class="n">Pris/groda</th><th class="n">Antal</th><th class="n">Summa</th>${visTg ? '<th class="n">TG</th>' : ''}</tr></thead>
+    <tbody>${rows}<tr style="font-weight:700;border-top:2px solid var(--line)"><td colspan="5">Ordervärde</td><td class="n">${k0(orderv)}</td>${visTg ? `<td class="n">${kr(tgTot)}</td>` : ''}</tr></tbody></table>
   </div>
   <div class="${facitOk ? 'ok' : 'note'}" style="margin-top:12px"><div>${facitOk
-    ? 'Stämmer mot Knappens kalkyl: ordervärde ' + kr(fo.ordervarde) + ', täckningsbidrag ' + kr(fo.tg) + ' vid TG 15 %.'
-    : 'Ordervärde ' + kr(orderv) + (fo.ordervarde != null ? ' (Knappens facit vid TG 15 %: ' + kr(fo.ordervarde) + ' / TG ' + kr(fo.tg) + ').' : '.')}</div></div>
+    ? 'Stämmer mot Knappens kalkyl: ordervärde ' + kr(fo.ordervarde) + (visTg ? ', täckningsbidrag ' + kr(fo.tg) : '') + '.'
+    : 'Ordervärde ' + k0(orderv) + (fo.ordervarde != null ? ' (Knappens facit: ' + kr(fo.ordervarde) + (visTg ? ' / TG ' + kr(fo.tg) : '') + ').' : '.')}</div></div>
   <div class="card" style="margin-top:14px"><h3>Flöde (samma som Smart Hangers)</h3>
     <p class="small mute">Återanvänder projekt, ID-hantering, pris, kundgodkännande, M3-order och montörslänk. Nytt är geometrin – ett sammanhängande rörsystem med fall 1:100 och formdelar.</p>
     <ol class="small" style="margin:0;padding-left:20px;line-height:1.8">
@@ -443,7 +486,7 @@ function grodView(T) {
     <table><thead><tr><th>Typ</th><th class="n">Andel</th><th>Byggmetod</th><th class="n">Prio</th><th>Konsekvens för modulen</th></tr></thead><tbody>${rows}</tbody></table>
   </div>
   <div class="note" style="margin-top:12px"><div>Filigran stöds först (störst volym). Fotgroda är nästa steg med IFC till betongfabriken. Modulen låter användaren välja grodtyp innan förslaget räknas fram.</div></div>
-  <div class="card" style="margin-top:14px"><h3>Konstruktionsregler (bekräftade av Per)</h3>
+  <div class="card" style="margin-top:14px"><h3>Konstruktionsregler (bekräftade av Knappens)</h3>
     <ul class="small" style="margin:0;padding-left:20px;line-height:1.9">
       <li>Grodan dras fram till centrum stam</li>
       <li>Fall 1:100 från avsättningarna till stammen</li>
@@ -458,18 +501,38 @@ function paramView(T, el) {
     ['paslag', 'Materialpåslag (%)'], ['svetspris', 'Pris per spegelsvets (kr)'],
     ['timkostnad', 'Timkostnad svets (kr/h)'], ['tg', 'Täckningsbidrag TG (%)']
   ];
+  const P = AV.P || {};
+  const admin = AV.beh && AV.beh.admin;
   T.innerHTML = `
-  <div class="card"><h3>Parametrar (administrerbara)</h3>
-    <p class="small mute">Påslag, svetspris, timkostnad och TG. TG sätts per kund och offert. Ändringar sparas i den här webbläsaren.</p>
-    <table><tbody>${num.map(([k, l]) => `<tr><td>${l}</td><td class="n"><input type="number" step="any" data-k="${k}" value="${S[k]}" style="width:120px"></td></tr>`).join('')}</tbody></table>
+  ${ar() ? `<div class="card"><h3>Kalkylparametrar (bara tillverkaren)</h3>
+    <p class="small mute">Påslag, svetspris, timkostnad och TG. De sparas på servern och visas bara för tillverkaren och administratören (krav 11.19). Övriga ser bara priset per groda.</p>
+    <table><tbody>${num.map(([k, l]) => `<tr><td>${l}</td><td class="n"><input type="number" step="any" data-k="${k}" value="${P[k] != null ? P[k] : ''}" style="width:120px"></td></tr>`).join('')}</tbody></table>
+    <div class="btns" style="margin-top:8px"><button class="pri" id="sparaP">Spara parametrar</button></div>
     <h4>Priskälla</h4>
     <div class="row">
       <label class="small"><input type="radio" name="psrc" value="facit" ${S.prissrc === 'facit' ? 'checked' : ''}> Knappens verifierade materialtotal</label>
       <label class="small"><input type="radio" name="psrc" value="ber" ${S.prissrc === 'ber' ? 'checked' : ''}> Beräknat rad-för-rad ur prislistan</label>
     </div>
     <p class="small mute" style="margin-top:8px">Fyll i nettopriser i stycklistan (Typ1/Typ3) för rad-för-rad-kalkyl. När Σ stämmer mot Knappens facit kan priskällan växlas hit.</p>
-  </div>`;
-  num.forEach(([k]) => { $('[data-k="' + k + '"]', T).onchange = e => { S[k] = +e.target.value || 0; persist(); AV.render(el); }; });
-  T.querySelectorAll('[name="psrc"]').forEach(r => r.onchange = e => { S.prissrc = e.target.value; persist(); AV.render(el); });
+  </div>` : ''}
+  ${admin ? `<div class="card" style="margin-top:14px"><h3>Vilka konton är tillverkare</h3>
+    <p class="small mute">En e-postadress per rad. En rad som börjar med @ gäller en hel e-postdomän. Administratörer räknas alltid som tillverkare.</p>
+    <textarea id="tillv" rows="4" style="width:100%" placeholder="namn@tillverkaren.se&#10;@tillverkaren.se"></textarea>
+    <div class="btns" style="margin-top:8px"><button id="sparaT">Spara</button></div></div>` : ''}`;
+  if (ar()) {
+    $('#sparaP', T).onclick = async () => {
+      const body = {}; num.forEach(([k]) => { body[k] = +$('[data-k="' + k + '"]', T).value; });
+      try { const r = await API('PUT', '/parametrar', body); AV.P = r.parametrar; AV.beh.parametrar_satta = true; AV.serverPris = {}; APP.toast('Parametrarna är sparade'); AV.render(el); }
+      catch (e) { APP.toast(e.message); }
+    };
+    T.querySelectorAll('[name="psrc"]').forEach(r => r.onchange = e => { S.prissrc = e.target.value; persist(); AV.render(el); });
+  }
+  if (admin) {
+    API('GET', '/tillverkare').then(r => { $('#tillv', T).value = (r.konton || []).join('\n'); }).catch(() => {});
+    $('#sparaT', T).onclick = async () => {
+      try { await API('PUT', '/tillverkare', { konton: $('#tillv', T).value.split(/\s+/).filter(Boolean) }); APP.toast('Sparat'); }
+      catch (e) { APP.toast(e.message); }
+    };
+  }
 }
 }
