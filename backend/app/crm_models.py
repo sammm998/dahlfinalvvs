@@ -423,7 +423,7 @@ class CrmOfferLine(Base):
     # Alternativ: tomt = föreskriven position, annars positionsnumret den ersätter
     alternativ_till: Mapped[str] = mapped_column(String(32), default="")
     fabrikat: Mapped[str] = mapped_column(String(120), default="")
-    alternativgrupp: Mapped[str] = mapped_column(String(16), default="")   # global | prioriterad | ovrig
+    alternativgrupp: Mapped[str] = mapped_column(String(16), default="")   # global | prioriterad | ovrig | prefab
 
     # Vad som hände med positionen
     vald: Mapped[bool] = mapped_column(Boolean, default=False)

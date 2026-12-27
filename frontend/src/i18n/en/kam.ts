@@ -355,4 +355,6 @@ export const kam: Record<string, string> = {
   "Rum, effekt, radiatorer och rör ur IFC": "Rooms, heat demand, radiators and pipes from IFC",
   "Laddar kalkylportalen …": "Loading the estimating portal …",
   "Att göra": "Tasks",
+  "Smart Hangers": "Smart Hangers",
+  "Smart Hangers, Prefab Avlopp och besparing": "Smart Hangers, prefab drainage and savings",
 };

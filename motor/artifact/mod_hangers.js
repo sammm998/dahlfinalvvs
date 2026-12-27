@@ -932,7 +932,7 @@ APP.mods.besparing = { title: 'Besparingskalkyl', render(el) {
 } };
 VIEWS.kalk = (T, res, { rr }) => {
   const nH = res.hangers.filter(h => !h.bort).length;
-    const top = `<div class="card" style="padding:0;overflow:hidden;margin-bottom:14px"><div class="row" style="justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)"><div><b>Dahl Prefab – besparing för kunden</b> <span class="small mute">Dahls kalkyl, förifylld med projektets ${nH} upphängningar</span></div><a class="btn" href="#besparing">Öppna i helsida</a></div>
+    const top = `<div class="card" style="padding:0;overflow:hidden;margin-bottom:14px"><div class="row" style="justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)"><div><b>Dahl Prefab – besparing för kunden</b> <span class="small mute">Dahls kalkyl, förifylld med projektets ${nH} upphängningar</span></div><div class="row" style="gap:8px"><button class="pri" id="hgOffert" title="Smart Hangers-priset läggs in som alternativ under en föreskriven position i en CRM-offert (flödesbildens U2). Kunden väljer det som övriga positioner.">Lägg in i offert som alternativ</button><a class="btn" href="#besparing">Öppna i helsida</a></div></div>
     <iframe title="Dahl Prefab – besparingskalkyl" src="${location.pathname.replace(/[^/]*$/, '')}prefab/besparing.html#n=${nH}" style="width:100%;height:1500px;border:0;display:block;background:var(--bg2)"></iframe></div>
     <h3 style="margin:18px 0 8px">Produktionstid hos Knappens</h3>`;
   const n0 = res.hangers.filter(h => !h.bort).length; const K = Object.assign({ n: n0 || 142, t30: 20, t250: 7.5, mal: 3.5, perPall: 60, pallbyte: 17, order: 15, nOrder: 1, timProd: 520, tradMin: 45, montMin: 12, timMont: S.par.timkostnad, matTrad: 160 }, APP.load('shKalk', {}));
@@ -953,5 +953,8 @@ VIEWS.kalk = (T, res, { rr }) => {
      <circle cx="${xs(Math.min(500, n))}" cy="${ys(tp)}" r="5" fill="#c8102e"/><text x="${xs(Math.min(500, n)) + 8}" y="${ys(tp) - 6}" fill="#c8102e">${nf0.format(n)} st: ${nf1.format(tp)} min</text>
      ${[30, 100, 250, 500].map(v => `<text x="${xs(v)}" y="${Hh - 12}" text-anchor="middle" fill="var(--mute)">${v}</text>`).join('')}${[0, 10, 20].map(v => `<text x="34" y="${ys(v) + 4}" text-anchor="end" fill="var(--mute)">${v}</text>`).join('')}<text x="40" y="14" fill="var(--mute)">min per hanger mot ordervolym</text></svg></div></div>`;
   T.querySelectorAll('[data-k]').forEach(i => i.onchange = () => { K[i.dataset.k] = +i.value; APP.save('shKalk', K); rr(); });
+  const ho = APP.$('#hgOffert', T); if (ho) ho.onclick = () => APP.tillOffert({
+    beskrivning: 'Smart Hangers, ' + nf0.format(n) + ' prefabricerade upphängningar med ID, monteringsfärdiga från Knappens',
+    antal: n, enhet: 'st', pris_sek: pre, fabrikat: 'Knappens Prefab' });
 };
 }

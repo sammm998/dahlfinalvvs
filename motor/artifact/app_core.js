@@ -337,3 +337,36 @@ APP.form = (titel, falt, val = {}) => new Promise(klar => {
   const forsta = d.querySelector('input,select,textarea');
   if (forsta) forsta.focus();
 });
+
+// ---------- prefab till offert (flödesbildens U2/G2) ----------
+// Priset från Knappens läggs in som ett alternativ under en föreskriven position i en CRM-offert som ännu inte är
+// skickad. Därefter är det en position som alla andra: kunden kryssar den i steg 16, och beställningen i steg 21
+// blir en order till Knappens för de prefab-positioner som valts.
+APP.tillOffert = async (vara) => {
+  try {
+    const affarer = (await APP.crm('GET', '/deals')).filter(d => !['Vunnen', 'Förlorad'].includes(d.stage));
+    if (!affarer.length) { APP.toast('Det finns ingen öppen affär i CRM att lägga prefab-alternativet på.'); return null; }
+    const a = await APP.form('Lägg in i offert som alternativ', [
+      { k: 'deal', l: 'Affär', t: 'select', req: true, opt: affarer.map(d => [d.id, d.title + (d.customer ? ' – ' + d.customer : '')]) },
+    ], { text: vara.beskrivning + ' · ' + APP.kr(vara.pris_sek), spara: 'Nästa' });
+    if (!a) return null;
+    const d = await APP.crm('GET', '/deals/' + a.deal);
+    const vs = (d.versions || d.offers || []).filter(v => v.status === 'utkast');
+    if (!vs.length) { APP.toast('Affären har ingen offertversion som går att ändra. Spara en ny offertversion först.'); return null; }
+    const v = vs[vs.length - 1];
+    const pos = ((await APP.crm('GET', '/offers/' + v.id + '/lines')).poster || []).filter(p => !p.alternativ_till);
+    if (!pos.length) { APP.toast('Offertversionen har inga positioner att lägga alternativet under.'); return null; }
+    const b = await APP.form('Vilken position ersätter prefab-alternativet?', [
+      { k: 'pos', l: 'Föreskriven position', t: 'select', req: true, opt: pos.map(p => [p.pos, p.pos + ' · ' + p.beskrivning]) },
+      { k: 'beskrivning', l: 'Text på offerten', v: vara.beskrivning, req: true },
+      { k: 'antal', l: 'Antal', t: 'number', v: vara.antal ?? '' },
+      { k: 'pris', l: 'Pris (kr)', t: 'number', v: Math.round(vara.pris_sek), req: true },
+    ], { text: 'Offert v' + v.number + ' på ' + d.title, spara: 'Lägg in' });
+    if (!b) return null;
+    const r = await APP.crm('POST', '/offers/' + v.id + '/alternativ', {
+      alternativ_till: b.pos, beskrivning: b.beskrivning, grupp: 'prefab', fabrikat: vara.fabrikat || 'Knappens Prefab',
+      rsk: vara.rsk || '', enhet: vara.enhet || '', antal: b.antal === '' ? null : b.antal, pris_sek: Math.round(b.pris) });
+    APP.toast('Inlagt som alternativ ' + r.pos + ' i offert v' + v.number + ' på ' + d.title + '.');
+    return r;
+  } catch (e) { APP.toast('Kunde inte lägga in alternativet: ' + (e.message || e)); return null; }
+};

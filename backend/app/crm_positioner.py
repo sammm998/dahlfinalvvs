@@ -26,7 +26,7 @@ router = APIRouter(prefix="/api/crm", tags=["crm"])
 # Dahls egna orsaker ur flödesschemat, steg 23. Fasta, så att förlustrapporten går att summera.
 FORLUST_ORSAKER = ("pris", "konkurrent", "leveranstid", "kunden fick inte projektet")
 STATUS = ("oppen", "sald", "forlorad")
-GRUPPER = ("global", "prioriterad", "ovrig")
+GRUPPER = ("global", "prioriterad", "ovrig", "prefab")   # prefab: pris från Knappens (flödesbild U2/G2)
 
 
 # ---------------------------------------------------------------- scheman
@@ -340,7 +340,7 @@ def _bestalld_post(r: CrmOfferLine) -> dict:
         avvikelse.append("vald av säljaren, inte av kunden")
     return {"pos": r.pos, "pos_id": r.pos_id, "rsk": r.rsk, "beskrivning": r.beskrivning, "antal": antal,
             "antal_offererat": r.antal, "enhet": r.enhet, "pris_sek": pris, "fabrikat": r.fabrikat,
-            "ersatter_foreskrivet": r.alternativ_till or None, "valt_av": r.vald_av,
+            "ersatter_foreskrivet": r.alternativ_till or None, "valt_av": r.vald_av, "prefab": r.alternativgrupp == "prefab",
             "avviker": bool(avvikelse), "avvikelse": avvikelse}
 
 

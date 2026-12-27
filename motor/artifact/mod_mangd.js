@@ -178,7 +178,7 @@ M.render = (el) => {
   el.innerHTML = `
   <div class="head"><div><h1>Mängdning &amp; materialoffert</h1>
   <p>${esc(S.proj.name)} · ${esc(A.ef.form)} – teknisk beskrivning och ritningar läses tillsammans och korsrefereras. Varje mängd visar sin källa.</p></div>
-  <div class="row"><button id="bjP" title="Dahls exempel på dagens flöde förfrågan → offert: TB 11.2.1 för 42728 Barnboende Björka">Exempel: Björka (TB)</button><button id="newP">Nytt projekt</button>${S.proj.demo ? '' : '<button id="demoP">Visa demoprojektet</button>'}</div></div>
+  <div class="row"><button id="bjP" title="Dahls exempel på dagens flöde förfrågan → offert: en riktig teknisk beskrivning ur datapaketet">Exempel (TB)</button><button id="newP">Nytt projekt</button>${S.proj.demo ? '' : '<button id="demoP">Visa demoprojektet</button>'}</div></div>
   <div class="grid g4">
    <div class="card kpi"><div class="v">${A.rows.length}</div><div class="l">rader (${A.rows.filter(r => r.kind === 'produkt').length} positioner, ${A.rows.filter(r => r.sub).length} tillbehör, ${A.rows.filter(r => r.kind === 'rör').length} rör)</div></div>
    <div class="card kpi"><div class="v">${A.rows.filter(r => r.status === 'Förskrivet RSK').length}</div><div class="l">förskrivna RSK matchade exakt</div></div>
@@ -189,8 +189,8 @@ M.render = (el) => {
   <div class="tabs" id="tabs"></div><div id="tab"></div>`;
   renderDocs($('#docs', el));
   $('#newP', el).onclick = () => { S.proj = { name: 'Nytt projekt', custom: true, tb: { positions: [], prereq: [], boundaries: [], options: [], sections: [] }, sheets: [], docs: [] }; S.ovr = {}; persist(); M.render(el); };
-  $('#bjP', el).onclick = async () => { const st = document.createElement('span'); APP.toast('Läser TB för Barnboende Björka …'); const b = await (await fetch('data/bjorka_tb.pdf')).blob();
-    S.proj = { name: 'Barnboende Björka nybyggnation', nr: '42728-01', custom: true, tb: { positions: [], prereq: [], boundaries: [], options: [], sections: [] }, sheets: [], docs: [] }; S.ovr = {};
+  $('#bjP', el).onclick = async () => { const st = document.createElement('span'); APP.toast('Läser exemplets tekniska beskrivning …'); const b = await (await fetch('data/bjorka_tb.pdf')).blob();
+    S.proj = { name: 'Exempel – teknisk beskrivning', nr: '', custom: true, tb: { positions: [], prereq: [], boundaries: [], options: [], sections: [] }, sheets: [], docs: [] }; S.ovr = {};
     await ingest([new File([b], '11.2.1 W-Teknisk Beskrivning.pdf', { type: 'application/pdf' })], 'Teknisk beskrivning', st); persist(); M.render(el); };
   const dp = $('#demoP', el); if (dp) dp.onclick = () => { S.proj = demoProject(); persist(); M.render(el); };
   APP.tabs($('#tabs', el), [['lista', 'Mängdlista (' + A.rows.length + ')'], ['flaggor', 'Flaggor (' + A.flags.length + ')'], ['forut', 'Projektförutsättningar (' + S.proj.tb.prereq.length + ')'], ['grans', 'Gränsdragning (' + S.proj.tb.boundaries.length + ')'], ['lev', 'Leverantörsförfrågan (' + nLev + ')'], ['offert', 'Offert']], S.tab, k => { S.tab = k; persist(); M.render(el); });
@@ -410,7 +410,7 @@ function tabOffert(T, A, cust, root) {
   $('#crmSave', T).onclick = () => offertversion(T, L, O, cust, kalk);
   $('#intern', T).onclick = () => APP.download('intern_kalkyl_' + cust.nr + '.csv', APP.csv([[...hdr, 'Inköp', 'Marginal %', 'Normtid h', 'Källa', 'Status'], ...L.concat(O).map(x => [x.r.id, x.r.art[0], x.r.art[1], x.r.qty, x.r.unit, x.p.brutto, x.p.rabatt, x.p.netto.toFixed(2), x.p.summa.toFixed(2), x.p.inkSumma.toFixed(2), x.p.marginal && x.p.marginal.toFixed(1), x.h.toFixed(2), x.r.src, x.r.status])]), 'text/csv');
 }
-// Dahls offertbok (som 42728-01 Björka): Försättsblad, Offert i Prixel-layout, Analys per produktområde lager/direkt
+// Dahls offertbok: Försättsblad, Offert i Prixel-layout, Analys per produktområde lager/direkt
 async function dahlOffer(L, O, cust, kalk) {
   const d = new Date(), iso = x => x.toISOString().slice(0, 10), giltig = new Date(d.getTime() + 10 * 864e5);
   const r2 = v => Math.round(v * 100) / 100, r1 = v => Math.round(v * 10) / 10;
