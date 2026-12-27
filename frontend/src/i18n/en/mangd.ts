@@ -153,6 +153,7 @@ export const mangd: Record<string, string> = {
   "ritade stigarsymboler": "drawn riser symbols",
   "etiketter med dimension på raden under": "labels with the dimension on the row below",
   "mätt hittills": "measured so far",
+  "Klart": "Done",
   "Kostar mängden 0 m — kontakten är noterad, linjen är ägd.":
     "Costs the quantity 0 m — the contact is noted, the line is owned.",
   "Ingen vågrät sträcka hittad för den här etiketten. Den märker ett rör som går genom bjälklaget: antingen slutar det där (en vask, en golvbrunn) och det finns ingen ledning i planet, eller så fortsätter det längs väggen och läsningen har inte hittat den. Ritningen avgör det med strecket vid dimensionssiffran.":

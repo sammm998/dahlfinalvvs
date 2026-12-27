@@ -397,6 +397,19 @@ const PdfViewer = forwardRef<ViewerHandle, ViewerProps>(function PdfViewer(props
   useLayoutEffect(() => { scaleRef.current = scale; }, [scale]);
   const [panning, setPanning] = useState(false);
   const [flash, setFlash] = useState<{ x: number; y: number; r: number; at: number } | null>(null);
+  // the first time a sheet's runs are shown they are traced onto it one after the other, so the reader sees the
+  // reading land on the drawing; after that they are simply there
+  const [intro, setIntro] = useState(false);
+  const introDone = useRef(false);
+  const nPipes = props.pipes?.length ?? 0;
+  useEffect(() => {
+    if (introDone.current || !nPipes || !doc) return;
+    introDone.current = true;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    setIntro(true);
+    const t = setTimeout(() => setIntro(false), Math.min(nPipes * 35, 1400) + 1300);
+    return () => clearTimeout(t);
+  }, [nPipes, doc]);
   const pan = useRef<{ x: number; y: number; l: number; t: number } | null>(null);
   // where the pointer was over the sheet when a zoom began, kept until the new size has been laid out
   const hold = useRef<{ px: number; py: number; cx: number; cy: number } | null>(null);
@@ -1014,14 +1027,18 @@ const PdfViewer = forwardRef<ViewerHandle, ViewerProps>(function PdfViewer(props
                 </g>
               );
             })}
-            {props.layers.pipes && props.pipes.map((p) => {
+            {props.layers.pipes && props.pipes.map((p, pi) => {
               const sel = props.selectedPipe !== null ? (props.selectedRun?.includes(p.physical_pipe_id) ?? props.selectedPipe === p.physical_pipe_id) : (props.selectedIdentity !== null && props.selectedIdentity === p.identity);
               const dim = props.selectedIdentity !== null && !sel;
               const pick = kind === "erase" || kind === "draw" ? "none" : "stroke";
+              const tr8 = intro && !p.needs_review;
+              const drawIn = tr8 ? { pathLength: 1, className: "pv-run",
+                                     style: { pointerEvents: "none" as const, animationDelay: `${Math.min(pi * 35, 1400)}ms` } } : {};
               return p.geometry.map((pl: number[][], k: number) => {
                 const pts = pl.map((q) => q.join(",")).join(" ");
                 return (
-                  <g key={`${p.physical_pipe_id}-${k}`}>
+                  <g key={`${p.physical_pipe_id}-${k}`} className={intro ? "pv-in" : undefined}
+                    style={intro ? { animationDelay: `${Math.min(pi * 35, 1400)}ms` } : undefined}>
                     {/* a wider invisible line over the same path: a run is a hairline on screen and picking one
                         should not ask for that precision */}
                     <polyline points={pts} fill="none" stroke="transparent" strokeWidth={sw(14)}
@@ -1032,12 +1049,12 @@ const PdfViewer = forwardRef<ViewerHandle, ViewerProps>(function PdfViewer(props
                         quantity, on the best reading there was, and asks to be checked on the sheet */}
                     <polyline points={pts} fill="none" stroke={p.needs_review ? "#f59e0b" : "#ffffff"} strokeWidth={sw(sel ? 9 : p.needs_review ? 8 : 6.5)}
                       strokeOpacity={dim ? 0.2 : 0.9} strokeLinecap="round" strokeLinejoin="round"
-                      style={{ pointerEvents: "none" }} />
+                      style={{ pointerEvents: "none" }} {...drawIn} />
                     <polyline points={pts} fill="none"
                       stroke={sel ? "#ff2d00" : props.layers.confidence && p.confidence_tier ? TIER_COLOR[p.confidence_tier] : pipeColor(p)} strokeWidth={sw(sel ? 5.5 : 4)}
                       strokeDasharray={p.needs_review ? `${sw(7)} ${sw(4)}` : undefined}
                       strokeOpacity={dim ? 0.2 : 1} strokeLinecap="round" strokeLinejoin="round"
-                      style={{ pointerEvents: "none" }}>
+                      style={{ pointerEvents: "none" }} {...drawIn}>
                       {props.layers.confidence && p.confidence_tier ? <title>{`${p.designation}: ${TIER_TEXT[p.confidence_tier]}`}</title>
                         : p.needs_review && <title>{`${p.designation}: mätt på bästa läsningen – kontrollera på bladet`}</title>}
                     </polyline>
