@@ -40,6 +40,29 @@ def _on_its_own_mount(path: str) -> bool | None:
     return d != root
 
 
+_SPACE: dict = {"at": 0.0, "facts": {}}
+
+
+def _sqlite_space() -> dict:
+    """Vad som tar plats i SQLite-filen: de största tabellerna och de tomma sidorna. Räknas om högst var tionde minut."""
+    import time
+    if time.time() - _SPACE["at"] < 600:
+        return _SPACE["facts"]
+    facts: dict = {}
+    try:
+        from sqlalchemy import text
+        from .db import engine
+        with engine.connect() as cx:
+            page = cx.execute(text("pragma page_size")).scalar() or 4096
+            facts["free_pages_mb"] = round((cx.execute(text("pragma freelist_count")).scalar() or 0) * page / 2 ** 20, 1)
+            rows = cx.execute(text("select name, sum(pgsize) from dbstat group by name order by 2 desc limit 8")).all()
+            facts["largest_mb"] = {n: round(b / 2 ** 20, 1) for n, b in rows if b >= 2 ** 20}
+    except Exception as e:                                    # noqa: BLE001
+        facts["space_error"] = type(e).__name__
+    _SPACE.update(at=time.time(), facts=facts)
+    return facts
+
+
 def database_facts() -> dict:
     """Databasens sort och plats, aldrig dess referens."""
     url = settings.database_url
@@ -53,6 +76,7 @@ def database_facts() -> dict:
         out["exists"] = os.path.exists(path)
         out["bytes"] = os.path.getsize(path) if os.path.exists(path) else 0
         out["on_its_own_mount"] = _on_its_own_mount(path)
+        out.update(_sqlite_space())
     else:
         tail = url.split("://", 1)[1]
         host = tail.split("@")[-1]                      # allt före @ är användare och lösenord: läses aldrig
