@@ -132,3 +132,40 @@ def pris(body: PrisIn, db: Session = Depends(get_db), _: User = Depends(current_
     if p is None:
         raise HTTPException(status_code=409, detail="Tillverkaren har inte lagt in sina kalkylparametrar än")
     return {"priser": {r.nyckel: pris_per_groda(p, r.material, r.svetsar) for r in body.rader}}
+
+
+# --------------------------------------------------------------------------- startvärden från driftmiljön
+def seed_fran_miljon() -> None:
+    """Fyller i tillverkarkonton och kalkylparametrar från driftmiljöns variabler när databasen saknar dem.
+
+    VVS_AVLOPP_TILLVERKARE: kommaseparerad lista, t.ex. "@tillverkaren.se".
+    VVS_AVLOPP_PARAMETRAR: "paslag=…,svetspris=…,timkostnad=…,tg=…".
+    Det som redan står i databasen vinner alltid: ändringar i portalen skrivs aldrig över vid omstart. Värdena
+    ligger i driftmiljön, inte i det publika repot.
+    """
+    import os
+
+    from .db import SessionLocal
+
+    konton = [k.strip().lower() for k in os.environ.get("VVS_AVLOPP_TILLVERKARE", "").split(",") if k.strip()]
+    par: dict[str, float] = {}
+    for del_ in os.environ.get("VVS_AVLOPP_PARAMETRAR", "").split(","):
+        if "=" in del_:
+            k, v = (x.strip() for x in del_.split("=", 1))
+            try:
+                if k in NYCKLAR:
+                    par[k] = float(v.replace(" ", ""))
+            except ValueError:
+                print(f"[avlopp] ogiltigt värde för {k} i VVS_AVLOPP_PARAMETRAR, hoppar över")
+    if not konton and not par:
+        return
+    with SessionLocal() as db:
+        if konton and not _varde(db, TILLVERKARE).get("konton"):
+            _spara(db, TILLVERKARE, {"konton": konton}, "Konton som är tillverkare (Prefab Avlopp)")
+            print(f"[avlopp] {len(konton)} tillverkarkonton ifyllda från driftmiljön")
+        if par and parametrar(db) is None:
+            if all(k in par for k in NYCKLAR):
+                _spara(db, PARAMETRAR, par, "Tillverkarens kalkylparametrar (Prefab Avlopp)")
+                print("[avlopp] kalkylparametrarna ifyllda från driftmiljön")
+            else:
+                print("[avlopp] VVS_AVLOPP_PARAMETRAR saknar någon av " + ", ".join(NYCKLAR))

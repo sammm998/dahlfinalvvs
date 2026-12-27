@@ -71,6 +71,17 @@ async def _lifespan(_app: FastAPI):
         _recover_admin()
     except Exception as e:          # noqa: BLE001
         print(f"[admin] återställningen kunde inte köras: {type(e).__name__}: {e}", flush=True)
+    try:                            # Prefab Avlopp: tillverkarkonton och parametrar från driftmiljön om databasen saknar dem
+        from .avlopp_api import seed_fran_miljon
+        seed_fran_miljon()
+    except Exception as e:          # noqa: BLE001
+        print(f"[avlopp] startvärdena kunde inte läsas: {type(e).__name__}: {e}", flush=True)
+    try:                            # var motorns datapaket ligger, och om det finns
+        from .motor_proxy import DATA_DIR as _md
+        _n = len(list(_md.glob("*.json"))) if _md.is_dir() else 0
+        print(f"[motor] datapaketet läses från {_md}: {'saknas – ladda upp motor-data.zip' if not _n else str(_n) + ' datafiler'}", flush=True)
+    except Exception as e:          # noqa: BLE001
+        print(f"[motor] kunde inte läsa datakatalogen: {e}", flush=True)
     # Var data bor, sagt i loggen vid varje uppstart. Den som letar efter försvunna ritningar hittar svaret här
     # i stället för att gissa, och den som driftsätter ser det innan den första ritningen laddas upp.
     try:

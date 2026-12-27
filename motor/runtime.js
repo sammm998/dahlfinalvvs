@@ -12,7 +12,9 @@ const pdfjs = require('pdfjs-dist/legacy/build/pdf.js');
 const ART = path.join(__dirname, 'artifact');
 // Datafilerna (artikelregister, rabatter, prisgrund, KAM-underlag …) är Dahls och ligger aldrig i git:
 // de läses från MOTOR_DATA_DIR (Railway-volymen, laddas upp av en admin) och annars från artifact/data lokalt.
-const DATA_DIR = process.env.MOTOR_DATA_DIR || '/data/motor-data';
+// På Railway: den beständiga volymen, så att uppladdningen överlever en ny driftsättning.
+const DATA_DIR = process.env.MOTOR_DATA_DIR
+  || (process.env.RAILWAY_VOLUME_MOUNT_PATH ? path.join(process.env.RAILWAY_VOLUME_MOUNT_PATH, 'motor-data') : '/data/motor-data');
 const dataPath = rel => { const a = path.join(DATA_DIR, rel); if (fs.existsSync(a)) return a; const b = path.join(ART, 'data', rel); return fs.existsSync(b) ? b : null; };
 const hasData = () => ['artiklar.json', 'rabatter.json', 'demo.json', 'altech.json', 'alterna.json'].every(f => dataPath(f));
 const SCRIPTS = ['lib/tpl.js', 'lib/pdf2dxf_core.js', 'lib/pipe_marker.js', 'lib/pdf-lib.min.js', 'lib/pdf_mark.js', 'lib/rad_engine.js',
