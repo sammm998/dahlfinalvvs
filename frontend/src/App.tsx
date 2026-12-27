@@ -43,6 +43,7 @@ import BuildingCadPage from "./pages/BuildingCad";
 import AgentPage from "./pages/Agent";
 import CadPickPage from "./pages/CadPick";
 import HangerPage from "./pages/Hanger";
+import GuideFlowPage from "./pages/GuideFlow";
 import { DahlLogo, DahlMark } from "./components/DahlLogo";
 
 /* En länk till en förhandling eller ett projekt ska leda dit efter inloggningen, inte till projektlistan. */
@@ -100,6 +101,16 @@ function isHere(to: string, path: string, hash: string, exakt = false): boolean 
   return fam(vy) === fam(h) && fam(h) !== h;
 }
 
+function IconFlow() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+      <rect x="1.8" y="2.5" width="5" height="4" rx="1.2" stroke="currentColor" strokeWidth="1.3" />
+      <rect x="11.2" y="2.5" width="5" height="4" rx="1.2" stroke="currentColor" strokeWidth="1.3" />
+      <rect x="6.5" y="11.5" width="5" height="4" rx="1.2" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M6.8 4.5h4.4M13.7 6.5v2.5H9v2.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 function IconPrefab() {
   return (
     <svg width="17" height="17" viewBox="0 0 18 18" fill="none" aria-hidden="true">
@@ -264,6 +275,7 @@ const ROUTES = (
     <Route path="/academy/:kurs/:modul/quiz" element={<Guard><QuizPage /></Guard>} />
     <Route path="/certifikat/:code" element={<Guard><CertificatePage /></Guard>} />
     <Route path="/start" element={<Guard><StartPage /></Guard>} />
+    <Route path="/guide" element={<Guard><GuideFlowPage /></Guard>} />
     <Route path="/projekt" element={<Guard><Projects /></Guard>} />
     <Route path="/projects/:id" element={<Guard><ProjectPage /></Guard>} />
     <Route path="/projects/:id/analys" element={<Guard><ProjectAnalysisPage /></Guard>} />
@@ -366,6 +378,23 @@ export default function App() {
   // the sidebar folded to its rail. It is still one click away, and a reader who unfolds it keeps it unfolded.
   const chosen = (() => { try { return localStorage.getItem("vvs.rail") !== null; } catch { return false; } })();
   const railed = rail || (!chosen && (path.startsWith("/jobs/") || (path.startsWith("/cad/") && path !== "/cad")));
+  const renderGroup = (g: ReturnType<typeof navGroups>[number]) => {
+    const open = g.items.some(i => isHere(i.to, path, locHash));
+    return (
+      <div key={g.key} className={`navgroup${open ? " open" : ""}`}>
+        <Link to={g.items[0].to} className={open ? "on" : ""} title={g.title}>
+          {g.icon} <span className="wide">{g.label}</span>
+        </Link>
+        {open && g.items.length > 1 && (
+          <div className="navsub wide">
+            {g.items.map(i => (
+              <Link key={i.to} to={i.to} className={isHere(i.to, path, locHash, true) ? "here" : ""}>{i.label}</Link>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
   return (
     <div className={`app${railed ? " railed" : ""}`}>
       <AiModelDialog />
@@ -381,11 +410,12 @@ export default function App() {
           <Link to="/start" className={path.startsWith("/start") ? "on" : ""} title={tr("Allt du kan göra, och var det finns")}>
             <IconStart /> <span className="wide">{tr("Kom igång")}</span>
           </Link>
+          <Link to="/guide" className={path.startsWith("/guide") ? "on" : ""} title={tr("Hela flödet från förfrågan till hitrate, med exempel")}>
+            <IconFlow /> <span className="wide">{tr("Guide: hela flödet")}</span>
+          </Link>
+          <div className="navlabel wide">{tr("Projektkontoret")}</div>
           <Link to="/projekt" className={path.startsWith("/projekt") || path.startsWith("/projects") ? "on" : ""}>
             <IconProjects /> <span className="wide">{tr("Projekt")}</span>
-          </Link>
-          <Link to="/lar" className={path.startsWith("/lar") ? "on" : ""}>
-            <IconLearn /> <span className="wide">{tr("Lär dig VVS")}</span>
           </Link>
           <Link to="/mangda" className={path.startsWith("/mangda") ? "on" : ""}>
             <IconRuler /> <span className="wide">{tr("Mängda")}</span>
@@ -393,31 +423,21 @@ export default function App() {
           <Link to="/cad" className={path.startsWith("/cad") || path.startsWith("/granska") ? "on" : ""}>
             <IconCad /> <span className="wide">CAD</span>
           </Link>
+          {navGroups().filter(g => g.key !== "crm").map(renderGroup)}
+          <Link to="/kam" className={path.startsWith("/kam") ? "on" : ""} title={tr("Prisjustering för KAM-kund")}>
+            <IconKam /> <span className="wide">KAM</span>
+          </Link>
+          <div className="navlabel wide">{tr("Sälj och uppföljning")}</div>
+          {navGroups().filter(g => g.key === "crm").map(renderGroup)}
+          <div className="navlabel wide">{tr("Verktyg")}</div>
           <Link to="/agent" className={path.startsWith("/agent") ? "on" : ""}>
             <IconAgent /> <span className="wide">Agent</span>
           </Link>
           <Link to="/material" className={path.startsWith("/material") ? "on" : ""}>
             <IconMaterial /> <span className="wide">{tr("Material")}</span>
           </Link>
-          {navGroups().map(g => {
-            const open = g.items.some(i => isHere(i.to, path, locHash));
-            return (
-              <div key={g.key} className={`navgroup${open ? " open" : ""}`}>
-                <Link to={g.items[0].to} className={open ? "on" : ""} title={g.title}>
-                  {g.icon} <span className="wide">{g.label}</span>
-                </Link>
-                {open && g.items.length > 1 && (
-                  <div className="navsub wide">
-                    {g.items.map(i => (
-                      <Link key={i.to} to={i.to} className={isHere(i.to, path, locHash, true) ? "here" : ""}>{i.label}</Link>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-          <Link to="/kam" className={path.startsWith("/kam") ? "on" : ""} title={tr("Prisjustering för KAM-kund")}>
-            <IconKam /> <span className="wide">KAM</span>
+          <Link to="/lar" className={path.startsWith("/lar") ? "on" : ""}>
+            <IconLearn /> <span className="wide">{tr("Lär dig VVS")}</span>
           </Link>
           <Link to="/credits" className={path.startsWith("/credits") ? "on" : ""}>
             <IconCredits /> <span className="wide">Credits{left !== null && (

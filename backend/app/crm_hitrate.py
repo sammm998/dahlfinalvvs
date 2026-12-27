@@ -106,6 +106,25 @@ class FleraIn(BaseModel):
         return v
 
 
+STATUS_TEXT = {"oppen": "öppen", "sald": "såld", "forlorad": "förlorad"}
+
+
+def logga_utfall(db: Session, v: CrmOfferVersion, rader: list[CrmOfferLine], user: User) -> None:
+    """Steg 22–23 skriver till CRM: utfallet och orsaken syns i affärens historik, inte bara i positionen."""
+    from . import crm_service as svc
+    from .crm_api import _owner_user
+    deal = db.get(CrmDeal, v.deal_id)
+    if deal is None or not rader:
+        return
+    st = rader[0].status
+    pos = ", ".join(r.pos for r in rader[:10]) + (" …" if len(rader) > 10 else "")
+    text = f"Pos {pos} {STATUS_TEXT.get(st, st)}"
+    if st == "forlorad" and rader[0].forlust_orsak:
+        text += f": {rader[0].forlust_orsak}" + (f" ({rader[0].konkurrent})" if rader[0].konkurrent else "")
+    svc.log_event(db, deal, "event", text, actor=_owner_user(db, user),
+                  data={"hitrate": st, "orsak": rader[0].forlust_orsak, "rader": [r.id for r in rader[:50]]})
+
+
 def _satt(db: Session, rad: CrmOfferLine, status: str, orsak: str, konkurrent: str, diff: int | None) -> None:
     orsak = orsak.strip().lower()
     if status == "forlorad":
@@ -129,6 +148,7 @@ def satt_flera(version_id: str, body: FleraIn, db: Session = Depends(get_db), us
         raise HTTPException(status_code=404, detail=f"{len(saknas)} positioner finns inte på versionen")
     for r in rader:
         _satt(db, r, body.status, body.forlust_orsak, body.konkurrent, body.prisskillnad_sek)
+    logga_utfall(db, v, rader, user)
     db.commit()
     return {"andrade": len(rader), "rader": [_rad_dict(r) for r in rader]}
 

@@ -186,8 +186,35 @@ def _ny_version(db: Session, v: CrmOfferVersion, rader: list[dict], anteckning: 
     db.add(ny)
     db.flush()
     from . import crm_positioner
-    crm_positioner.skapa_rader(db, ny)
+    nya = crm_positioner.skapa_rader(db, ny)
+    _behall_alternativ(db, v, nya)
     return ny
+
+
+def _behall_alternativ(db: Session, v: CrmOfferVersion, nya: list) -> None:
+    """Alternativen (steg 9, prefab U2/G2) och "ej offererad" följer med till den prisanpassade versionen.
+
+    Utan det försvann alternativen när priset anpassades, och kunden kunde inte längre kryssa dem (steg 16).
+    Ett alternativ får samma procentuella ändring som sin föreskrivna position.
+    """
+    from .crm_models import CrmOfferLine
+    gamla = db.query(CrmOfferLine).filter(CrmOfferLine.version_id == v.id).all()
+    bas_gammal = {r.pos: r for r in gamla if not r.alternativ_till}
+    ny_per_id = {r.pos_id: r for r in nya}
+    for g in bas_gammal.values():
+        n = ny_per_id.get(g.pos_id)
+        if n is not None and g.ej_offererad:
+            n.ej_offererad = True
+    for a in (r for r in gamla if r.alternativ_till):
+        bas = bas_gammal.get(a.alternativ_till)
+        n = ny_per_id.get(bas.pos_id) if bas is not None else None
+        if n is None:
+            continue
+        kvot = (n.pris_sek / bas.pris_sek) if bas.pris_sek else 1.0
+        db.add(CrmOfferLine(version_id=n.version_id, pos=f"{n.pos}.{a.pos.split('.')[-1]}", pos_id=a.pos_id,
+                            nyckel=a.nyckel, rsk=a.rsk, beskrivning=a.beskrivning, antal=a.antal, enhet=a.enhet,
+                            pris_sek=int(round(a.pris_sek * kvot)), alternativ_till=n.pos, fabrikat=a.fabrikat,
+                            alternativgrupp=a.alternativgrupp, varugrupp=a.varugrupp))
 
 
 # --------------------------------------------------------------------------- API

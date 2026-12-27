@@ -462,5 +462,5 @@ class CrmOrder(Base):
     skapad_av: Mapped[str] = mapped_column(String(255), default="")
     rader: Mapped[list] = mapped_column(JSON, default=list)
     summa_sek: Mapped[int] = mapped_column(Integer, default=0)
-    status: Mapped[str] = mapped_column(String(16), default="ny")          # ny | skickad_m3 (när kopplingen finns)
+    status: Mapped[str] = mapped_column(String(16), default="ny")          # ny | till_m3 | till_webbshop (steg 21)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)

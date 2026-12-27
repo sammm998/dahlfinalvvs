@@ -942,18 +942,29 @@ async function tabPositioner(body, d, el) {
       const u = await api('GET', '/offers/' + v.id + '/bestallningsunderlag');
       $('#posUt', body).innerHTML = `<div class="card" style="margin-top:10px"><h3>Beställningsunderlag</h3>
         <p class="small mute">${u.antal_poster} poster · ${fmt(u.summa_sek)}${u.valt_av_kunden ? ' · ' + u.valt_av_kunden + ' valda av kunden' : ''}${u.avvikelser ? ' · <b>' + u.avvikelser + ' avvikelser mot kundens val</b>' : ''}. Går alltid tillbaka till säljaren för granskning.</p>
-        <button id="regBest" class="pri">Registrera beställningen i CRM</button> <span id="regUt" class="small mute"></span>
+        <button id="regBest" class="pri" data-kanal="m3" title="Steg 21: ordern går digitalt till M3, säljaren knackar inte in den">Order direkt till M3</button> <button id="regBestWs" data-kanal="webbshop" title="Steg 21: ordern läggs via webbshoppen">Order via webbshoppen</button> <span id="regUt" class="small mute"></span>
         <div class="tblwrap"><table><thead><tr><th>Pos</th><th>RSK</th><th>Beskrivning</th><th class="num">Mängd</th><th class="num">Pris</th></tr></thead><tbody>
         ${u.poster.map(p => `<tr><td class="mono">${esc(p.pos)}</td><td class="mono">${esc(p.rsk || '')}</td>
           <td>${esc(p.beskrivning)}${p.ersatter_foreskrivet ? `<span class="small mute"> ersätter pos ${esc(p.ersatter_foreskrivet)}</span>` : ''}${(p.avvikelse || []).map(a => `<div class="small" style="color:var(--warn)">${esc(a)}</div>`).join('')}</td>
           <td class="num">${APP.nf1.format(p.antal)} ${esc(p.enhet)}</td><td class="num">${fmt(p.pris_sek)}</td></tr>`).join('')}
         </tbody></table></div></div>`;
-      $('#regBest', body).onclick = async () => {
+      const regBest = async (btn) => {
         try {
-          const o = await api('POST', '/offers/' + v.id + '/bestallning', {});
-          $('#regUt', body).textContent = o.redan_registrerad ? 'Redan registrerad ' + (o.created_at || '').slice(0, 10) + ' – ingen ny beställning skapades.' : 'Registrerad. Kunden har fått orderbekräftelsen.' + (o.prefab && o.prefab.length ? ' Order till Knappens: ' + o.prefab.length + ' prefab-positioner.' : '');
+          const o = await api('POST', '/offers/' + v.id + '/bestallning', { kanal: btn.dataset.kanal });
+          const vag = o.kanal === 'webbshop' ? 'via webbshoppen' : 'direkt till M3';
+          $('#regUt', body).textContent = o.redan_registrerad ? 'Redan registrerad ' + (o.created_at || '').slice(0, 10) + ' (' + vag + ') – ingen ny beställning skapades.' : 'Registrerad, order ' + vag + '. Kunden har fått orderbekräftelsen.' + (o.prefab && o.prefab.length ? ' Order till Knappens: ' + o.prefab.length + ' prefab-positioner.' : '');
+          const ut = $('#regUt', body), a = document.createElement('a');
+          a.href = '#'; a.textContent = ' Hämta orderfilen'; a.onclick = async ev => {
+            ev.preventDefault();
+            const r = await fetch(APP.crmBas() + '/orders/' + o.id + '/orderfil', { headers: APP.token ? { Authorization: 'Bearer ' + APP.token } : {} });
+            if (!r.ok) return toastErr(new Error('Orderfilen kunde inte hämtas (' + r.status + ').'));
+            APP.download('order_' + (o.kanal || 'm3') + '.csv', await r.text(), 'text/csv');
+          };
+          ut.appendChild(a);
         } catch (e) { toastErr(e); }
       };
+      $('#regBest', body).onclick = () => regBest($('#regBest', body));
+      $('#regBestWs', body).onclick = () => regBest($('#regBestWs', body));
     } catch (e) { toastErr(e); }
   };
   $('#normtid', body).onclick = () => visaNormtid(body, v, d);
