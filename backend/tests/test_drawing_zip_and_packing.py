@@ -92,3 +92,25 @@ def test_cad_content_is_stored_packed_and_reads_back_the_same():
     db = SessionLocal()
     assert db.query(CadRevision).filter(CadRevision.sheet_id == sid).first().content == big
     db.close()
+
+
+def test_smarthangers_pipes_and_hangers_are_packed_and_old_rows_repack():
+    import json
+    from sqlalchemy import text
+    from app.db import HangerSet, Project, User
+    with SessionLocal() as db:
+        u = User(email="hs@example.com", password_hash="x"); db.add(u); db.flush()
+        p = Project(name="Exempel SmartHangers", owner_id=u.id); db.add(p); db.flush()
+        pipes = {"segments": [{"id": f"s{i}", "a": [i, 0, 2.7], "b": [i + 1, 0, 2.7], "dn": 22} for i in range(3000)]}
+        hangers = [{"id": f"h{i}", "at": [i, 0, 2.7], "typ": "Exempelupphängning"} for i in range(1500)]
+        hs = HangerSet(project_id=p.id, name="Exempel", pipes=pipes, hangers=hangers); db.add(hs); db.commit()
+        sid = hs.id
+    with engine.connect() as cx:
+        assert cx.execute(text("select typeof(pipes), typeof(hangers) from hanger_sets where id=:i"), {"i": sid}).one() == ("blob", "blob")
+    with engine.begin() as cx:
+        cx.execute(text("update hanger_sets set pipes=:p, hangers=:h where id=:i"),
+                   {"p": json.dumps(pipes), "h": json.dumps(hangers), "i": sid})
+    assert repack_large_json(pause_s=0)["packed"] >= 2
+    with SessionLocal() as db:
+        hs = db.get(HangerSet, sid)
+        assert hs.pipes == pipes and hs.hangers == hangers

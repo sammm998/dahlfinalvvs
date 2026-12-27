@@ -84,8 +84,13 @@ class PackedJSON(TypeDecorator):
         return json.loads(value)
 
 
+# kolumnerna som lagras med PackedJSON: CAD-bladen och SmartHangers-uppsättningarnas rör och upphängningar
+PACKED_COLUMNS = (("cad_revisions", "content"), ("cad_sheets", "content"), ("hanger_sets", "pipes"),
+                  ("hanger_sets", "hangers"))
+
+
 def repack_large_json(batch: int = 4, pause_s: float = 0.2) -> dict:
-    """Packa om de stora JSON-rader som skrevs innan de komprimerades (CAD-blad och deras historik).
+    """Packa om de stora JSON-rader som skrevs innan de komprimerades (CAD-blad, historik, SmartHangers).
 
     Raden skrivs bara om den är oförändrad sedan den lästes, så en sparning som sker samtidigt vinner alltid."""
     if not _sqlite:
@@ -93,17 +98,22 @@ def repack_large_json(batch: int = 4, pause_s: float = 0.2) -> dict:
     import time
     from sqlalchemy import text
     packed = saved = 0
-    for table in ("cad_revisions", "cad_sheets"):
+    for table, col in PACKED_COLUMNS:
         while True:
+            # bara id:n först och en rad i taget sedan: en SmartHangers-uppsättning kan vara hundra MB som text
             with engine.begin() as cx:
-                rows = cx.execute(text(f"select id, content from {table} where typeof(content)='text' "
-                                       f"and length(content)>=:n limit :b"), {"n": PACK_FROM_BYTES, "b": batch}).all()
-            if not rows:
+                ids = cx.execute(text(f"select id from {table} where typeof({col})='text' "
+                                      f"and length({col})>=:n limit :b"), {"n": PACK_FROM_BYTES, "b": batch}).scalars().all()
+            if not ids:
                 break
-            for rid, old in rows:
+            for rid in ids:
+                with engine.begin() as cx:
+                    old = cx.execute(text(f"select {col} from {table} where id=:id"), {"id": rid}).scalar()
+                if not isinstance(old, str):
+                    continue
                 new = pack_json_text(old)
                 with engine.begin() as cx:
-                    got = cx.execute(text(f"update {table} set content=:new where id=:id and content=:old"),
+                    got = cx.execute(text(f"update {table} set {col}=:new where id=:id and {col}=:old"),
                                      {"new": new, "id": rid, "old": old}).rowcount
                 if got:
                     packed += 1
@@ -271,8 +281,8 @@ class HangerSet(Base):
     revision: Mapped[str] = mapped_column(String(8), default="A")
     source_filename: Mapped[str] = mapped_column(String(255), default="")
     settings: Mapped[dict] = mapped_column(JSON, default=dict)
-    pipes: Mapped[dict] = mapped_column(JSON, default=dict)
-    hangers: Mapped[list] = mapped_column(JSON, default=list)
+    pipes: Mapped[dict] = mapped_column(PackedJSON, default=dict)
+    hangers: Mapped[list] = mapped_column(PackedJSON, default=list)
     approvals: Mapped[dict] = mapped_column(JSON, default=dict)
     log: Mapped[list] = mapped_column(JSON, default=list)
     created_by: Mapped[str] = mapped_column(String(255), default="")
