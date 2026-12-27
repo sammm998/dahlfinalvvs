@@ -9,6 +9,7 @@
      fel ut och texten blir svår att läsa. */
   const TILT = '.kpi, .card.tilt, .card.lift';
   function tiltOn(card, e) {
+    if (document.documentElement.classList.contains('embed')) return;   // inbäddad: plattformens kort ligger still
     const r = card.getBoundingClientRect();
     const px = (e.clientX - r.left) / r.width - 0.5, py = (e.clientY - r.top) / r.height - 0.5;
     card.style.transform = `perspective(900px) rotateX(${(-py * 5).toFixed(2)}deg) rotateY(${(px * 6).toFixed(2)}deg) translateY(-3px)`;
