@@ -297,6 +297,10 @@ app.include_router(crm_forfragan.public)
 
 from . import chat_api  # noqa: E402
 app.include_router(chat_api.router)
+
+from . import kundportal  # noqa: E402  kundens egen inloggning: egna konton, egen nyckel
+app.include_router(kundportal.kund)
+app.include_router(kundportal.personal)
 crm_security.install(app)
 
 

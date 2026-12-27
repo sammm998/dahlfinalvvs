@@ -530,7 +530,9 @@ export function flushEvents(useBeacon = false) {
 }
 
 export function track(e: Ev) {
-  bucket.push({ ...e, path: e.path ?? window.location.pathname });
+  // en välkomstlänk till kundportalen bär en hemlig nyckel i sökvägen: den sparas aldrig bland händelserna
+  const path = (e.path ?? window.location.pathname).replace(/^\/kund\/valkommen\/.*/, "/kund/valkommen");
+  bucket.push({ ...e, path });
   if (bucket.length >= 40) { flushEvents(); return; }
   if (!flushing) flushing = setTimeout(() => { flushing = null; flushEvents(); }, 4000);
 }

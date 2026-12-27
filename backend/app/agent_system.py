@@ -28,11 +28,12 @@ from typing import Any
 
 from .desk import Desk, _obj, tool
 
-BLOCKED = ("/api/admin", "/api/auth", "/api/desk/ask", "/api/agent/voice", "/api/public", "/api/motor/admin")
+BLOCKED = ("/api/admin", "/api/auth", "/api/desk/ask", "/api/agent/voice", "/api/public", "/api/motor/admin", "/api/kund/")
 # Det som når någon utanför, inte går att ta tillbaka, ändrar vem som får vad, eller är ett beslut som en människa
 # står för (attest, godkännande, kontrollerad mängd). Agenten utför det inte: det blir ett förslag i samtalet.
 CONFIRM = re.compile(r"/(send|mail|sla-ihop|revoke|role|members|godkann|avsla|granser|reset|kontrollerad|import/salesforce)(/|$)"
-                     r"|^/api/crm/stages/|^/api/crm/rules/|^/api/chat/channels/[^/]+/members")
+                     r"|^/api/crm/stages/|^/api/crm/rules/|^/api/chat/channels/[^/]+/members"
+                     r"|^/api/kundportal/(customers/[^/]+/(accounts|messages)|accounts/)")
 APP_PAGES = ("/start", "/guide", "/projekt", "/projects/", "/drawings/", "/jobs/", "/mangda", "/cad", "/kam",
              "/radiatorer", "/material", "/lar", "/academy", "/portal", "/granska", "/credits", "/installningar",
              "/dokumentation", "/plattformen", "/agent")
