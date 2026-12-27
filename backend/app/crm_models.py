@@ -22,6 +22,13 @@ class CrmCustomer(Base):
     motor_customer_id: Mapped[str] = mapped_column(String(64), default="")     # kundnummer i motorn (rabattmatrisen i KAM)
     distrikt: Mapped[str] = mapped_column(String(64), default="")              # säljdistrikt, för hitrate per distrikt
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # Kundkortet: vilken sorts kund, var, vem som äger kundrelationen, och om kunden hör till exempelprojektet
+    segment: Mapped[str] = mapped_column(String(64), default="")               # installatör, byggentreprenör …
+    ort: Mapped[str] = mapped_column(String(120), default="")
+    ansvarig_id: Mapped[str] = mapped_column(String(32), default="")           # kundansvarig säljare (users.id)
+    anteckning: Mapped[str] = mapped_column(Text, default="")
+    extern_id: Mapped[str] = mapped_column(String(64), default="")             # id i källsystemet vid import (Salesforce)
+    exempel: Mapped[bool] = mapped_column(Boolean, default=False)              # exempelprojektet, tas bort med ett klick
 
 
 class CrmContact(Base):
@@ -463,4 +470,20 @@ class CrmOrder(Base):
     rader: Mapped[list] = mapped_column(JSON, default=list)
     summa_sek: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(16), default="ny")          # ny | till_m3 | till_webbshop (steg 21)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class CrmActivity(Base):
+    """En kontakt med kunden: samtal, möte, mejl, besök eller en anteckning. Kundkortets historik och
+    underlaget för "senast kontaktad" och kundvården; med en affär syns den också på affärens tidslinje."""
+    __tablename__ = "crm_activities"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    customer_id: Mapped[str] = mapped_column(ForeignKey("crm_customers.id"), index=True)
+    deal_id: Mapped[str | None] = mapped_column(ForeignKey("crm_deals.id"), nullable=True, index=True)
+    contact_id: Mapped[str | None] = mapped_column(ForeignKey("crm_contacts.id"), nullable=True)
+    typ: Mapped[str] = mapped_column(String(16), default="samtal")             # samtal | mote | mejl | besok | anteckning
+    text: Mapped[str] = mapped_column(Text, default="")
+    utfall: Mapped[str] = mapped_column(String(255), default="")
+    owner_id: Mapped[str] = mapped_column(String(32), default="")
+    at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)

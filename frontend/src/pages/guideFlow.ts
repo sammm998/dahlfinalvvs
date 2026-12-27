@@ -225,14 +225,86 @@ export const LANES: FlowLane[] = [
   },
 ];
 
+/* Exemplen per steg. CRM-länkarna öppnar exempelprojektets affärer och kunder (påhittade, läggs in med ett klick
+ * och tas bort med Ta bort exemplet); finns exemplet inte läggs det in när länken öppnas. */
+const A = (affar: string, flik = "tidslinje") => P(`crm-affar?affar=${encodeURIComponent(affar)}&flik=${flik}`);
+const CRMEX = (vy: string) => P(`${vy}?exempel=crmExempel`);
+export const PDF_EXEMPEL = "/mangda?exempel=1";
+export const CAD_EXEMPEL = "/cad?exempel=1";
+export const PROJEKT_EXEMPEL = "/projekt?exempel=1";
+const EXEMPEL: Record<string, FlowLink> = {
+  s1: { label: "Förfrågningar med exempel", to: CRMEX("crm-forfragningar") },
+  s2: { label: "Exempelritningen som PDF", to: PROJEKT_EXEMPEL },
+  s4: { label: "Mängda exempelritningen (PDF)", to: PDF_EXEMPEL },
+  s8: { label: "Kundkortet med kundvillkor", to: P("crm-kund?kund=Exempel%20R%C3%B6r") },
+  s11: { label: "Simulera på en exempelaffär", to: A("Kv. Linden", "pris") },
+  s12: { label: "Exempelaffär att tilldela", to: A("Kv. Eken") },
+  s13: { label: "Min dag med exempel", to: CRMEX("crm-dag") },
+  s14: { label: "Prisanpassa en exempelaffär", to: A("Kv. Linden", "pris") },
+  s15: { label: "Offerten i exempelaffären", to: A("Kv. Linden", "offerter") },
+  s16a: { label: "Positionerna kunden kryssar", to: A("Kv. Linden", "positioner") },
+  s16b: { label: "Kommentarer i en exempelaffär", to: A("Kv. Björken", "kommentarer") },
+  s17: { label: "Beställningsunderlag i exemplet", to: A("Kv. Granen", "positioner") },
+  s18: { label: "Säljarens översyn i exemplet", to: A("Kv. Granen", "offerter") },
+  s19: { label: "Leverans i exempelaffären", to: A("Kv. Granen", "leverans") },
+  s20: { label: "Leveransunderlaget i exemplet", to: A("Kv. Granen", "leverans") },
+  s21: { label: "Ordern i exempelaffären", to: A("Kv. Granen", "positioner") },
+  s22: { label: "Hitrate med exempelaffärer", to: CRMEX("crm-rapporter") },
+  s23: { label: "Förlorade positioner med orsak", to: A("Kv. Granen", "positioner") },
+  s24: { label: "Kundkortet med aktiviteter", to: P("crm-kund?kund=Exempel%20R%C3%B6r") },
+  s25: { label: "Kunderna i exemplet", to: CRMEX("crm-kunder") },
+  u2: { label: "Besparingskalkylen", to: P("besparing") },
+  u3: { label: "Testmodellen med hängare", to: P("hangers?exempel=demo") },
+  u4: { label: "Testmodellen med hängare", to: P("hangers?exempel=demo") },
+  g2: { label: "Typ 1 med pris", to: P("avlopp") },
+  g3: { label: "Typ 1 i 3D", to: P("avlopp") },
+  g4: { label: "Typ 1 med stycklista", to: P("avlopp") },
+  g5: { label: "Leverans i exempelaffären", to: A("Kv. Granen", "leverans") },
+};
+for (const l of LANES) for (const st of l.steps) if (EXEMPEL[st.id]) st.exempel = EXEMPEL[st.id];
+for (const l of LANES) for (const st of l.steps) if (st.exempel?.to === P("crm-pipeline")) st.exempel = { label: "Pipelinen med exempelaffärer", to: CRMEX("crm-pipeline") };
+
 /* Exempelprojektet: en väg genom hela flödet med exempel som finns i plattformen, utan egna filer. */
 export const EXAMPLE_TOUR: { n: string; title: string; text: string; to: string }[] = [
-  { n: "1", title: "Förfrågan kommer in", text: "Exempelaffärerna i pipelinen: från Förfrågan till Vunnen.", to: P("crm-pipeline") },
+  { n: "1", title: "Förfrågan kommer in", text: "Exempelaffärerna i pipelinen, från Förfrågan till Vunnen och Förlorad.", to: CRMEX("crm-pipeline") },
+  { n: "2", title: "PDF-ritningen läses", text: "Exempelritningen: ett påhittat hus med rör, radiatorer och skala. Systemen läses ur vektorerna.", to: PROJEKT_EXEMPEL },
+  { n: "4", title: "Mängda ur PDF", text: "Rör per system och dimension, radiatorer och komponenter, med belägg på ritningen.", to: PDF_EXEMPEL },
+  { n: "3", title: "PDF blir CAD", text: "Samma ritning som redigerbar CAD i rätt skala: mät, rita rör och se dem i 3D.", to: CAD_EXEMPEL },
   { n: "2–6", title: "Handlingar, mängd och artiklar", text: "Demoprojektet: teknisk beskrivning och ritningar, mängdlista med RSK-matchning.", to: P("mangd?exempel=demoP") },
   { n: "3", title: "Byggnaden i 3D", text: "Exempelhuset med arkitektur, konstruktion och installationer.", to: P("ifc3d?exempel=i3ex") },
   { n: "9", title: "Alternativ i offerten", text: "Badrum där Alterna-serier föreslås mot kraven.", to: P("badrum?exempel=bex") },
+  { n: "14–15", title: "Prisanpassa och skicka", text: "Exempelaffären Kv. Linden: offerten, simulering och alternativ.", to: A("Kv. Linden", "pris") },
+  { n: "17–21", title: "Vunnen, leverans och order", text: "Exempelaffären Kv. Granen: sålda och förlorade positioner, leverans och order.", to: A("Kv. Granen", "positioner") },
   { n: "U1", title: "Smart Hangers", text: "Testmodellen med gator per systemfamilj och hängare med ID.", to: P("hangers?exempel=demo") },
   { n: "G1", title: "Prefab avlopp", text: "Grodan Typ 1 i 3D med stycklista och pris.", to: P("avlopp") },
   { n: "10", title: "Jämför prefab", text: "Besparingskalkylen: traditionell upphängning mot prefab.", to: P("besparing") },
-  { n: "22–25", title: "Hitrate och CRM", text: "Min dag, pipeline och rapporter med exempelaffärer.", to: P("crm-rapporter") },
+  { n: "22–23", title: "Hitrate och orsaker", text: "Rapporterna med exempelaffärerna: hitrate, förlustorsaker och prognos.", to: CRMEX("crm-rapporter") },
+  { n: "24–25", title: "Kundkortet och kundvården", text: "Allt om en kund: aktiviteter, affärer, kontakter, och vem du borde höra av dig till.", to: P("crm-kund?kund=Exempel%20R%C3%B6r") },
 ];
+
+/* Alla delar i plattformen: var de finns, vad de gör och ett exempel man kan öppna direkt. */
+export type Tool = { grupp: string; title: string; text: string; to: string; exempel?: FlowLink };
+export const TOOLS: Tool[] = [
+  { grupp: "Projektkontoret", title: "Projekt", to: "/projekt", text: "Lägg upp ett projekt och ladda upp ritningar som PDF, DWG eller DXF. Ritningen läses och systemen, rören och komponenterna tas fram.", exempel: { label: "Exempelprojektet med PDF-ritning", to: PROJEKT_EXEMPEL } },
+  { grupp: "Projektkontoret", title: "Mängda", to: "/mangda", text: "Mängda ur PDF-ritningen: längd per system och dimension, antal, yta och volym, med egen skala där bladet saknar skala. Varje mängd har sitt belägg.", exempel: { label: "Mängda exempelritningen", to: PDF_EXEMPEL } },
+  { grupp: "Projektkontoret", title: "CAD", to: "/cad", text: "En vektor-PDF eller DWG blir redigerbar CAD i rätt skala: lager, mått, rörverktyg, flytta, kopiera och spegla, och rören i 3D.", exempel: { label: "Exempelritningen som CAD", to: CAD_EXEMPEL } },
+  { grupp: "Projektkontoret", title: "Kalkyl: offert ur handlingar", to: P("mangd"), text: "Teknisk beskrivning och ritningar blir mängdlista, artiklar med RSK, normtider och en offert med alternativ.", exempel: { label: "Demoprojektet", to: P("mangd?exempel=demoP") } },
+  { grupp: "Projektkontoret", title: "Badrum", to: P("badrum"), text: "Badrum mängdas och Alterna-serier föreslås mot kraven i beskrivningen.", exempel: { label: "Exempelbadrummen", to: P("badrum?exempel=bex") } },
+  { grupp: "Projektkontoret", title: "Radiatorer", to: "/radiatorer", text: "Radiatorerna på ritningen räknas och korsas mot närmaste modell, med Excel-export." },
+  { grupp: "Projektkontoret", title: "3D-modell", to: P("ifc3d"), text: "Ladda upp IFC-modellerna och se byggnaden i 3D med verkliga material, per system, med mått och info per rör.", exempel: { label: "Exempelhuset i 3D", to: P("ifc3d?exempel=i3ex") } },
+  { grupp: "Projektkontoret", title: "KAM", to: "/kam", text: "Kundvillkor, rabattmatris och förhandling per kund. Kundkortet i CRM länkar hit." },
+  { grupp: "Prefab", title: "Smart Hangers", to: P("hangers"), text: "Upphängningar ur IFC-modellen: gator per systemfamilj, hängare med ID, pris och montage.", exempel: { label: "Testmodellen", to: P("hangers?exempel=demo") } },
+  { grupp: "Prefab", title: "Prefab Avlopp", to: P("avlopp"), text: "Grodmoduler för avlopp i 3D med stycklista och pris.", exempel: { label: "Typ 1 i 3D", to: P("avlopp") } },
+  { grupp: "Prefab", title: "Besparingskalkyl", to: P("besparing"), text: "Prefab mot traditionell installation: tid, material och kostnad.", exempel: { label: "Öppna kalkylen", to: P("besparing") } },
+  { grupp: "Sälj och CRM", title: "Min dag", to: P("crm-dag"), text: "Heta offerter, kunder som väntar på svar, offerter som går ut, uppgifter och vem du borde höra av dig till.", exempel: { label: "Min dag med exempel", to: CRMEX("crm-dag") } },
+  { grupp: "Sälj och CRM", title: "Förfrågningar och leads", to: P("crm-forfragningar"), text: "Förfrågningar tas emot, tilldelas och omvandlas till affärer. Leads följs från första kontakt.", exempel: { label: "Förfrågningar med exempel", to: CRMEX("crm-forfragningar") } },
+  { grupp: "Sälj och CRM", title: "Pipeline", to: P("crm-pipeline"), text: "Alla affärer per steg som kanban eller lista. Dra en affär till nästa steg.", exempel: { label: "Pipelinen med exempelaffärer", to: CRMEX("crm-pipeline") } },
+  { grupp: "Sälj och CRM", title: "Affären", to: P("crm-pipeline"), text: "Tidslinje, offertversioner, positioner, prisanpassning, leverans, kundens engagemang, kommentarer och uppgifter.", exempel: { label: "Exempelaffären Kv. Linden", to: A("Kv. Linden", "offerter") } },
+  { grupp: "Sälj och CRM", title: "Kunder och kundkortet", to: P("crm-kunder"), text: "Kundlistan med öppen pipeline, vunnet, hitrate och senaste kontakt. Kundkortet samlar aktiviteter, affärer, kontakter, uppgifter och förlustorsaker. Importera från Salesforce och slå ihop dubbletter.", exempel: { label: "Kundkortet i exemplet", to: P("crm-kund?kund=Exempel%20R%C3%B6r") } },
+  { grupp: "Sälj och CRM", title: "Kundvård", to: P("crm-kundvard"), text: "Kunder som inte har hörts av på länge, och kunder som köpt förut men inte har något på gång.", exempel: { label: "Kundvården i exemplet", to: CRMEX("crm-kundvard") } },
+  { grupp: "Sälj och CRM", title: "Rapporter", to: P("crm-rapporter"), text: "Hitrate per säljare, kund och varugrupp, förlustorsaker, prognos och kvoter.", exempel: { label: "Rapporterna med exempel", to: CRMEX("crm-rapporter") } },
+  { grupp: "Verktyg", title: "Agent", to: "/agent", text: "Fråga om projektet, ritningen eller en artikel och få svar med källor." },
+  { grupp: "Verktyg", title: "Material", to: "/material", text: "Sök i Dahls artikelregister med några ord i valfri ordning." },
+  { grupp: "Verktyg", title: "Lär dig VVS", to: "/lar", text: "Kurser och lektioner om VVS, mängdning och plattformen." },
+];
+

@@ -232,6 +232,10 @@ app.include_router(crm_page.page)
 from . import crm_sales_api  # noqa: E402
 app.include_router(crm_sales_api.router)
 app.include_router(crm_sales_api.public_router)
+from . import crm_kundvard  # noqa: E402
+app.include_router(crm_kundvard.router)
+from . import exempel_ritning  # noqa: E402
+app.include_router(exempel_ritning.router)
 from . import crm_fas1_api  # noqa: E402
 app.include_router(crm_fas1_api.router)
 app.include_router(crm_fas1_api.public)

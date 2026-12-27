@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { locale, t as tr } from "../i18n";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
+import ExempelRitning from "../components/ExempelRitning";
 
 /* Ritbordet: bladen man ritat själv, och vägen till ett nytt.
  *
@@ -64,6 +65,7 @@ export default function CadPickPage() {
       </div>
       <div className="rule" style={{ marginBottom: 20 }} />
 
+      <ExempelRitning mal="cad" text={tr("En påhittad VS-plan som vektor-PDF, importerad till redigerbara linjer och text i rätt skala, med ett lager per färg. Flytta, rita vidare och mängda.")} />
       <div className="card cad-new">
         <h3 style={{ marginTop: 0 }}>{tr("Nytt blad")}</h3>
         <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
