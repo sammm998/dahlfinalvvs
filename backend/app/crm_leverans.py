@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 from . import crm_service as svc
 from .auth import current_user
 from .crm_api import _deal_or_404, _owner_user, forbid_read_only
-from .crm_models import (CrmCustomer, CrmDeal, CrmDelivery, CrmDeliveryLine, CrmLogistics,
+from .crm_models import (CrmCustomer, CrmDeal, CrmDelivery, CrmDeliveryCost, CrmDeliveryLine, CrmLogistics,
                          CrmOfferLine, CrmOfferVersion)
 from .db import User, get_db
 
@@ -155,6 +155,11 @@ def _avvikelser(lg: CrmLogistics | None, datum: dt.date | None, idag: dt.date | 
     return ut
 
 
+def _ant(r: CrmOfferLine) -> float:
+    """Beställt antal: säljarens ändring (08.06) om den finns, annars det offererade."""
+    return r.antal if r.antal_bestalld is None else r.antal_bestalld
+
+
 class RadIn(BaseModel):
     line_id: str = Field(max_length=32)
     antal: float = Field(gt=0)
@@ -197,14 +202,18 @@ def lista(version_id: str, db: Session = Depends(get_db),
     ut = []
     for e in etapper:
         rader = db.query(CrmDeliveryLine).filter(CrmDeliveryLine.delivery_id == e.id).all()
-        ut.append(_dict(e, rader, salda, lg))
+        ed = _dict(e, rader, salda, lg)
+        kost = db.query(CrmDeliveryCost).filter(CrmDeliveryCost.delivery_id == e.id).all()
+        ed["kostnader"] = [{"id": k.id, "typ": k.typ, "beskrivning": k.beskrivning, "belopp_sek": k.belopp_sek}
+                           for k in kost]
+        ut.append(ed)
 
     orestat = []
     for r in salda.values():
-        kvar = round(r.antal - planerat.get(r.id, 0.0), 4)
+        kvar = round(_ant(r) - planerat.get(r.id, 0.0), 4)
         if kvar > 0:
             orestat.append({"line_id": r.id, "pos": r.pos, "beskrivning": r.beskrivning,
-                            "kvar": kvar, "enhet": r.enhet, "av": r.antal})
+                            "kvar": kvar, "enhet": r.enhet, "av": _ant(r)})
     return {
         "leveranser": ut,
         "logistik": _logistik_dict(lg),
@@ -228,10 +237,10 @@ def skapa(version_id: str, body: LeveransIn, db: Session = Depends(get_db),
         pos = salda.get(r.line_id)
         if not pos:
             raise HTTPException(422, f"Positionen {r.line_id} är inte vald på den här offerten")
-        kvar = round(pos.antal - planerat.get(r.line_id, 0.0), 4)
+        kvar = round(_ant(pos) - planerat.get(r.line_id, 0.0), 4)
         if r.antal > kvar + 1e-9:
             raise HTTPException(422, f"Position {pos.pos}: {r.antal} {pos.enhet} går inte att "
-                                     f"planera, bara {kvar} {pos.enhet} är kvar av {pos.antal}")
+                                     f"planera, bara {kvar} {pos.enhet} är kvar av {_ant(pos)}")
 
     nummer = (db.query(CrmDelivery).filter(CrmDelivery.version_id == v.id).count()) + 1
     e = CrmDelivery(version_id=v.id, deal_id=v.deal_id, nummer=nummer,
@@ -342,8 +351,8 @@ def _dict(e: CrmDelivery, rader: list[CrmDeliveryLine], salda: dict, lg: CrmLogi
             "line_id": r.line_id, "antal": r.antal,
             "pos": p.pos if p else "", "rsk": p.rsk if p else "",
             "beskrivning": p.beskrivning if p else "(positionen är inte längre vald)",
-            "enhet": p.enhet if p else "", "av_antal": p.antal if p else 0.0,
-            "delleverans": bool(p and r.antal < p.antal),
+            "enhet": p.enhet if p else "", "av_antal": _ant(p) if p else 0.0,
+            "delleverans": bool(p and r.antal < _ant(p)),
             "kvarvarande": bool(not p),
         })
 

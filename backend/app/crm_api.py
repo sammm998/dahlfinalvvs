@@ -30,6 +30,7 @@ class DealIn(BaseModel):
     scope: str = Field(default="", max_length=64)
     value_sek: int = Field(default=0, ge=0)
     heat: str = "kall"
+    svarsdatum: dt.date | None = None
 
 
 class DealPatch(BaseModel):
@@ -38,6 +39,9 @@ class DealPatch(BaseModel):
     heat: str | None = None
     value_sek: int | None = Field(default=None, ge=0)
     title: str | None = None
+    svarsdatum: dt.date | None = None
+    owner_id: str | None = None                  # 07.03: flytta affären till en annan säljare
+    kundanpassad_logistik: str | None = None     # 08.09: "ja" | "nej"
 
 
 class CommentIn(BaseModel):
@@ -110,6 +114,13 @@ def role_of(user: User) -> str:
     return "säljare" if r == "member" else r
 
 
+def spärr_last_mangd(deal: CrmDeal, user: User) -> None:
+    """06.24: en tilldelad offert är låst för mängd och artikel tills säljaren lämnar tillbaka den."""
+    if deal.last_mangd and role_of(user) == "säljare":
+        raise HTTPException(status_code=409, detail="Offerten är tilldelad och låst för mängd och artikel. "
+                                                    "Lämna tillbaka den till projektkontoret för att ändra.")
+
+
 def forbid_read_only(user: User) -> None:
     if role_of(user) == "kalkylator":
         raise HTTPException(status_code=403, detail="Kalkylatorn kan läsa och bygga offerter, men inte ändra affärer eller skicka")
@@ -144,7 +155,16 @@ def _deal_dict(db: Session, deal: CrmDeal) -> dict:
         "lost_reason": deal.lost_reason, "created_at": deal.created_at.isoformat(),
         "updated_at": deal.updated_at.isoformat(), "stage_changed_at": deal.stage_changed_at.isoformat(),
         "weighted_sek": round(deal.value_sek * deal.probability / 100),
+        "svarsdatum": deal.svarsdatum.isoformat() if deal.svarsdatum else None,
+        "owner_id": deal.owner_id, "agare": _agare_namn(db, deal.owner_id),
+        "last_mangd": bool(deal.last_mangd), "tilldelad_av": deal.tilldelad_av or "",
+        "kundanpassad_logistik": deal.kundanpassad_logistik or "",
     }
+
+
+def _agare_namn(db: Session, uid: str) -> str:
+    u = db.get(User, uid) if uid else None
+    return (u.name or u.email) if u else ""
 
 
 def _version_dict(v: CrmOfferVersion, *, internal: bool) -> dict:
@@ -178,7 +198,8 @@ def create_deal(body: DealIn, db: Session = Depends(get_db), user: User = Depend
         raise HTTPException(status_code=422, detail="Ogiltig värme")
     cust = svc.ensure_customer(db, body.customer) if body.customer.strip() else None
     deal = CrmDeal(owner_id=user.id, customer_id=cust.id if cust else None, title=body.title, scope=body.scope,
-                   value_sek=body.value_sek, heat=body.heat, stage="Förfrågan", probability=svc.PROBABILITY["Förfrågan"])
+                   value_sek=body.value_sek, heat=body.heat, stage="Förfrågan", probability=svc.PROBABILITY["Förfrågan"],
+                   svarsdatum=body.svarsdatum)
     db.add(deal)
     db.flush()
     svc.log_event(db, deal, "event", "Affär skapad", actor=_owner_user(db, user))
@@ -218,6 +239,25 @@ def patch_deal(deal_id: str, body: DealPatch, db: Session = Depends(get_db), use
         deal.value_sek = body.value_sek
     if body.title is not None:
         deal.title = body.title
+    if body.svarsdatum is not None:
+        deal.svarsdatum = body.svarsdatum
+    if body.kundanpassad_logistik is not None:
+        if body.kundanpassad_logistik not in ("ja", "nej", ""):
+            raise HTTPException(status_code=422, detail="Svara ja eller nej")
+        deal.kundanpassad_logistik = body.kundanpassad_logistik
+        svc.log_event(db, deal, "event", f"Kundanpassad logistik: {body.kundanpassad_logistik or 'obesvarad'}", actor=actor)
+    if body.owner_id is not None and body.owner_id != deal.owner_id:
+        # 07.03: vid frånvaro flyttas affären; historiken ligger på affären och följer med
+        if role_of(user) not in ("säljchef", "admin"):
+            raise HTTPException(status_code=403, detail="Bara säljchef eller administratör flyttar en affär")
+        ny = db.get(User, body.owner_id)
+        if ny is None:
+            raise HTTPException(status_code=404, detail="Användaren finns inte")
+        fore = _agare_namn(db, deal.owner_id)
+        deal.owner_id = ny.id
+        for t in db.query(CrmTask).filter(CrmTask.deal_id == deal.id, CrmTask.done.is_(False)).all():
+            t.owner_id = ny.id
+        svc.log_event(db, deal, "event", f"Affären flyttad från {fore} till {ny.name or ny.email}", actor=actor)
     deal.updated_at = _now()
     db.commit()
     return _deal_dict(db, deal)
@@ -308,7 +348,16 @@ def my_day(db: Session = Depends(get_db), user: User = Depends(current_user)):
                                "version": v.number, "skickad": skickad.date().isoformat()})
     gar_ut.sort(key=lambda r: r["dagar_kvar"])
 
+    # 01.03, 07.01: kunden väntar på svar - affärer med svarsdatum inom sju dagar eller passerat
+    svar = []
+    for d in deals:
+        if d.svarsdatum and d.stage in ("Förfrågan", "Kalkyl pågår") and (d.svarsdatum - now.date()).days <= 7:
+            svar.append({"deal_id": d.id, "affar": d.title, "kund": _customer_name(db, d),
+                         "svarsdatum": d.svarsdatum.isoformat(), "dagar_kvar": (d.svarsdatum - now.date()).days})
+    svar.sort(key=lambda r: r["dagar_kvar"])
+
     return {
+        "svar_inom_7_dagar": svar,
         "oppna_affarer": len(deals),
         "viktad_pipeline_sek": sum(round(d.value_sek * d.probability / 100) for d in deals),
         "heta": [_deal_dict(db, d) for d in deals if d.heat == "het"],
@@ -359,9 +408,13 @@ def _aware(d: dt.datetime) -> dt.datetime:
 @router.get("/customers")
 def customers(db: Session = Depends(get_db), user: User = Depends(current_user)):
     out = []
+    ser_alla = role_of(user) in SEES_ALL
     for c in db.query(CrmCustomer).order_by(CrmCustomer.name).all():
-        contacts = db.query(CrmContact).filter(CrmContact.customer_id == c.id).all()
         deals = _visible_deals(db, user).filter(CrmDeal.customer_id == c.id).all()
+        # 01.23: säljaren ser kunder i sina egna affärer, och nya kunder som ännu inte har någon affär
+        if not ser_alla and not deals and db.query(CrmDeal).filter(CrmDeal.customer_id == c.id).first():
+            continue
+        contacts = db.query(CrmContact).filter(CrmContact.customer_id == c.id).all()
         offererat = sum(d.value_sek for d in deals if d.stage not in ("Förfrågan", "Kalkyl pågår"))
         vunnet = sum(d.value_sek for d in deals if d.stage == "Vunnen")
         out.append({"id": c.id, "name": c.name, "org_no": c.org_no, "motor_customer_id": c.motor_customer_id,
@@ -374,6 +427,7 @@ def customers(db: Session = Depends(get_db), user: User = Depends(current_user))
 @router.post("/deals/{deal_id}/offers", status_code=201)
 def create_offer(deal_id: str, body: OfferIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
     deal = _deal_or_404(db, user, deal_id)
+    spärr_last_mangd(deal, user)
     payload = body.model_dump()
     snapshot, internal = svc.build_snapshot_and_internal(payload)
     try:

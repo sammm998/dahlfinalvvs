@@ -10,6 +10,8 @@ och säljaren väljer antingen den föreskrivna eller ett av dess alternativ, al
 """
 from __future__ import annotations
 
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
@@ -71,9 +73,20 @@ def skapa_rader(db: Session, version: CrmOfferVersion) -> list[CrmOfferLine]:
     """Speglar snapshotets rader till egna poster. Körs när versionen skapas."""
     rader = []
     intern = {str(r.get("post")): r for r in (version.internal_json or {}).get("rader") or []}
+    fore = _tidigare_pos_id(db, version)
+    tagna: set[str] = set()
     for i, rad in enumerate((version.snapshot_json or {}).get("rader") or [], start=1):
         ir = intern.get(str(rad.get("post") or i)) or {}
+        pid = ""
+        for k in _id_nycklar(str(rad.get("nyckel") or ""), str(rad.get("rsk") or ""),
+                             str(rad.get("beskrivning") or ""), str(rad.get("post") or i)):
+            if k in fore and fore[k] not in tagna:
+                pid = fore[k]
+                break
+        pid = pid or uuid.uuid4().hex
+        tagna.add(pid)
         rader.append(CrmOfferLine(
+            pos_id=pid,
             varugrupp=str(ir.get("kalkylgrupp") or "")[:64],
             fabrikat=str(ir.get("fabrikat") or "")[:120],
             version_id=version.id,
@@ -87,6 +100,33 @@ def skapa_rader(db: Session, version: CrmOfferVersion) -> list[CrmOfferLine]:
         ))
     db.add_all(rader)
     return rader
+
+
+def _id_nycklar(nyckel: str, rsk: str, beskrivning: str, pos: str) -> list[str]:
+    """I vilken ordning en rad känns igen i förra versionen: mängdningens nyckel, artikel och text, sist positionen."""
+    ut = []
+    if nyckel:
+        ut.append("n:" + nyckel)
+    if rsk or beskrivning:
+        ut.append("a:" + rsk + "|" + beskrivning.strip().lower())
+    ut.append("p:" + pos)
+    return ut
+
+
+def _tidigare_pos_id(db: Session, version: CrmOfferVersion) -> dict[str, str]:
+    """06.13: positions-ID:n i närmast föregående version av samma affär, så att samma position behåller sitt ID."""
+    fg = (db.query(CrmOfferVersion)
+          .filter(CrmOfferVersion.deal_id == version.deal_id, CrmOfferVersion.number < (version.number or 0))
+          .order_by(CrmOfferVersion.number.desc()).first())
+    if fg is None:
+        return {}
+    ut: dict[str, str] = {}
+    for r in db.query(CrmOfferLine).filter(CrmOfferLine.version_id == fg.id, CrmOfferLine.alternativ_till == "").all():
+        if not r.pos_id:
+            continue
+        for k in _id_nycklar(r.nyckel, r.rsk, r.beskrivning, r.pos):
+            ut.setdefault(k, r.pos_id)
+    return ut
 
 
 def _version(db: Session, user: User, version_id: str) -> CrmOfferVersion:
@@ -103,6 +143,7 @@ def _rad_dict(r: CrmOfferLine) -> dict:
             "alternativ_till": r.alternativ_till, "fabrikat": r.fabrikat,
             "grupp": r.alternativgrupp, "vald": r.vald, "vald_av": r.vald_av,
             "status": r.status, "forlust_orsak": r.forlust_orsak, "varugrupp": r.varugrupp,
+            "pos_id": r.pos_id, "ej_offererad": bool(r.ej_offererad), "antal_bestalld": r.antal_bestalld,
             "konkurrent": r.konkurrent, "prisskillnad_sek": r.prisskillnad_sek}
 
 
@@ -196,6 +237,8 @@ def lagg_alternativ(version_id: str, body: AlternativIn,
                     db: Session = Depends(get_db), user: User = Depends(current_user)):
     forbid_read_only(user)
     v = _version(db, user, version_id)
+    from .crm_api import spärr_last_mangd
+    spärr_last_mangd(db.get(CrmDeal, v.deal_id), user)
     if v.status != "utkast":   # 07.14: en skickad version är låst; kunden ska se exakt det som skickades
         raise HTTPException(status_code=409, detail="Versionen är skickad och låst. Skapa en ny version för att lägga till alternativ.")
     rader = db.query(CrmOfferLine).filter(CrmOfferLine.version_id == v.id).all()
@@ -205,7 +248,7 @@ def lagg_alternativ(version_id: str, body: AlternativIn,
     # Alternativet ärver mängd och enhet från det föreskrivna om inget annat anges: samma behov,
     # annan vara. Avviker mängden är det inget alternativ utan en annan position.
     nr = sum(1 for r in rader if r.alternativ_till == bas.pos) + 1
-    rad = CrmOfferLine(version_id=v.id, pos=f"{bas.pos}.{nr}", nyckel=bas.nyckel,
+    rad = CrmOfferLine(version_id=v.id, pos=f"{bas.pos}.{nr}", pos_id=uuid.uuid4().hex, nyckel=bas.nyckel,
                        rsk=body.rsk.strip(), beskrivning=body.beskrivning.strip(),
                        antal=body.antal if body.antal is not None else bas.antal,
                        enhet=body.enhet.strip() or bas.enhet, pris_sek=body.pris_sek,
@@ -276,16 +319,29 @@ def bestallningsunderlag(version_id: str, db: Session = Depends(get_db), user: U
     if not rader:
         raise HTTPException(status_code=409,
                             detail="Ingen position är vald. Kryssa i det kunden vill ha först.")
-    poster = [{"pos": r.pos, "rsk": r.rsk, "beskrivning": r.beskrivning, "antal": r.antal,
-               "enhet": r.enhet, "pris_sek": r.pris_sek, "fabrikat": r.fabrikat,
-               "ersatter_foreskrivet": r.alternativ_till or None, "valt_av": r.vald_av}
-              for r in sorted(rader, key=lambda x: _possort(x.pos))]
+    poster = [_bestalld_post(r) for r in sorted(rader, key=lambda x: _possort(x.pos))]
     av_kund = [p for p in poster if p["valt_av"] == "kund"]
     return {"affar": deal.title if deal else "", "version": v.number,
             "poster": poster, "antal_poster": len(poster),
             "summa_sek": sum(p["pris_sek"] for p in poster),
             "valt_av_kunden": len(av_kund),
+            "avvikelser": sum(1 for p in poster if p["avviker"]),
             "granskas_av_saljare": True}
+
+
+def _bestalld_post(r: CrmOfferLine) -> dict:
+    """En beställd position. 08.06: säljarens ändrade antal räknas om i pris, och avvikelser mot kunden märks."""
+    antal = r.antal if r.antal_bestalld is None else r.antal_bestalld
+    pris = r.pris_sek if r.antal_bestalld is None or not r.antal else int(round(r.pris_sek * antal / r.antal))
+    avvikelse = []
+    if r.antal_bestalld is not None and r.antal_bestalld != r.antal:
+        avvikelse.append(f"antal ändrat av säljaren från {r.antal:g} till {antal:g}")
+    if r.vald_av == "saljare":
+        avvikelse.append("vald av säljaren, inte av kunden")
+    return {"pos": r.pos, "pos_id": r.pos_id, "rsk": r.rsk, "beskrivning": r.beskrivning, "antal": antal,
+            "antal_offererat": r.antal, "enhet": r.enhet, "pris_sek": pris, "fabrikat": r.fabrikat,
+            "ersatter_foreskrivet": r.alternativ_till or None, "valt_av": r.vald_av,
+            "avviker": bool(avvikelse), "avvikelse": avvikelse}
 
 
 # ---------------------------------------------------------------- hitrate (steg 22)

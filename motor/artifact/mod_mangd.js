@@ -102,10 +102,14 @@ function analyze(proj) {
   const fam = (sys) => BSAB.find(b => b[2].test(sys));
   const groups = {};
   for (const l of labels) { if (!l.dim) continue; const k = l.sys + '|' + l.mat + '|' + l.dim; (groups[k] = groups[k] || Object.assign({ n: 0 }, l)).n++; }
-  const layerLen = {}; sheets.forEach(sh => sh.layers.forEach(L => { if (!/-FE-|RÖR|PIPE/i.test(L.layer)) return; const f = BSAB.find(b => b[0].test(L.layer.replace(/^.*\$0\$/, ''))); if (!f) return; layerLen[f[1]] = (layerLen[f[1]] || 0) + L.bridged_m; }));
+  // 03.03: ett blad utan verifierad skala ger inga meter – längderna vore gissade
+  const utanSkala = sheets.filter(sh => sh.skalaSaknas);
+  utanSkala.forEach(sh => flags.push({ typ: 'Skala saknas', key: 'skala|' + sh.sheet, text: sh.name + ': ingen skala hittades på bladet. Rörlängder från bladet mängdas inte förrän skalan är angiven och verifierad under Handlingar i projektet.' }));
+  const medSkala = sheets.filter(sh => !sh.skalaSaknas);
+  const layerLen = {}; medSkala.forEach(sh => sh.layers.forEach(L => { if (!/-FE-|RÖR|PIPE/i.test(L.layer)) return; const f = BSAB.find(b => b[0].test(L.layer.replace(/^.*\$0\$/, ''))); if (!f) return; layerLen[f[1]] = (layerLen[f[1]] || 0) + L.bridged_m; }));
   // uppmätt längs röret (pipe_marker): beteckningar med dimensionen på raden under kommer med här
   const measured = {};
-  sheets.forEach(sh => (sh.pipes || []).forEach(r => { if (r.state !== 'ok' || r.dn == null) return; const mat = (r.base || '').split('-')[1]; if (!mat) return;
+  medSkala.forEach(sh => (sh.pipes || []).forEach(r => { if (r.state !== 'ok' || r.dn == null) return; const mat = (r.base || '').split('-')[1]; if (!mat) return;
     const k = r.sys + '|' + mat + '|' + r.dn; const mm = measured[k] || (measured[k] = { m: 0, sheets: new Set(), labels: 0 }); mm.m += r.m; mm.sheets.add(sh.name); mm.labels += r.labels || 0;
     if (!groups[k]) groups[k] = { n: r.labels || 1, sys: r.sys, mat, dim: r.dn, iso: (/\/(\w+)$/.exec(r.display) || [])[1] || null }; }));
   const famCount = {}; Object.values(groups).forEach(g => { const f = fam(g.sys); if (f) famCount[f[1]] = (famCount[f[1]] || 0) + g.n; });
@@ -132,7 +136,7 @@ function analyze(proj) {
     c.items.forEach(i => { const k = (c.typ === 'rum' ? 'Anslutning ' : i.kind === 'anslutning' ? 'Fördelaranslutning ' : 'Ventil/komponent ') + (i.display || i.code); csum[k] = csum[k] || { n: 0, sheets: new Set() }; csum[k].n += i.n || 1; csum[k].sheets.add(sh.name); }); }));
   for (const [k, v] of Object.entries(csum)) rows.push({ key: 'komp|' + k, kind: 'tillbehör', id: k.split(' ')[0], code: 'PN', text: k, full: '', unit: 'st', qty: v.n, src: 'Räknat ur ritningens textrutor (fördelare/rum) på ' + [...v.sheets].join(', '), category: 'Fördelare och anslutningar', art: null, status: 'Manuell hantering', conf: 60, why: 'Antal läst ur ritningen – artikel väljs vid granskning' });
   // rör som ingen etikett når: mätta, men inte namngivna – granskas, gissas inte
-  const unnamed = {}; sheets.forEach(sh => (sh.pipes || []).forEach(r => { if (r.state === 'granska') unnamed[r.category] = (unnamed[r.category] || 0) + r.m; }));
+  const unnamed = {}; medSkala.forEach(sh => (sh.pipes || []).forEach(r => { if (r.state === 'granska') unnamed[r.category] = (unnamed[r.category] || 0) + r.m; }));
   for (const [cat, m] of Object.entries(unnamed)) if (m > 0.5) flags.push({ typ: 'Rör utan beteckning', key: 'rör|ej|' + cat, text: cat + ': ' + nf1.format(m) + ' m ritat rör når ingen beteckning. Visas svart streckat i PDF→DWG – ange system och dimension eller lägg till i kalkylen manuellt.' });
   // optioner
   tb.positions.filter(p => p.option).forEach(p => flags.push({ typ: 'Option', key: p.code + '|' + p.id, text: p.id + ' är en option – särredovisas i offerten.' }));
@@ -198,10 +202,31 @@ function renderDocs(el) {
   const P = S.proj;
   el.innerHTML = `<div class="row" style="justify-content:space-between"><h3>Handlingar i projektet</h3><span class="small mute">Dokumenttyper hålls isär men analyseras tillsammans</span></div>
   <div class="grid g2" style="margin-top:10px"><div><table><tr><th>Typ</th><th>Fil</th><th>Innehåll</th></tr>${P.docs.map(d => `<tr><td>${esc(d.typ)}</td><td>${esc(d.namn)}</td><td class="small">${esc(d.info || '')}${M.marked.has(d.namn) ? ` <button class="small pri" data-mpdf="${esc(d.namn)}" title="Originalritningen med varje rör färgmarkerat per kategori, beteckning och meter vid röret, plus mängdförteckning efter varje blad">Markerad PDF</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="3" class="mute">Inga handlingar ännu</td></tr>'}</table></div>
+  ${P.sheets.filter(sh => sh.skalaSaknas).length ? `<div class="note" style="margin-top:10px"><b>Skala saknas – mängdas inte</b>
+    <p class="small">Bladen nedan har ingen skala i ritningen. Rörlängder räknas inte förrän du angett skalan och bekräftat att den stämmer mot ett känt mått på ritningen.</p>
+    ${P.sheets.map((sh, i) => sh.skalaSaknas ? `<div class="row small" style="gap:6px;margin-top:4px"><span style="min-width:14em">${esc(sh.name)}</span>
+      1:<input type="number" min="1" step="1" data-skala="${i}" style="width:6em" placeholder="t.ex. 50">
+      <label><input type="checkbox" data-skalaok="${i}"> kontrollerad mot känt mått</label>
+      <button class="small" data-skalasatt="${i}">Använd skalan</button></div>` : '').join('')}</div>` : ''}
   <div class="drop" id="dz"><b>Lägg till handlingar</b><br><span class="small">Välj typ och släpp PDF/CSV/IFC här</span><div class="row" style="justify-content:center;margin-top:8px"><select id="dtyp"><option>Teknisk beskrivning</option><option>Ritningar</option><option>Materiallista/BOM</option><option>IFC</option><option>Övriga handlingar</option></select></div><div id="dzs" class="small" style="margin-top:6px"></div></div></div>`;
   APP.dropzone($('#dz', el), '.pdf,.csv,.txt,.ifc', files => ingest(files, $('#dtyp', el).value, $('#dzs', el)));
   el.querySelectorAll('[data-mpdf]').forEach(b => b.onclick = () => M.saveMarked(b.dataset.mpdf));
+  el.querySelectorAll('[data-skalasatt]').forEach(b => b.onclick = () => {
+    const i = +b.dataset.skalasatt, sh = P.sheets[i];
+    const ny = parseFloat(el.querySelector('[data-skala="' + i + '"]').value);
+    if (!(ny > 0)) return APP.toast('Ange skalan, till exempel 50 för 1:50');
+    if (!el.querySelector('[data-skalaok="' + i + '"]').checked) return APP.toast('Bekräfta att skalan är kontrollerad mot ett känt mått');
+    M.sattSkala(sh, ny); persist(); M.render($('#main'));
+  });
 }
+// Längder är linjära i skalan: bladet lästes med en provisorisk skala och räknas om till den verifierade.
+M.sattSkala = (sh, ny) => {
+  const f = ny / (sh.scale || 100);
+  (sh.pipes || []).forEach(r => { r.m = Math.round(r.m * f * 100) / 100; });
+  (sh.layers || []).forEach(L => { L.raw_m *= f; L.bridged_m *= f; });
+  sh.scale = ny; sh.skalaSaknas = false; sh.scaleSource = '1:' + ny + ' angiven och verifierad manuellt';
+  for (const d of M.marked.values()) for (const ms of d.sheets) if (ms.name === sh.name) { ms.scale = ny; ms.scaleSource = sh.scaleSource; }
+};
 // uppladdade ritningar hålls i minnet (sparas inte) så att markerad PDF kan byggas på originalfilen
 M.marked = new Map();
 M.saveMarked = async name => {
@@ -241,7 +266,7 @@ async function ingest(files, typ, status) {
           const mk = PIPEMARK.mark(pg, sc, {}, raster);
           const pipes = mk.rows.map(r => ({ key: r.key, display: r.display, sys: r.sys, base: r.base || '', dn: r.dn, category: r.category, m: Math.round(r.m * 100) / 100, labels: r.labels, state: r.state }));
           const comps = (mk.components || []);
-          P.sheets.push({ comps, sheet: f.name + ' s' + i, name: f.name.replace(/\.pdf$/i, '') + (doc.numPages > 1 ? ' s' + i : ''), scale: sc, scaleSource: rs.scale ? rs.source : 'Ingen skala hittades – 1:100 antagen, kalibrera i PDF→DWG', layers: q.layers.filter(l => l.raw_m > 0.05 || l.texts).slice(0, 120), texts: q.texts, pipes }); n++;
+          P.sheets.push({ comps, sheet: f.name + ' s' + i, name: f.name.replace(/\.pdf$/i, '') + (doc.numPages > 1 ? ' s' + i : ''), scale: sc, skalaSaknas: !rs.scale, scaleSource: rs.scale ? rs.source : 'Ingen skala hittades – ange och verifiera skalan innan bladet mängdas', layers: q.layers.filter(l => l.raw_m > 0.05 || l.texts).slice(0, 120), texts: q.texts, pipes }); n++;
           msheets.push({ page: i, name: f.name.replace(/\.pdf$/i, '') + (doc.numPages > 1 ? ' s' + i : ''), scale: sc, scaleSource: rs.scale ? rs.source : '1:100 antagen', mk });
         }
         if (msheets.length) M.marked.set(f.name, { src: f, sheets: msheets });
