@@ -12,11 +12,12 @@ export function ApiBudget() {
   const [b, setB] = useState<any>(null);
   const [err, setErr] = useState("");
   const [limit, setLimit] = useState("");
+  const [free, setFree] = useState(true);
   const [rate, setRate] = useState("");
   const [prices, setPrices] = useState<Record<string, any>>({});
   const [saving, setSaving] = useState(false);
   const load = (r: any) => {
-    setB(r); setLimit(String(r.limit_kr)); setRate(String(r.usd_sek)); setPrices(r.prices || {});
+    setB(r); setLimit(String(r.limit_kr)); setFree(!!r.unlimited); setRate(String(r.usd_sek)); setPrices(r.prices || {});
   };
   useEffect(() => { api.adm("api-budget").then(load).catch((e) => setErr(e.message)); }, []);
   if (err) return <p className="error">{err}</p>;
@@ -29,7 +30,7 @@ export function ApiBudget() {
       clean[name] = { ...p, in: p.in === "" ? null : Number(p.in), out: p.out === "" ? null : Number(p.out),
         cached: p.cached === "" || p.cached == null ? null : Number(p.cached) };
     }
-    api.admPut("api-budget", { limit_kr: Number(limit), usd_sek: Number(rate), prices: clean })
+    api.admPut("api-budget", { ...(free ? { unlimited: true } : { limit_kr: Number(limit), unlimited: false }), usd_sek: Number(rate), prices: clean })
       .then(load).catch((e) => setErr(e.message)).finally(() => setSaving(false));
   };
   const reset = () => {
@@ -46,16 +47,17 @@ export function ApiBudget() {
           <div className="k">{tr("Förbrukat")}</div><div className="v">{kr(b.spent_kr)}</div>
           <div className="s">{b.reset_at ? `${tr("sedan")} ${String(b.reset_at).slice(0, 16).replace("T", " ")}` : tr("sedan start")}</div>
         </div>
-        <div className="adm-stat"><div className="k">{tr("Kvar")}</div><div className="v">{kr(b.remaining_kr)}</div>
+        <div className="adm-stat"><div className="k">{tr("Kvar")}</div><div className="v">{b.unlimited ? tr("Obegränsat") : kr(b.remaining_kr)}</div>
           <div className="s">{b.exhausted ? tr("Alla krediter för AI är förbrukade.") : tr("AI är öppen")}</div></div>
-        <div className="adm-stat"><div className="k">{tr("Taket")}</div><div className="v">{kr(b.limit_kr)}</div>
+        <div className="adm-stat"><div className="k">{tr("Taket")}</div><div className="v">{b.unlimited ? tr("Inget tak") : kr(b.limit_kr)}</div>
           <div className="s">{tr("1 USD")} = {b.usd_sek} kr</div></div>
       </div>
 
       <section className="card" style={{ marginTop: 16 }}>
         <h3 style={{ marginTop: 0 }}>{tr("Tak och växelkurs")}</h3>
         <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
-          <label>{tr("Tak (kr)")} <input type="number" min={0} step={100} value={limit} onChange={(e) => setLimit(e.target.value)} /></label>
+          <label className="row" style={{ gap: 6, alignItems: "center" }}><input type="checkbox" checked={free} onChange={(e) => setFree(e.target.checked)} /> {tr("Obegränsat (inget tak)")}</label>
+          {!free && <label>{tr("Tak (kr)")} <input type="number" min={0} step={100} value={limit} onChange={(e) => setLimit(e.target.value)} /></label>}
           <label>{tr("Kronor per USD")} <input type="number" min={0} step={0.01} value={rate} onChange={(e) => setRate(e.target.value)} /></label>
         </div>
         <h3>{tr("Prislista, USD per miljon tokens")}</h3>

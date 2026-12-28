@@ -398,17 +398,17 @@ const SECTIONS: Sec[] = [
     body: (
       <>
         <p>
-          Ingen köper credits och ingen läsning dras från ett eget saldo. Alla konton delar en <b>gemensam budget på
-          10 000 kr</b> för det som faktiskt kostar pengar: anropen till AI-modellerna – agenten, röstsamtalet, andra
+          Ingen köper credits och ingen läsning dras från ett eget saldo. AI-användningen är <b>obegränsad</b> för alla
+          konton. Det som faktiskt kostar pengar bokförs ändå öppet: anropen till AI-modellerna – agenten, röstsamtalet, andra
           blicken, AI-tilldelningen i analysen och AI-kontrollen av tekniska beskrivningar. Läsningen av ritningar och tekniska beskrivningar, projektanalysen,
           kalkylen, anbudet, mängdningsverktyget, CAD-rummet och exporterna ingår.
         </p>
-        <p className="pull">{tr("Alla som loggar in ser samma sak: vad som är kvar, vad som använts, till vad och av vem.")}</p>
+        <p className="pull">{tr("Alla som loggar in ser samma sak: vad som använts, till vad och av vem.")}</p>
         <p>
-          Under <a href="/credits">Credits</a> står taket, det använda och det som är kvar, uppdelat per del, per person
-          och per modell, med filter för period och person och allt som CSV. Från 80 % ser alla en varning, och
-          administratörerna får ett meddelande vid 80 %, 95 % och när budgeten är slut. Då pausas AI-funktionerna för
-          alla tills taket höjs eller räkningen nollställs under Administration.
+          Under <a href="/credits">Credits</a> står det använda, uppdelat per del, per person och per modell, med
+          filter för period och person och allt som CSV. Inget tak är påslaget som standard. Slår en administratör på
+          ett tak under Administration ser alla en varning från 80 %, administratörerna får ett meddelande vid 80 %,
+          95 % och 100 %, och AI-funktionerna pausas när taket är nått.
         </p>
         <p className="note">
           Ingenting i budgeten når läsningen. En kostnad kan aldrig flytta en meter.

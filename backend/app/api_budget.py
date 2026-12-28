@@ -47,7 +47,8 @@ PRICE_DEFAULTS: dict[str, dict[str, Any]] = {
                           "date": "2026-11-04"},
 }
 USD_SEK_DEFAULT = 9.69          # valutafx.com, 2026-09-10 (senaste noterade kurs som gick att hitta 2026-11-04)
-LIMIT_KR_DEFAULT = 10000.0
+LIMIT_KR_DEFAULT = 10000.0     # taket om en administratör slår på det; utan tak (obegränsat) är standard
+UNLIMITED_DEFAULT = True       # 2026-12-28: kunden vill ha obegränsad AI - inget tak, men allt bokförs ändå
 SETTING = "api:budget"
 
 EXHAUSTED = "Alla krediter för AI är förbrukade."
@@ -83,6 +84,7 @@ def settings_of(db) -> dict[str, Any]:
         elif isinstance(p, dict):
             prices[k] = {**prices.get(k, {}), **p}
     return {"limit_kr": float(v.get("limit_kr", LIMIT_KR_DEFAULT)),
+            "unlimited": bool(v.get("unlimited", UNLIMITED_DEFAULT)),
             "usd_sek": float(v.get("usd_sek", USD_SEK_DEFAULT)),
             "reset_at": v.get("reset_at"),
             "prices": prices}
@@ -94,7 +96,7 @@ def save(db, change: dict[str, Any], user_id: str | None = None) -> dict[str, An
     cur = dict(((row.value or {}).get("v") or {}) if row is not None and isinstance(row.value, dict) else {})
     if "prices" in change:
         cur["prices"] = {**(cur.get("prices") or {}), **(change.get("prices") or {})}
-    for k in ("limit_kr", "usd_sek", "reset_at"):
+    for k in ("limit_kr", "usd_sek", "reset_at", "unlimited"):
         if k in change:
             cur[k] = change[k]
     if row is None:
@@ -158,9 +160,11 @@ def status(db) -> dict[str, Any]:
         q = q.filter(ApiSpend.created_at >= dt.datetime.fromisoformat(cfg["reset_at"]))
     rows = [{"source": s, "model": m, "requests": int(n), "kr": round(float(k or 0), 2)}
             for s, m, n, k in q.group_by(ApiSpend.source, ApiSpend.model).all()]
-    return {"limit_kr": cfg["limit_kr"], "spent_kr": round(spent, 2),
-            "remaining_kr": round(max(0.0, cfg["limit_kr"] - spent), 2),
-            "exhausted": spent >= cfg["limit_kr"], "usd_sek": cfg["usd_sek"], "reset_at": cfg["reset_at"],
+    free = cfg["unlimited"]
+    return {"limit_kr": cfg["limit_kr"], "unlimited": free, "spent_kr": round(spent, 2),
+            "remaining_kr": None if free else round(max(0.0, cfg["limit_kr"] - spent), 2),
+            "exhausted": False if free else spent >= cfg["limit_kr"], "usd_sek": cfg["usd_sek"],
+            "reset_at": cfg["reset_at"],
             "prices": cfg["prices"], "by_source": sorted(rows, key=lambda r: -r["kr"])}
 
 
@@ -227,11 +231,12 @@ def shared(db, recent: int = 60, since=None, until=None, who=None, source=None) 
         return sorted(out, key=lambda r: -r["kr"])
 
     first = whole.with_entities(func.min(ApiSpend.created_at)).scalar()
-    pct = round(100.0 * st["spent_kr"] / st["limit_kr"], 1) if st["limit_kr"] > 0 else 100.0
+    pct = 0.0 if st["unlimited"] else (round(100.0 * st["spent_kr"] / st["limit_kr"], 1) if st["limit_kr"] > 0 else 100.0)
     people = sorted({e or "" for (e,) in whole.with_entities(ApiSpend.user_email).distinct().all()})
     sources = sorted({s or "" for (s,) in whole.with_entities(ApiSpend.source).distinct().all()})
     filtered = base.with_entities(func.count(ApiSpend.id), func.coalesce(func.sum(ApiSpend.kr), 0.0)).one()
-    return {"limit_kr": st["limit_kr"], "spent_kr": st["spent_kr"], "remaining_kr": st["remaining_kr"],
+    return {"limit_kr": st["limit_kr"], "unlimited": st["unlimited"], "spent_kr": st["spent_kr"],
+            "remaining_kr": st["remaining_kr"],
             "exhausted": st["exhausted"], "used_pct": pct, "warning": warning_level(pct),
             "since": cfg.get("reset_at") or (first.isoformat() if first else None),
             "requests": int(whole.count()),
@@ -284,6 +289,8 @@ def alert(db) -> int | None:
     from .db import ContactMessage, ServiceSetting
     st = status(db)
     cfg = settings_of(db)
+    if st["unlimited"]:
+        return None
     pct = 100.0 * st["spent_kr"] / st["limit_kr"] if st["limit_kr"] > 0 else 100.0
     lv = warning_level(pct)
     if not lv:
@@ -323,7 +330,7 @@ def shared_start(db) -> bool:
     if db.get(ServiceSetting, SHARED_START) is not None:
         return False
     now = dt.datetime.now(dt.timezone.utc).isoformat()
-    save(db, {"limit_kr": LIMIT_KR_DEFAULT, "reset_at": now})
+    save(db, {"limit_kr": LIMIT_KR_DEFAULT, "reset_at": now, "unlimited": UNLIMITED_DEFAULT})
     db.add(ServiceSetting(key=SHARED_START, value={"v": {"at": now}}))
     db.commit()
     return True
@@ -357,7 +364,7 @@ def blocked(model: str | None = None, db=None) -> str | None:
     db = db or _db()
     try:
         cfg = settings_of(db)
-        if spent_kr(db, cfg) >= cfg["limit_kr"]:
+        if not cfg["unlimited"] and spent_kr(db, cfg) >= cfg["limit_kr"]:
             return EXHAUSTED
         if model is not None and price_for(model, cfg["prices"]) is None:
             return f"Priset för {model} saknas i prislistan - fyll i det under Administration."

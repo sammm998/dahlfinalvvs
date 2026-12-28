@@ -39,7 +39,7 @@ async def _lifespan(_app: FastAPI):
     init_db()
     from . import api_budget
     api_budget.install_meter()      # the engine's own transports ask and pay through the service's ledger
-    try:                            # den gemensamma budgeten: 10 000 kr och en ny räkning, en gång
+    try:                            # den gemensamma budgeten: en ny räkning, en gång (utan tak som standard)
         from .db import SessionLocal
         with SessionLocal() as _db:
             api_budget.shared_start(_db)

@@ -476,7 +476,9 @@ export default function App() {
             <IconLearn /> <span className="wide">{tr("Lär dig VVS")}</span>
           </Link>
           <Link to="/credits" className={path.startsWith("/credits") ? "on" : ""}>
-            <IconCredits /> <span className="wide">Credits{left !== null && (
+            <IconCredits /> <span className="wide">Credits{budget?.unlimited ? (
+              <span className="muted small" style={{ marginLeft: 6 }} title={tr("Inget tak på AI-användningen")}>{tr("obegränsat")}</span>
+            ) : left !== null && (
               <span className="muted small" style={{ marginLeft: 6 }} title={tr("Kvar av den gemensamma budgeten")}>
                 {trf("{0} kr kvar", Math.round(left).toLocaleString(locale()))}
               </span>)}</span>
