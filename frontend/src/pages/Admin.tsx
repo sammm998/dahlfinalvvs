@@ -42,7 +42,7 @@ const SECTIONS: { id: Section; label: string; group: string; lead: string }[] = 
   { id: "prov", label: "A/B-prov", group: "Företaget", lead: "Två varianter av samma sak, och vilken som gick bäst." },
   { id: "heatmap", label: "Heatmap", group: "Företaget", lead: "Var i gränssnittet folk klickar, och var de ger upp." },
   { id: "system", label: "Systemet", group: "Systemet", lead: "Vad som kör och hur det mår: byggning, andra läsaren, kö, lager, databas." },
-  { id: "ai_kostnad", label: "AI-kostnad", group: "Systemet", lead: "Den gemensamma AI-budgeten: taket (10 000 kr), prislistan och nollställningen. Alla inloggade ser förbrukningen under Credits och en varning från 80 %; när taket är nått låses AI för alla." },
+  { id: "ai_kostnad", label: "AI-kostnad", group: "Systemet", lead: "Vad AI-anropen kostar: obegränsat som standard eller ett tak som slås på här, prislistan och nollställningen. Alla inloggade ser förbrukningen under Credits; med ett tak påslaget varnas alla från 80 % och AI låses när taket är nått." },
 ];
 
 const pct = (v: number | null | undefined) =>

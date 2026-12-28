@@ -48,6 +48,7 @@ def test_everyone_sees_the_same_shared_budget(client):
     a = client.get("/api/credits", headers=Ha).json()
     k = client.get("/api/credits", headers=Hk).json()
     assert a["shared"] and k["shared"] and a["budget"]["limit_kr"] == 10000.0
+    assert a["budget"]["unlimited"] is True and a["budget"]["remaining_kr"] is None     # obegränsat som standard
     assert a["budget"]["remaining_kr"] == k["budget"]["remaining_kr"] == a["balance"]
     assert k["me"] == "kund@example.com"
     for key in ("spent_kr", "by_source", "by_user", "by_model", "recent", "requests"):
@@ -66,7 +67,7 @@ def test_ai_use_is_drawn_from_the_shared_budget_with_who_used_it(client):
     finally:
         api_budget.WHO.reset(token)
     b = client.get("/api/credits", headers=Hk).json()["budget"]
-    assert b["spent_kr"] > 0 and b["remaining_kr"] < 10000.0
+    assert b["spent_kr"] > 0 and b["unlimited"] and b["remaining_kr"] is None      # obegränsat: inget kvar att räkna
     assert any(r["key"] == "anvandare@example.com" and r["kr"] > 0 for r in b["by_user"])
     assert b["recent"][0]["user"] == "anvandare@example.com" and b["recent"][0]["source"] == "agent"
     Hother, _ = _user(client, "annan@example.com")
@@ -165,7 +166,7 @@ def test_when_the_budget_is_spent_the_ai_stops_for_everyone_and_everyone_sees_it
         from app import api_budget
         assert api_budget.blocked("gpt-6.1-sol") == api_budget.EXHAUSTED
     finally:
-        client.put("/api/admin/api-budget", json={"limit_kr": 10000}, headers=Ha)
+        client.put("/api/admin/api-budget", json={"limit_kr": 10000, "unlimited": True}, headers=Ha)
     assert not client.get("/api/credits", headers=Hk).json()["budget"]["exhausted"]
 
 
@@ -257,7 +258,7 @@ def test_everyone_is_warned_from_80_percent_and_the_admins_are_told_once_per_lev
         subjects = [m["subject"] for m in client.get("/api/admin/contact", headers=Ha).json()["rows"]]
         assert "AI-budgeten: 95 % använd" in subjects
     finally:
-        client.put("/api/admin/api-budget", json={"limit_kr": 10000}, headers=Ha)
+        client.put("/api/admin/api-budget", json={"limit_kr": 10000, "unlimited": True}, headers=Ha)
     assert client.get("/api/credits", headers=Hk).json()["budget"]["warning"] == 0
 
 
@@ -290,3 +291,24 @@ def test_the_warning_is_mailed_to_the_admins_when_smtp_is_set(client, monkeypatc
     monkeypatch.delenv("VVS_SMTP_HOST")
     with SessionLocal() as db:
         assert api_budget._mail_admins(db, "x", "y") == 0          # utan SMTP: bara meddelandet i Administration
+
+
+def test_unlimited_never_stops_the_ai_or_warns_but_still_counts(client):
+    Ha = _admin(client)
+    Hk, _ = _user(client, "obegransad@example.com")
+    from app import api_budget
+    spent = client.get("/api/credits", headers=Hk).json()["budget"]["spent_kr"]
+    try:
+        # ett tak långt under det som redan gått åt, men obegränsat påslaget: ingenting stannar
+        st = client.put("/api/admin/api-budget", json={"limit_kr": spent / 10, "unlimited": True}, headers=Ha).json()
+        assert st["unlimited"] is True and st["exhausted"] is False and st["remaining_kr"] is None
+        assert api_budget.blocked("gpt-6.1-sol") is None
+        kr = api_budget.charge("gpt-6.1-sol", tokens_in=1000, tokens_out=100, source="agent")
+        b = client.get("/api/credits", headers=Hk).json()["budget"]
+        assert kr > 0 and b["spent_kr"] > spent and b["warning"] == 0 and not b["exhausted"]
+        # med taket påslaget gäller det igen
+        assert client.put("/api/admin/api-budget", json={"limit_kr": spent / 10}, headers=Ha).json()["exhausted"] is True
+        assert api_budget.blocked("gpt-6.1-sol") == api_budget.EXHAUSTED
+    finally:
+        client.put("/api/admin/api-budget", json={"limit_kr": 10000, "unlimited": True}, headers=Ha)
+    assert api_budget.blocked("gpt-6.1-sol") is None

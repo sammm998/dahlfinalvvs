@@ -981,6 +981,7 @@ def learned_rule_deactivate(rule_id: str, admin: User = Depends(current_admin), 
 
 class ApiBudgetIn(BaseModel):
     limit_kr: float | None = None
+    unlimited: bool | None = None       # True: inget tak. Att sätta ett tak (limit_kr) utan detta slår på taket.
     usd_sek: float | None = None
     prices: dict[str, dict | None] | None = None
 
@@ -1000,6 +1001,9 @@ def api_budget_set(body: ApiBudgetIn, admin: User = Depends(current_admin), db: 
         if body.limit_kr < 0:
             raise HTTPException(422, "Taket kan inte vara negativt.")
         change["limit_kr"] = float(body.limit_kr)
+        change["unlimited"] = False
+    if body.unlimited is not None:
+        change["unlimited"] = bool(body.unlimited)
     if body.usd_sek is not None:
         if body.usd_sek <= 0:
             raise HTTPException(422, "Växelkursen måste vara större än noll.")

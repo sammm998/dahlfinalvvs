@@ -212,5 +212,5 @@ export const admin: Record<string, string> = {
   "Systemet": "The system",
   "Vad som kör och hur det mår: byggning, andra läsaren, kö, lager, databas.": "What is running and how it is doing: build, second reader, queue, storage, database.",
   "AI-kostnad": "AI cost",
-  "Den gemensamma AI-budgeten: taket (10 000 kr), prislistan och nollställningen. Alla inloggade ser förbrukningen under Credits och en varning från 80 %; när taket är nått låses AI för alla.": "The shared AI budget: the cap (10 000 kr), the price list and the reset. Everyone signed in sees the usage under Credits and a warning from 80 %; when the cap is reached, AI is locked for everyone.",
+  "Vad AI-anropen kostar: obegränsat som standard eller ett tak som slås på här, prislistan och nollställningen. Alla inloggade ser förbrukningen under Credits; med ett tak påslaget varnas alla från 80 % och AI låses när taket är nått.": "What the AI calls cost: unlimited by default, or a cap switched on here, the price list and the reset. Everyone logged in sees the spending under Credits; with a cap switched on, everyone is warned from 80 % and AI is locked when the cap is reached.",
 };

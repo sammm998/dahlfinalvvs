@@ -5,7 +5,7 @@ import { api } from "../api";
 
 /* Credits: den gemensamma budgeten.
  *
- * Alla konton delar en budget på 10 000 kr för det som faktiskt kostar pengar - anropen till AI-modellerna
+ * AI-användningen är obegränsad (ett tak kan slås på under Administration); det som faktiskt kostar pengar - anropen till AI-modellerna
  * (agenten, röstsamtalet, andra blicken och AI-tilldelningen i analysen). Ingen köper credits och ingen läsning
  * dras från ett eget saldo. Sidan visar samma sak för alla som loggar in: taket, vad som gått åt, vad som är kvar,
  * till vad, av vem och de senaste raderna - med filter för period, person och del, och allt som CSV. */
@@ -69,17 +69,29 @@ export default function CreditsPage() {
         <div>
           <h1>Credits</h1>
           <p className="lead">
-            {tr("Alla konton delar en gemensam budget. Det som kostar pengar är anropen till AI-modellerna – agenten, röstsamtalet, andra blicken, AI-tilldelningen i analysen och AI-kontrollen av tekniska beskrivningar – och de dras härifrån. Allt annat ingår.")}
+            {b.unlimited
+              ? tr("AI-användningen är obegränsad för alla konton. Här ser du ändå vad anropen till AI-modellerna – agenten, röstsamtalet, andra blicken, AI-tilldelningen i analysen och AI-kontrollen av tekniska beskrivningar – har kostat, och vem som använt vad.")
+              : tr("Alla konton delar en gemensam budget. Det som kostar pengar är anropen till AI-modellerna – agenten, röstsamtalet, andra blicken, AI-tilldelningen i analysen och AI-kontrollen av tekniska beskrivningar – och de dras härifrån. Allt annat ingår.")}
           </p>
         </div>
         <div className="row">
-          <div className="stat"><div className="k">{tr("Kvar")}</div><div className="v">{kr(b.remaining_kr)}</div></div>
-          <div className="stat"><div className="k">{tr("Använt")}</div><div className="v">{kr(b.spent_kr)}</div></div>
-          <div className="stat"><div className="k">{tr("Budget")}</div><div className="v">{kr(b.limit_kr)}</div></div>
+          {b.unlimited ? <>
+            <div className="stat"><div className="k">{tr("Budget")}</div><div className="v">{tr("Obegränsad")}</div></div>
+            <div className="stat"><div className="k">{tr("Använt")}</div><div className="v">{kr(b.spent_kr)}</div></div>
+          </> : <>
+            <div className="stat"><div className="k">{tr("Kvar")}</div><div className="v">{kr(b.remaining_kr)}</div></div>
+            <div className="stat"><div className="k">{tr("Använt")}</div><div className="v">{kr(b.spent_kr)}</div></div>
+            <div className="stat"><div className="k">{tr("Budget")}</div><div className="v">{kr(b.limit_kr)}</div></div>
+          </>}
         </div>
       </div>
 
-      <div style={{ marginTop: 18 }}>
+      {b.unlimited ? (
+        <p className="muted small" style={{ marginTop: 18 }}>
+          {trf("{0} anrop", b.requests.toLocaleString(locale()))}
+          {b.since ? ` · ${trf("sedan {0}", DATE.format(new Date(b.since)))}` : ""}
+        </p>
+      ) : <div style={{ marginTop: 18 }}>
         <div style={{ height: 12, borderRadius: 6, background: "var(--line, #e3e8ec)", overflow: "hidden" }}
           role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used)}>
           <div style={{ width: `${used}%`, height: "100%", background: bar }} />
@@ -88,7 +100,7 @@ export default function CreditsPage() {
           {trf("{0} % av budgeten använd · {1} anrop", used.toLocaleString(locale(), { maximumFractionDigits: 1 }), b.requests.toLocaleString(locale()))}
           {b.since ? ` · ${trf("sedan {0}", DATE.format(new Date(b.since)))}` : ""}
         </p>
-      </div>
+      </div>}
 
       <div className="rule" />
       <div className="row" style={{ gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>

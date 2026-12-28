@@ -2050,10 +2050,10 @@ def test_the_service_locks_ai_at_its_cost_ceiling_and_reads_without_it(client, s
         free = client.post(f"/api/drawings/{d['id']}/analyze", json={"ai_model": "none"}, headers=H)
         assert free.status_code == 200 and free.json()["summary"]["ai_model"] == "none"
         # a raised ceiling opens it again; a reset starts the count from nothing
-        assert client.put("/api/admin/api-budget", json={"limit_kr": 10000.0}, headers=A).json()["exhausted"] is False
+        assert client.put("/api/admin/api-budget", json={"limit_kr": 10000.0, "unlimited": True}, headers=A).json()["exhausted"] is False
         assert client.post("/api/admin/api-budget/reset", json={}, headers=A).json()["spent_kr"] == 0
     finally:
-        client.put("/api/admin/api-budget", json={"limit_kr": 10000.0}, headers=A)
+        client.put("/api/admin/api-budget", json={"limit_kr": 10000.0, "unlimited": True}, headers=A)
         client.post("/api/admin/api-budget/reset", json={}, headers=A)
 
 
@@ -2099,5 +2099,5 @@ def test_a_running_reading_stops_asking_when_the_ceiling_is_reached(client):
                                     "input_tokens_details": {"cached_tokens": 0}}, "andra_läsaren")
         assert client.get("/api/admin/api-budget", headers=A).json()["by_source"][0]["source"] == "andra_läsaren"
     finally:
-        client.put("/api/admin/api-budget", json={"limit_kr": 10000.0}, headers=A)
+        client.put("/api/admin/api-budget", json={"limit_kr": 10000.0, "unlimited": True}, headers=A)
         client.post("/api/admin/api-budget/reset", json={}, headers=A)
