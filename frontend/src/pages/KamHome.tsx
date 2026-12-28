@@ -30,8 +30,12 @@ export default function KamHomePage() {
   };
   return (
     <main>
-      <h1>{tr("KAM – prisförhandling")}</h1>
-      <p className="lead" style={{ maxWidth: 900 }}>{tr("Den årliga prisförhandlingen med en KAM-kund: läs in underlaget, se kundens hela korg per produktområde och kalkylgrupp, justera rabatterna med direkt effekt på pris och marginal, låt verktyget peka ut grupper där ni tappar försäljning eller marginal, och presentera effekten för kunden.")}</p>
+      <div className="head">
+        <div>
+          <h1>{tr("KAM – prisförhandling")}</h1>
+          <p className="lead" style={{ maxWidth: 900 }}>{tr("Den årliga prisförhandlingen med en KAM-kund: läs in underlaget, se kundens hela korg per produktområde och kalkylgrupp, justera rabatterna med direkt effekt på pris och marginal, låt verktyget peka ut grupper där ni tappar försäljning eller marginal, och presentera effekten för kunden.")}</p>
+        </div>
+      </div>
       <p className="warn small">{tr("Simulerad: ingen skarp koppling till M3 ännu – underlaget läses ur filer.")}</p>
       {err && <p className="error small">{err} {!loaded && <button className="secondary small" onClick={load}>{tr("Försök igen")}</button>}</p>}
       <section className="card" style={{ padding: 14, marginBottom: 16, display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>

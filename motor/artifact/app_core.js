@@ -253,6 +253,10 @@ APP.route = () => {
     try { APP._vy.lamna(); } catch (e) { console.warn('Modulen kunde inte städa:', e); }
   }
   APP._vy = mod;
+  // Rörelsen när man kommer till en vy: klassen ligger kvar en kort stund, så att en omritning när
+  // ett fält ändras inte spelar upp den igen (embed.css).
+  { const h = document.documentElement; h.classList.remove('in'); void h.offsetWidth; h.classList.add('in');
+    clearTimeout(APP._inT); APP._inT = setTimeout(() => h.classList.remove('in'), 1500); }
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.r === (APP.mods[r] ? r : 'mangd')));
   try { mod.render($('#main')); } catch (e) {
     console.error(e);

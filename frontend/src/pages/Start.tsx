@@ -66,8 +66,12 @@ export default function StartPage() {
 
   return (
     <main>
-      <h1>{tr("Kom igång")}</h1>
-      <p className="lead" style={{ maxWidth: 820 }}>{tr("Allt du kan göra i Dahl, var det finns och hur det går till. Börja direkt här, eller välj en funktion nedan.")}</p>
+      <div className="head">
+        <div>
+          <h1>{tr("Kom igång")}</h1>
+          <p className="lead" style={{ maxWidth: 820 }}>{tr("Allt du kan göra i Dahl, var det finns och hur det går till. Börja direkt här, eller välj en funktion nedan.")}</p>
+        </div>
+      </div>
 
       <Link to="/guide" className="start-guide">
         <span className="start-guide-ic" aria-hidden="true">→</span>
