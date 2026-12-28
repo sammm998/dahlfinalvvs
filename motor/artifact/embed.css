@@ -16,7 +16,10 @@ html.embed{color-scheme:light;
 html.embed body{background:transparent;color:var(--ink);font-family:var(--text)}
 html.embed body::before,html.embed body::after{display:none!important}
 html.embed main{padding:40px 48px 72px!important;max-width:1320px}
-html.embed *{animation:none!important}
+/* Rörelse bara när man kommer till en vy (html.in sätts av APP.route en kort stund), aldrig vid varje
+   omritning – modulerna ritar om hela vyn när ett fält ändras. Analysvyn vid uppladdning och de lugna
+   dekorationerna får röra sig hela tiden. */
+html.embed:not(.in) *:not(.fxan *):not(.fxmsg *):not(.ckcube *):not(.sb-ikon):not(.lv){animation:none!important}
 
 /* rubriker som plattformens */
 html.embed h2{font:500 26px/1.15 var(--display)!important;letter-spacing:-.02em!important;padding-left:0!important;color:var(--ink)}
@@ -260,3 +263,128 @@ html:root:not(.x):not(.y) .storyband b{color:var(--ink,#0b1b28)}
   html.embed input,html.embed select,html.embed textarea{max-width:100%;min-width:0}
   html.embed table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
 }
+
+
+/* ======================= Runda 5: djup, ljus och rörelse i varje modul ======================= */
+html.embed{--navy0:#001a33;--navy1:#00305a;--navy2:#004976;--sky:#00aeef;--sky2:#38d0ff;--ease5:cubic-bezier(.2,.8,.2,1)}
+html.embed body{background:
+  radial-gradient(1100px 520px at 105% -8%,rgba(0,174,239,.075),transparent 60%),
+  radial-gradient(900px 480px at -12% 18%,rgba(0,73,118,.055),transparent 62%),#f6f8fb}
+
+/* Sidhuvudet i varje modul: ett marinblått band med rutnät och ett långsamt drivande ljus */
+html.embed .head{position:relative;isolation:isolate;overflow:hidden;align-items:center;gap:14px 28px;
+  padding:28px 32px 26px!important;margin:0 0 22px!important;border-radius:24px;color:#eaf6ff;
+  background:radial-gradient(120% 160% at 100% 0%,rgba(0,174,239,.30),transparent 55%),
+    linear-gradient(128deg,var(--navy0) 0%,var(--navy1) 52%,#0a5f97 100%);
+  box-shadow:0 34px 60px -38px rgba(0,38,77,.85),inset 0 1px 0 rgba(255,255,255,.10)}
+html.embed .head::after{content:""!important;position:absolute;inset:0;height:auto;z-index:-1;border-radius:0;box-shadow:none;
+  background-image:linear-gradient(rgba(255,255,255,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.055) 1px,transparent 1px);
+  background-size:30px 30px;-webkit-mask-image:linear-gradient(100deg,transparent 18%,#000 75%);mask-image:linear-gradient(100deg,transparent 18%,#000 75%)}
+html.embed .head::before{content:"";position:absolute;z-index:-1;width:420px;height:420px;right:-120px;top:-210px;border-radius:50%;
+  background:radial-gradient(circle,rgba(56,208,255,.34),transparent 66%);pointer-events:none}
+html.embed.in .head::before{animation:hdIn 1.4s var(--ease5) both}
+@keyframes hdIn{from{opacity:0;transform:translate(60px,-40px) scale(.8)}}
+html.embed:root:not(.x) .head h1,html.embed:root:not(.x) .head h2{color:#fff!important;-webkit-text-fill-color:#fff!important;background:none!important;text-shadow:0 2px 24px rgba(0,0,0,.25)}
+html.embed .head h1{font-weight:600!important;font-size:clamp(28px,2.6vw,40px)!important}
+html.embed:root:not(.x) .head p,html.embed:root:not(.x) .head .lead,html.embed:root:not(.x) .head .mute,html.embed:root:not(.x) .head .small,html.embed:root:not(.x) .head label{color:rgba(222,238,250,.80)!important}
+html.embed .head p{max-width:86ch;line-height:1.6}
+html.embed .head b,html.embed .head strong{color:#fff}
+html.embed .head a{color:#9fe3ff}
+html.embed:root:not(.x) .head button{background:rgba(255,255,255,.08)!important;color:#fff!important;-webkit-text-fill-color:#fff!important;
+  border-color:rgba(255,255,255,.26)!important;box-shadow:none!important;backdrop-filter:blur(8px)}
+html.embed:root:not(.x) .head button:hover:not(:disabled){background:rgba(255,255,255,.17)!important;border-color:rgba(255,255,255,.55)!important}
+html.embed:root:not(.x) .head button.pri{background:linear-gradient(180deg,#fff,#e8f4fc)!important;color:var(--navy2)!important;-webkit-text-fill-color:var(--navy2)!important;
+  border-color:#fff!important;box-shadow:0 10px 26px -12px rgba(56,208,255,.9)!important}
+html.embed:root:not(.x) .head button:disabled{background:rgba(255,255,255,.05)!important;color:rgba(255,255,255,.4)!important;-webkit-text-fill-color:rgba(255,255,255,.4)!important;border-color:rgba(255,255,255,.12)!important}
+html.embed .head select,html.embed .head input:not([type=checkbox]):not([type=radio]){background:rgba(255,255,255,.96);color:var(--ink);border-color:rgba(255,255,255,.4)}
+html.embed .head .drop{background:rgba(255,255,255,.07)!important;border:1.5px dashed rgba(159,227,255,.55)!important;color:#fff!important;border-radius:999px}
+html.embed .head .drop:hover{background:rgba(255,255,255,.14)!important;border-color:#9fe3ff!important}
+html.embed .head .tag,html.embed .head .badge{background:rgba(255,255,255,.12)!important;color:#fff!important;border:1px solid rgba(255,255,255,.2)}
+html.embed .head .mono{color:#bfe9ff}
+
+/* Nyckeltal: en ljusstrimma överst, talet i en blå gradient och ett lyft när man pekar */
+html.embed .kpi{position:relative;overflow:hidden;isolation:isolate;padding:18px 20px 16px!important;
+  background:linear-gradient(180deg,#fff 0%,#fbfdff 100%)!important;border:1px solid #e3eaf1!important;border-radius:18px!important;
+  box-shadow:0 1px 2px rgba(16,24,40,.04),0 12px 28px -22px rgba(0,49,90,.5)!important;
+  transition:transform .35s var(--ease5),box-shadow .35s var(--ease5),border-color .35s!important}
+html.embed .kpi:not(.ck)::before{display:block!important;content:"";position:absolute;inset:0 0 auto 0;height:3px;
+  background:linear-gradient(90deg,var(--navy2),var(--sky) 55%,rgba(0,174,239,0));transform-origin:left}
+html.embed.in .kpi:not(.ck)::before{animation:kpBar 1s var(--ease5) both .25s}
+html.embed .kpi:not(.ck)::after{display:block!important;content:"";position:absolute;z-index:-1;right:-40px;top:-60px;width:150px;height:150px;border-radius:50%;
+  background:radial-gradient(circle,rgba(0,174,239,.10),transparent 70%);transition:transform .6s var(--ease5)}
+html.embed .kpi:hover{transform:translateY(-3px)!important;border-color:#cddbe7!important;box-shadow:0 2px 4px rgba(16,24,40,.05),0 22px 40px -24px rgba(0,49,90,.55)!important}
+html.embed .kpi:hover::after{transform:scale(1.35) translate(-14px,10px)}
+html.embed:root:not(.x) .kpi .v{font-weight:650!important;letter-spacing:-.035em;line-height:1.02;
+  background:linear-gradient(115deg,#00203d 10%,#0a5f97 70%,#0a84c6)!important;-webkit-background-clip:text!important;background-clip:text!important;
+  -webkit-text-fill-color:transparent!important;color:transparent!important}
+html.embed .kpi .l{margin-top:8px;line-height:1.45}
+@keyframes kpBar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+
+/* Kort: mjukare hörn och djup, och ett blått sken längs kanten när man pekar på ett kort i ett rutnät */
+html.embed .card{border-radius:18px!important;border-color:#e6ecf2!important;box-shadow:0 1px 2px rgba(16,24,40,.04),0 16px 34px -30px rgba(0,49,90,.55)!important;transition:box-shadow .3s,border-color .3s}
+html.embed .grid>.card:hover{border-color:#cfdde9!important;box-shadow:0 2px 4px rgba(16,24,40,.05),0 24px 44px -30px rgba(0,49,90,.6)!important}
+html.embed .card h3{display:flex;align-items:center;gap:9px}
+html.embed .card>h3:first-child::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--sky);box-shadow:0 0 0 4px rgba(0,174,239,.14)}
+
+/* Flikar: vald flik i Dahls blå med ett sken, inte svart */
+html.embed:root:not(.x) .tabs button.on,html.embed:root:not(.x) .tabs a.on,html.embed .tabs button[aria-selected=true]{
+  background:linear-gradient(135deg,var(--navy1),#0a6fae)!important;color:#fff!important;box-shadow:0 8px 18px -10px rgba(0,73,118,.9)!important}
+html.embed .tabs button:not(.on):hover{color:var(--ink)!important;background:#f1f5f9!important}
+html.embed .tabs{padding:5px!important;box-shadow:0 1px 2px rgba(16,24,40,.04),0 10px 24px -20px rgba(0,49,90,.5)!important}
+
+/* Primärknappar: djupare blå med ett ljussvep vid hovring */
+html.embed button.pri{position:relative;overflow:hidden;background:linear-gradient(180deg,#0a6fae,#004976)!important;box-shadow:0 10px 22px -12px rgba(0,73,118,.9),inset 0 1px 0 rgba(255,255,255,.18)!important}
+html.embed button.pri::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.35) 50%,transparent 70%);transform:translateX(-120%);transition:transform .7s var(--ease5);pointer-events:none}
+html.embed button.pri:hover:not(:disabled)::after{transform:translateX(120%)}
+html.embed button:hover:not(:disabled):not(.ghost){transform:translateY(-1px)}
+
+/* Uppladdningsytor: tydligt levande, blå kant och ett sken när en fil hålls över */
+html.embed .drop{position:relative;border-radius:18px!important;border:1.5px dashed #b9cfe0!important;
+  background:linear-gradient(180deg,rgba(0,174,239,.035),rgba(0,73,118,.02))!important;transition:border-color .25s,background .25s,box-shadow .25s,transform .25s}
+html.embed main .drop:hover,html.embed main .drop.over{border-color:var(--sky)!important;background:linear-gradient(180deg,rgba(0,174,239,.08),rgba(0,73,118,.03))!important;
+  box-shadow:0 0 0 5px rgba(0,174,239,.10),0 18px 36px -26px rgba(0,120,190,.8)}
+html.embed main .drop.over{transform:scale(1.01)}
+
+/* Tabeller: luft, mjuk rubrikrad och en blå markör på raden man pekar på */
+html.embed main .card.scroll{border-radius:18px!important;overflow:auto}
+html.embed tbody tr:hover td{background:#f3f8fc!important}
+html.embed tbody tr:hover td:first-child{box-shadow:inset 3px 0 0 var(--sky)}
+html.embed th{background:linear-gradient(180deg,#f8fafc,#f2f5f9)!important}
+
+/* Märken och notiser */
+html.embed .tag{padding:2px 9px;font-size:11.5px}
+html.embed .note{border-radius:14px!important;border-left-width:4px!important;box-shadow:0 10px 24px -22px rgba(138,90,0,.6)}
+
+/* In i vyn: delarna glider upp i tur och ordning */
+@keyframes dIn{from{opacity:0;transform:translateY(18px) scale(.985);filter:blur(3px)}to{opacity:1;transform:none;filter:none}}
+html.embed.in main>*{animation:dIn .7s var(--ease5) both}
+html.embed.in main>*:nth-child(2){animation-delay:.06s}html.embed.in main>*:nth-child(3){animation-delay:.12s}
+html.embed.in main>*:nth-child(4){animation-delay:.18s}html.embed.in main>*:nth-child(5){animation-delay:.24s}
+html.embed.in main>*:nth-child(n+6){animation-delay:.3s}
+html.embed.in main .grid>*{animation:dIn .65s var(--ease5) both}
+html.embed.in main .grid>*:nth-child(1){animation-delay:.14s}html.embed.in main .grid>*:nth-child(2){animation-delay:.2s}
+html.embed.in main .grid>*:nth-child(3){animation-delay:.26s}html.embed.in main .grid>*:nth-child(4){animation-delay:.32s}
+html.embed.in main .grid>*:nth-child(n+5){animation-delay:.38s}
+html.embed.in main .head h1{animation:dIn .8s var(--ease5) both .05s}
+
+@media (max-width:700px){
+  html.embed .head{padding:20px 18px!important;border-radius:18px}
+  html.embed .head h1{font-size:26px!important}
+  html.embed .kpi{padding:14px 15px 13px!important}
+}
+@media (prefers-reduced-motion:reduce){
+  html.embed .head::before,html.embed .kpi::before,html.embed.in main *{animation:none!important}
+  html.embed .kpi,html.embed button,html.embed .drop{transition:none!important;transform:none!important}
+}
+/* Stora uppladdningsytor: en ikon som lyfts när man pekar, och texten centrerad under rubriken */
+html.embed main .drop>b:first-child{display:block}
+html.embed main .drop>b:first-child::before{content:"";display:block;width:46px;height:46px;margin:0 auto 12px;border-radius:15px;
+  background:linear-gradient(145deg,#38d0ff,#004976);box-shadow:0 14px 26px -14px rgba(0,73,118,.9),inset 0 1px 0 rgba(255,255,255,.35);
+  -webkit-mask:none;transition:transform .35s var(--ease5)}
+html.embed main .drop>b:first-child::after{content:"";position:absolute;left:50%;width:22px;height:22px;margin:-46px 0 0 -11px;background:#fff;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 16V4'/%3E%3Cpath d='m6 10 6-6 6 6'/%3E%3Cpath d='M4 20h16'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 16V4'/%3E%3Cpath d='m6 10 6-6 6 6'/%3E%3Cpath d='M4 20h16'/%3E%3C/svg%3E") center/contain no-repeat;transition:transform .35s var(--ease5)}
+html.embed main .drop:hover>b:first-child::before,html.embed main .drop.over>b:first-child::before{transform:translateY(-4px) rotate(-6deg)}
+html.embed main .drop:hover>b:first-child::after,html.embed main .drop.over>b:first-child::after{transform:translateY(-4px)}
+html.embed main .drop p,html.embed main .drop>.small,html.embed main .drop>.mute{margin-left:auto!important;margin-right:auto!important;max-width:62ch}
+html.embed main .drop.busy>b:first-child::before,html.embed main .drop.busy>b:first-child::after,html.embed main .drop.analyzing>b:first-child::before,html.embed main .drop.analyzing>b:first-child::after{display:none}

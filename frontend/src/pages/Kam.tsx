@@ -51,8 +51,12 @@ export default function KamPage() {
 
   return (
     <main>
-      <h1>{tr("KAM – prisjustering för KAM-kund")}</h1>
-      <p className="lead" style={{ maxWidth: 900 }}>{tr("Kundens artiklar med antal och kostpris räknas mot ny prislista och matris: Ändr % och bruttovinst (Hbv%) per produktområde, produktgrupp och kalkylgrupp. Ändra kundavvikelser och extrarabatt, skicka för attest och registrera.")}</p>
+      <div className="head">
+        <div>
+          <h1>{tr("KAM – prisjustering för KAM-kund")}</h1>
+          <p className="lead" style={{ maxWidth: 900 }}>{tr("Kundens artiklar med antal och kostpris räknas mot ny prislista och matris: Ändr % och bruttovinst (Hbv%) per produktområde, produktgrupp och kalkylgrupp. Ändra kundavvikelser och extrarabatt, skicka för attest och registrera.")}</p>
+        </div>
+      </div>
       <p className="warn small" style={{ maxWidth: 900 }}>{tr("Simulerad: ingen skarp koppling till M3. Statistiken kommer ur en uppladdad fil eller kundens offerter, prislistan och matrisen ur prisfilen, och registreringen skriver kundens rabatter i tjänstens offertdata.")}</p>
       {status && <div className="row small" style={{ gap: 6, flexWrap: "wrap" }}>
         <span className={`badge ${status.prislista ? "ok" : "warn"}`}>{trf("Prislista: {0} artiklar", status.prislista)}</span>
