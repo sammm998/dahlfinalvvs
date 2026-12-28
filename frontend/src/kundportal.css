@@ -305,3 +305,47 @@ a.kp-stat:hover { transform: translateY(-3px); border-color: rgba(0,181,226,.4);
   .kp *, .kp *::before, .kp *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; }
   .kp-hus-linje, .kp-hus-ror { stroke-dashoffset: 0; }
 }
+
+/* byggnaden i 3D */
+.kp-3d { position: relative; width: 100%; height: 100%; min-height: 280px; overflow: hidden; border-radius: inherit;
+  background: radial-gradient(120% 90% at 50% 0%, #d9e6f1 0%, #b9cadb 42%, #6f879e 100%); }
+.kp-3d canvas { display: block; touch-action: none; }
+.kp-3d-status { position: absolute; inset: 0; display: flex; gap: 12px; align-items: center; justify-content: center; color: #23384c; font-size: 14px; }
+.kp-3d-status .kp-laddar { width: 22px; height: 22px; margin: 0; }
+.kp-3d-tips { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 6px 14px; border-radius: 99px; background: rgba(5, 13, 24, .55); color: #eef5fb; font-size: 12px; pointer-events: none; animation: kpFade .6s ease 1s both; opacity: 0; white-space: nowrap; }
+.kp-3dkort { padding: 0; overflow: hidden; }
+.kp-3dkort .kp-3d { height: min(62vh, 620px); border-radius: 22px 22px 0 0; }
+.kp-3d-text { display: flex; flex-direction: column; gap: 4px; padding: 16px 22px 20px; }
+
+/* offerten öppnas med byggnaden */
+.kp-modal.med3d { width: min(1100px, 100%); padding: 0; }
+.kp-modal.med3d > :not(.kp-ointro):not(.kp-modal-x) { margin-left: 32px; margin-right: 32px; }
+.kp-modal.med3d > :last-child { margin-bottom: 32px; }
+.kp-modal.med3d .kp-modal-x { z-index: 3; background: rgba(5, 13, 24, .5); }
+.kp-ointro { position: relative; height: min(66vh, 640px); margin-bottom: 26px; border-radius: 26px 26px 0 0; overflow: hidden; }
+.kp-ointro .kp-3d { position: absolute; inset: 0; min-height: 0; }
+.kp-ointro::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(5,13,24,.55) 0%, rgba(5,13,24,0) 34%, rgba(5,13,24,0) 52%, rgba(10,22,38,.92) 100%); }
+.kp-ointro-text { position: absolute; z-index: 2; left: 36px; right: 36px; top: 34px; bottom: 30px; display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
+.kp-ointro-text > * { pointer-events: auto; }
+.kp-ointro-chip { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: #bfefff; padding: 5px 12px; border-radius: 99px; border: 1px solid rgba(191, 239, 255, .35); background: rgba(5,13,24,.35); animation: kpRise .8s var(--kp-ease) .2s both; }
+.kp-ointro-text h2 { margin: 14px 0 4px; font-size: clamp(30px, 4.6vw, 52px); letter-spacing: -0.03em; text-shadow: 0 4px 30px rgba(0,0,0,.45); animation: kpRise .9s var(--kp-ease) .45s both; }
+.kp-ointro-text p { margin: 0; font-size: 17px; color: #dfe9f3; text-shadow: 0 2px 16px rgba(0,0,0,.5); animation: kpRise .9s var(--kp-ease) .7s both; }
+.kp-ointro-summa, .kp-ointro-text .kp-knapp { margin-top: auto; opacity: 0; transform: translateY(14px); transition: opacity .8s var(--kp-ease), transform .8s var(--kp-ease); }
+.kp-ointro-summa { display: flex; align-items: baseline; gap: 10px; }
+.kp-ointro-summa b { font-size: clamp(36px, 6vw, 68px); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; background: linear-gradient(90deg, #fff, #9fe8ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.kp-ointro-summa span { color: var(--kp-mut); }
+.kp-ointro-text .kp-knapp { margin-top: 14px; transition-delay: .25s; }
+.kp-ointro.klar .kp-ointro-summa, .kp-ointro.klar .kp-ointro-text .kp-knapp { opacity: 1; transform: none; }
+.kp-ointro-hoppa { position: absolute; z-index: 3; right: 64px; top: 20px; background: rgba(5,13,24,.5); color: #eef5fb; border: 1px solid rgba(255,255,255,.18); border-radius: 99px; padding: 6px 14px; font-size: 13px; cursor: pointer; box-shadow: none; text-transform: none; letter-spacing: 0; font-weight: 500; }
+@media (max-width: 700px) {
+  .kp-modal.med3d > :not(.kp-ointro):not(.kp-modal-x) { margin-left: 18px; margin-right: 18px; }
+  .kp-ointro { height: 72vh; }
+  .kp-ointro-text { left: 18px; right: 18px; top: 22px; bottom: 20px; }
+  .kp-ointro-hoppa { right: 60px; top: 18px; }
+  .kp-3dkort .kp-3d { height: 56vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kp-ointro-summa, .kp-ointro-text .kp-knapp { transition: none; }
+}
+/* en öppen ruta ligger över sidhuvudet: huvudytan har egen stapling, så den lyfts medan rutan är öppen */
+.kp-main:has(.kp-lightbox) { z-index: 30; }

@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from . import crm_service as svc
 from .auth import current_user
 from .crm_api import _deal_or_404, _owner_user, forbid_read_only, role_of
-from .crm_models import (CrmAcceptance, CrmDeal, CrmDelivery, CrmDeliveryCost, CrmOfferLine, CrmOfferVersion,
+from .crm_models import (CrmAcceptance, CrmCustomer, CrmDeal, CrmDelivery, CrmDeliveryCost, CrmOfferLine, CrmOfferVersion,
                          CrmOrder, CrmTask)
 from .db import User, get_db
 
@@ -211,6 +211,15 @@ def registrera_bestallning(version_id: str, body: BestallIn | None = None, db: S
         db.rollback()
         finns = db.query(CrmOrder).filter(CrmOrder.version_id == v.id).first()
         return JSONResponse(status_code=200, content={**_order_dict(finns), "redan_registrerad": True})
+    # 09.02: det som beställs är sålt. Positionerna får status såld direkt ur ordern, inte för hand,
+    # och utfallet skrivs till affärens historik som när säljaren sätter det själv.
+    from .crm_hitrate import _satt, logga_utfall
+    salda = [r for r in db.query(CrmOfferLine).filter(CrmOfferLine.version_id == v.id, CrmOfferLine.vald.is_(True)).all()
+             if r.status != "sald"]
+    for r in salda:
+        _satt(db, r, "sald", "", "", None)
+    if salda:
+        logga_utfall(db, v, salda, user)
     svc.log_event(db, deal, "event", f"Beställning registrerad: {len(u['poster'])} positioner, {u['summa_sek']} kr"
                   + (f", {u['avvikelser']} avvikelser mot kundens val" if u.get("avvikelser") else "")
                   + f", order {KANALER[kanal][1]}",
@@ -259,10 +268,20 @@ def orderfil(order_id: str, db: Session = Depends(get_db), user: User = Depends(
     def cell(x) -> str:
         t = str(x if x is not None else "").replace(";", ",").replace("\n", " ")
         return "'" + t if t[:1] in ("=", "+", "-", "@") else t
-    rader = ["Rad;Pos;Artikel (RSK);Benämning;Antal;Enhet;Pris (kr)"]
+    # 08.18: kundnummer, projektmärkning, leveransadress och datum följer med varje rad, så att M3 eller
+    # webbshoppen inte behöver få dem på annat sätt. Leveransen är den första planerade för affären.
+    kund = db.get(CrmCustomer, deal.customer_id) if deal.customer_id else None
+    lev = (db.query(CrmDelivery).filter(CrmDelivery.deal_id == deal.id, CrmDelivery.status != "levererad")
+           .order_by(CrmDelivery.nummer).first())
+    kundnr = (kund.motor_customer_id if kund else "") or ""
+    markning = ((lev.markning if lev else "") or deal.title or "")
+    adress = " ".join(x for x in ((lev.mottagare if lev else ""), (lev.adress if lev else "")) if x)
+    datum = lev.datum.isoformat() if lev and lev.datum else ""
+    rader = ["Rad;Pos;Artikel (RSK);Benämning;Antal;Enhet;Pris (kr);Kundnummer;Projektmärkning;Leveransadress;Leveransdatum"]
     for i, p in enumerate(o.rader or [], start=1):
         rader.append(";".join(cell(x) for x in (i, p.get("pos", ""), p.get("rsk", ""), p.get("beskrivning", ""),
-                                                 f"{float(p.get('antal') or 0):g}", p.get("enhet", ""), p.get("pris_sek", 0))))
+                                                 f"{float(p.get('antal') or 0):g}", p.get("enhet", ""), p.get("pris_sek", 0),
+                                                 kundnr, markning, adress, datum)))
     namn = "".join(c if c.isascii() and c.isalnum() else "_" for c in (deal.title or "order"))[:60]
     kanal = _kanal(o) or "m3"
     return Response("\r\n".join(rader) + "\r\n", media_type="text/csv; charset=utf-8",

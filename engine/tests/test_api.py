@@ -1092,7 +1092,7 @@ def test_a_calculation_prices_the_reading_and_the_tender_carries_the_same_number
     brutto = f"{s['totals']['brutto_kr']:,.2f}".replace(",", " ").replace(".", ",")
     assert brutto in text, f"anbudet ska bära kalkylens summa {brutto}"
     assert "Förbehåll" in text and "Förutsättningar" in text
-    assert "ABT 06" in text and "Garantitid" in text, "standardavtalet och dess villkor står i anbudet"
+    assert "AB 04" in text and "Garantitid" in text, "standardavtalet och dess villkor står i anbudet"
     assert f"Sida 1 av {len(doc)}" in text, "varje sida bär sitt nummer"
     fonts = {f[3] for pg in doc for f in pg.get_fonts()}
     from app.calc import font_dir

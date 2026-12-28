@@ -22,8 +22,8 @@ import hashlib
 import secrets
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, Response
 from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel, Field
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text
@@ -40,6 +40,7 @@ personal = APIRouter(prefix="/api/kundportal", tags=["kundportal-personal"])
 
 FASER = ["Förfrågan", "Underlag och mängdning", "Offert", "Order", "Leverans", "Klart"]
 INVITE_DAYS = 14
+MODEL_MAX_BYTES = 150 * 1024 * 1024     # en hel byggnad i glTF ryms; större filer är oftast fel fil
 TOKEN_HOURS = 12
 
 
@@ -83,6 +84,11 @@ class KpProject(Base):
     next_step: Mapped[str] = mapped_column(String(500), default="")
     eta: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
     show_drawings: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 3D-modellen av byggnaden som kunden ser (binärt glTF), med namn, storlek och när den lades upp
+    model_key: Mapped[str] = mapped_column(String(255), default="")
+    model_name: Mapped[str] = mapped_column(String(255), default="")
+    model_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    model_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[str] = mapped_column(String(32), default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
@@ -192,13 +198,19 @@ def _drawings(db: Session, p: KpProject) -> list[dict]:
     return [{"id": d.id, "namn": d.filename} for d in rows]
 
 
+def _model_dict(p: KpProject) -> dict | None:
+    if not p.model_key:
+        return None
+    return {"namn": p.model_name, "bytes": p.model_bytes, "at": _iso(p.model_at)}
+
+
 def _project_dict(db: Session, p: KpProject, full: bool = False) -> dict:
     offers = _offers(db, p)
     out = {"id": p.id, "title": p.title, "ort": p.ort, "phase": max(0, min(p.phase, len(FASER) - 1)),
            "fas": FASER[max(0, min(p.phase, len(FASER) - 1))], "progress": max(0, min(p.progress, 100)),
            "next_step": p.next_step, "eta": _iso(p.eta), "updated_at": _iso(p.updated_at),
            "offerter_att_besvara": sum(1 for v in offers if v.status == "skickad"),
-           "ritningar": len(_drawings(db, p))}
+           "ritningar": len(_drawings(db, p)), "modell": _model_dict(p)}
     if full:
         ups = db.query(KpUpdate).filter(KpUpdate.kp_project_id == p.id).order_by(KpUpdate.created_at.desc()).limit(60).all()
         out.update({
@@ -350,6 +362,15 @@ def kund_drawing_image(kp_id: str, drawing_id: str, page: int = 0, px: int = 140
     return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=600"})
 
 
+@kund.get("/projects/{kp_id}/modell")
+def kund_model(kp_id: str, acc: KpAccount = Depends(current_kund), db: Session = Depends(get_db)):
+    p = _project_or_404(db, acc, kp_id)
+    if not p.model_key or not storage.exists(p.model_key):
+        raise HTTPException(404, "Projektet har ingen 3D-modell")
+    return FileResponse(storage.path(p.model_key), media_type="model/gltf-binary",
+                        headers={"Cache-Control": "private, max-age=600"})
+
+
 def _offer_for(db: Session, acc: KpAccount, vid: str) -> tuple[CrmOfferVersion, KpProject]:
     v = db.get(CrmOfferVersion, vid)
     if v is None or v.status not in ("skickad", "godkand", "nekad"):
@@ -364,7 +385,7 @@ def _offer_for(db: Session, acc: KpAccount, vid: str) -> tuple[CrmOfferVersion, 
 def kund_offer(vid: str, acc: KpAccount = Depends(current_kund), db: Session = Depends(get_db)):
     v, p = _offer_for(db, acc, vid)
     return {**_offer_dict(v), "snapshot": v.snapshot_json, "snapshot_sha256": v.snapshot_sha256,
-            "projekt": p.title, "kp_project_id": p.id}
+            "projekt": p.title, "kp_project_id": p.id, "ort": p.ort, "modell": bool(p.model_key)}
 
 
 @kund.get("/offers/{vid}/pdf")
@@ -642,9 +663,64 @@ def staff_patch(kp_id: str, body: KpPatch, db: Session = Depends(get_db), user: 
     return _project_dict(db, p, full=True)
 
 
+@personal.get("/projects")
+def staff_projects(db: Session = Depends(get_db), user: User = Depends(_staff)):
+    """Alla projekt i kundportalen, för att välja vart en 3D-modell ska."""
+    rows = db.query(KpProject, CrmCustomer).join(CrmCustomer, CrmCustomer.id == KpProject.customer_id) \
+        .order_by(KpProject.updated_at.desc()).limit(500).all()
+    return {"projekt": [{"id": p.id, "title": p.title, "kund": c.name, "modell": _model_dict(p)} for p, c in rows]}
+
+
+def _glb_ok(head: bytes) -> bool:
+    # binärt glTF 2.0: "glTF", version 2, och första biten är JSON
+    return len(head) >= 20 and head[:4] == b"glTF" and int.from_bytes(head[4:8], "little") == 2 and head[16:20] == b"JSON"
+
+
+@personal.post("/projects/{kp_id}/modell")
+async def staff_model(kp_id: str, file: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(_writer)):
+    p = _kp_or_404(db, kp_id)
+    head = await file.read(20)
+    if not _glb_ok(head):
+        raise HTTPException(422, "Filen är inte en 3D-modell i glTF-format (.glb)")
+    import tempfile
+    size = len(head)
+    with tempfile.TemporaryFile() as tmp:
+        tmp.write(head)
+        while chunk := await file.read(1 << 20):
+            size += len(chunk)
+            if size > MODEL_MAX_BYTES:
+                raise HTTPException(413, f"Modellen är större än {MODEL_MAX_BYTES // (1024 * 1024)} MB")
+            tmp.write(chunk)
+        tmp.seek(0)
+        key = f"kundportal/{p.id}/modell.glb"
+        storage.put(key, tmp)
+    forsta = not p.model_key
+    namn = (file.filename or "modell.glb").rsplit("/", 1)[-1][:255]
+    p.model_key, p.model_name, p.model_bytes, p.model_at = key, namn, size, _now()
+    p.updated_at = _now()
+    db.add(KpUpdate(kp_project_id=p.id, kind="milstolpe",
+                    text="Byggnaden finns nu i 3D i portalen" if forsta else "3D-modellen av byggnaden är uppdaterad",
+                    author_name=_staff_name(user)))
+    db.commit()
+    return _project_dict(db, p, full=True)
+
+
+@personal.delete("/projects/{kp_id}/modell")
+def staff_model_delete(kp_id: str, db: Session = Depends(get_db), user: User = Depends(_writer)):
+    p = _kp_or_404(db, kp_id)
+    if p.model_key:
+        storage.delete_prefix(f"kundportal/{p.id}")
+    p.model_key, p.model_name, p.model_bytes, p.model_at = "", "", 0, None
+    p.updated_at = _now()
+    db.commit()
+    return _project_dict(db, p, full=True)
+
+
 @personal.delete("/projects/{kp_id}")
 def staff_unshare(kp_id: str, db: Session = Depends(get_db), user: User = Depends(_writer)):
     p = _kp_or_404(db, kp_id)
+    if p.model_key:
+        storage.delete_prefix(f"kundportal/{p.id}")
     db.query(KpUpdate).filter(KpUpdate.kp_project_id == p.id).delete()
     db.delete(p)
     db.commit()

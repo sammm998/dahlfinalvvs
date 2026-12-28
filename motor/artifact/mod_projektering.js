@@ -17,7 +17,8 @@
   function ensure() {
     if (host) return;
     host = document.createElement('section'); host.id = 'projHost'; host.hidden = true;
-    host.innerHTML = `<div class="pj-bar"><div><b id="pjT">Projektering från IFC</b> <span class="mute small" id="pjP"></span></div>
+    host.innerHTML = `<div class="pj-bar"><div><b id="pjT">Projektering från IFC</b> <span class="mute small" id="pjP"></span>
+        <span class="small mute" title="Resultatet är ett underlag för mängd och offert. Det ersätter inte projektörens handlingar.">· Kalkylstöd, inte projektering eller bygghandling</span></div>
       <div class="row"><button id="pjAnim" hidden title="Spela upp hur byggnaden byggs upp ur IFC-modellen">▶ Byggnationen</button><span class="small mute">Till Dahl:</span>
       <button id="pjRad" title="Radiatorerna från projekteringen korsas mot Altech med Dahls regler (Golden Standard)">Radiatorer → Altech</button>
       <button id="pjMangd" class="pri" title="Rör per system, material och dimension blir mängdlista och offert med kundens priser">Rör → Mängdning &amp; offert</button></div></div>

@@ -3825,3 +3825,12 @@ main article.card:hover { box-shadow: var(--e2); transform: translateY(-1px); }
   .gd-top .sp { display: none; }
   .gd-open { white-space: nowrap; }
 }
+
+/* kundportalen, personalens sida: byggnaden i 3D och offertlänkar */
+.kpa-modell { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; padding: 12px 14px; border: 1px dashed var(--line, #e3e3e3); border-radius: 12px; margin: 12px 0 4px; }
+.kpa-modell > div:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 260px; }
+.kpa-lankknapp { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 6px 11px; border-radius: 8px; border: 1px solid var(--line, #e3e3e3); color: var(--ink); background: transparent; cursor: pointer; text-decoration: none; }
+.kpa-lankknapp:hover { background: rgba(13, 13, 13, 0.045); }
+.kpa-st.fel { background: #fdecec; color: #b42318; }
+.kpa-offlankar { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 2px; }
+.kpa-offlankar .kpa-rad { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
