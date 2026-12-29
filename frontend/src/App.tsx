@@ -86,6 +86,8 @@ function navGroups(): { key: string; label: string; title: string; icon: JSX.Ele
       { to: "/portal#crm-leads", label: tr("Leads") },
       { to: "/portal#crm-pipeline", label: tr("Pipeline") },
       { to: "/portal#crm-kunder", label: tr("Kunder") },
+      { to: "/portal#order", label: tr("Orderläggning") },
+      { to: "/portal#crm-m3", label: tr("M3-flödet") },
       { to: "/portal#crm-kundvard", label: tr("Kundvård") },
       { to: "/kundportal", label: tr("Kundportal") },
       { to: "/portal#crm-uppgifter", label: tr("Att göra") },
@@ -105,7 +107,7 @@ function isHere(to: string, path: string, hash: string, exakt = false): boolean 
   const vy = (hash || "").replace(/^#/, "").split("?")[0];
   if (vy === h) return true;
   if (exakt) return false;
-  const fam = (x: string) => x.startsWith("crm-") || x === "chatt" ? "crm" : x.startsWith("proj-") ? "proj" : x;
+  const fam = (x: string) => x.startsWith("crm-") || x === "chatt" || x === "order" ? "crm" : x.startsWith("proj-") ? "proj" : x;
   return fam(vy) === fam(h) && fam(h) !== h;
 }
 
