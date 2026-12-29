@@ -268,6 +268,11 @@ app.include_router(crm_fas3.router)
 
 from . import crm_crud  # noqa: E402
 app.include_router(crm_crud.router)
+from . import m3_feed  # noqa: E402  (registrerar M3-tabellerna på Base före init_db)
+app.include_router(m3_feed.router)
+app.include_router(m3_feed.maskin)
+from . import order_tool  # noqa: E402  (orderläggning för vanliga order)
+app.include_router(order_tool.router)
 
 from . import crm_leads  # noqa: E402
 app.include_router(crm_leads.router)

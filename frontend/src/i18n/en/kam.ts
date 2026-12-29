@@ -348,6 +348,8 @@ export const kam: Record<string, string> = {
   "Leads": "Leads",
   "Pipeline": "Pipeline",
   "Kunder": "Customers",
+  "Orderläggning": "Order entry",
+  "M3-flödet": "M3 feed",
   "Rapporter": "Reports",
   "Chatt & agenter": "Chat & agents",
   "Kalkyl, offert, badrum och krav": "Estimating, quotes, bathrooms and requirements",

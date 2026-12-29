@@ -1664,6 +1664,7 @@ async function kundkort(el) {
     </div>
     ${kundresa(k, o)}
     <div id="planBox"></div>
+    <div id="m3Box"></div>
     <div class="grid" style="grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:14px;align-items:start">
       <div>
         <div class="card"><h3>Aktiviteter <span class="badge">${o.aktiviteter.length}</span></h3>
@@ -1687,6 +1688,7 @@ async function kundkort(el) {
       </div>
     </div>`;
   el.querySelectorAll('[data-open]').forEach(x => x.onclick = () => openAffar(x.dataset.open));
+  if (APP.m3Ruta) APP.m3Ruta($('#m3Box', el), k.id);           // mod_m3order.js: kredit och villkor ur M3, ny order
   $('#kAkt', el).onclick = () => loggaAktivitet(k.id, null, rita);
   el.querySelectorAll('[data-ring]').forEach(b => b.onclick = async () => {
     const v = await APP.form('Samtal med ' + o.kontakter.find(c => c.id === b.dataset.ring).name, [

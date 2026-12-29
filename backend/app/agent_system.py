@@ -122,6 +122,7 @@ def _page_for(path: str, method: str, resp: Any) -> str | None:
                        ("/api/motor/kam", "/portal#kam"), ("/api/motor/krav", "/portal#krav"),
                        ("/api/crm/forfragningar", "/portal#crm-forfragningar"), ("/api/crm/leads", "/portal#crm-leads"),
                        ("/api/crm/tasks", "/portal#crm-uppgifter"), ("/api/chat", "/portal#chatt"),
+                       ("/api/crm/m3", "/portal#crm-m3"), ("/api/order", "/portal#order"),
                        ("/api/avlopp", "/portal#avlopp"), ("/api/hanger-sets", "/portal#hangers"),
                        ("/api/crm", "/portal#crm-pipeline"), ("/api/radiators", "/radiatorer"), ("/api/materials", "/material"),
                        ("/api/kam", "/kam"), ("/api/cad", "/cad"), ("/api/academy", "/lar")):
