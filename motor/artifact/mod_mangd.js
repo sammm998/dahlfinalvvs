@@ -191,10 +191,28 @@ M.render = (el) => {
    <div class="card kpi"><div class="v" style="color:${nRev + A.flags.length ? 'var(--red)' : 'inherit'}">${nRev} / ${A.flags.length}</div><div class="l">att granska (under ${thr} %) / flaggor</div></div>
    <div class="card kpi"><div class="v">${kr(tot)}</div><div class="l">nettosumma prissatta rader · ${esc(cust.namn.split(' (')[0])}</div></div>
   </div>
+  ${APP.token ? `<div class="card" style="margin-top:14px;border-left:4px solid var(--blue, #004976)"><b>Snabbmängdning i webbläsaren.</b> Projektflödet läser handlingarna med plattformens motor (skala ur stämpeln, rörmeter per plan, AMA-kod och sida) och för raderna vidare till Offertverktyget. <a href="/offert" target="_top">Öppna Offertverktyget</a> · <a href="/projekt" target="_top">Projekten</a></div>` : ''}
   <div id="docs" class="card" style="margin-top:14px"></div>
   <div class="tabs" id="tabs"></div><div id="tab"></div>`;
   renderDocs($('#docs', el));
-  $('#newP', el).onclick = () => { S.proj = { name: 'Nytt projekt', custom: true, tb: { positions: [], prereq: [], boundaries: [], options: [], sections: [] }, sheets: [], docs: [] }; S.ovr = {}; persist(); M.render(el); };
+  // Nytt projekt är ett projekt i plattformen: samma ID, samma motor och samma offert hela vägen. Bara utan
+  // inloggning (fristående motor) blir det ett tomt projekt här i webbläsaren som förut.
+  $('#newP', el).onclick = async () => {
+    if (APP.token) {
+      const name = prompt('Projektets namn', '');
+      if (name === null) return;
+      try {
+        const res = await fetch('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + APP.token },
+          body: JSON.stringify({ name: name.trim() || 'Nytt projekt', description: '', contract_form: 'AB04', discipline: 'vvs', tech_spec: false, abt_variant: 'ritningar' }) });
+        if (!res.ok) throw new Error(String(res.status));
+        const p = await res.json();
+        APP.toast('Projektet är skapat – ladda upp beskrivning och ritningar där.');
+        (window.top || window).location.href = '/projects/' + p.id;
+        return;
+      } catch (e) { APP.toast('Projektet kunde inte skapas i plattformen (' + e.message + '). Ett tomt projekt öppnas här i stället.'); }
+    }
+    S.proj = { name: 'Nytt projekt', custom: true, tb: { positions: [], prereq: [], boundaries: [], options: [], sections: [] }, sheets: [], docs: [] }; S.ovr = {}; persist(); M.render(el);
+  };
   $('#bjP', el).onclick = async () => { const st = document.createElement('span'); APP.toast('Läser exemplets tekniska beskrivning …'); const b = await (await fetch('data/bjorka_tb.pdf')).blob();
     S.proj = { name: 'Exempel – teknisk beskrivning', nr: '', custom: true, tb: { positions: [], prereq: [], boundaries: [], options: [], sections: [] }, sheets: [], docs: [] }; S.ovr = {};
     await ingest([new File([b], '11.2.1 W-Teknisk Beskrivning.pdf', { type: 'application/pdf' })], 'Teknisk beskrivning', st); persist(); M.render(el); };
@@ -322,7 +340,20 @@ function tabLista(T, A, cust, root) {
   $('#csv', T).onclick = () => APP.download('mangdlista.csv', APP.csv([['Pos', 'Kod', 'Beskrivning', 'Mängd', 'Enhet', 'Källa', 'Status', 'RSK', 'Benämning', 'Säkerhet %', 'Konflikt'], ...A.rows.map(r => [r.id, r.code, r.text, r.qty, r.unit, r.src, r.status, r.art && r.art[0], r.art && r.art[1], r.art ? r.conf : '', r.conflict || ''])]), 'text/csv');
 }
 async function aiSuggest(r, out, btn) {
-  const ai = await APP.ai; if (!ai) { out.textContent = 'AI-förslag är inte tillgängligt i den här vyn.'; return; }
+  const ai = await APP.ai;
+  if (!ai) {
+    // ingen AI-modell i den här vyn: plattformens regelmatchning ger förslaget, med skälen
+    btn.disabled = true; out.textContent = 'Söker förslag …';
+    try {
+      const res = await fetch('/api/offert/forslag', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, APP.token ? { Authorization: 'Bearer ' + APP.token } : {}),
+        body: JSON.stringify({ text: r.full || r.text || '', name: r.text || '', code: r.code || '' }) });
+      if (!res.ok) throw new Error(String(res.status));
+      const j = await res.json();
+      out.innerHTML = (j.forslag || []).map(x => `<div><span class="mono">${esc(x.rsk)}</span> ${esc(x.namn)}<br><span class="mute">${esc((x.skal || []).join(', '))}</span></div>`).join('')
+        + `<div class="mute">${esc(j.kommentar || '')}</div><div class="tag t-warn">Förslag ur regelmatchningen – inte förskrivet</div>`;
+    } catch (e) { out.textContent = 'Kunde inte hämta förslag. Logga in i plattformen och försök igen.'; btn.disabled = false; }
+    return;
+  }
   btn.disabled = true; out.textContent = 'Söker kandidater …';
   const words = (r.full || r.text).toUpperCase().match(/[A-ZÅÄÖ]{5,}/g) || []; const cand = []; const seen = new Set();
   for (const w of [...new Set(words)].slice(0, 8)) for (const a of APP.search(w, 6)) if (!seen.has(a[0])) { seen.add(a[0]); cand.push(a); }

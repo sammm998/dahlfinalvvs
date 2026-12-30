@@ -31,12 +31,15 @@ STAGES: list[tuple[str, int]] = [
     ("Offert skickad", 40),
     ("Öppnad av kund", 50),
     ("Förhandling", 60),
+    ("Beställningsunderlag inkommet", 90),   # kunden har skickat underlag för beställning, ordern är inte lagd
     ("Vunnen", 100),
+    ("Delvis vunnen", 100),                  # en del av offerten blev order; affärens värde är den vunna delen
     ("Förlorad", 0),
 ]
 STAGE_RANK = {name: i for i, (name, _) in enumerate(STAGES)}
 PROBABILITY = dict(STAGES)
-TERMINAL = {"Vunnen", "Förlorad"}
+TERMINAL = {"Vunnen", "Delvis vunnen", "Förlorad"}
+WON = ("Vunnen", "Delvis vunnen")
 HEATS = {"het", "ljummen", "kall"}
 
 # Gränser för kundsidan och för länkar.

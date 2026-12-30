@@ -79,7 +79,7 @@ def _customer_dict(db: Session, c: CrmCustomer, user: User) -> dict:
                      for k in contacts],
         "affarer": len(deals),
         "offererat_sek": sum(d.value_sek for d in deals if d.stage not in ("Förfrågan", "Kalkyl pågår")),
-        "vunnet_sek": sum(d.value_sek for d in deals if d.stage == "Vunnen"),
+        "vunnet_sek": sum(d.value_sek for d in deals if d.stage in ("Vunnen", "Delvis vunnen")),
         "deals": [_deal_dict(db, d) for d in deals],
     }
 

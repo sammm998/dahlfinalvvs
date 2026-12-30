@@ -68,7 +68,7 @@ def monthly_forecast(deals: list[CrmDeal]) -> dict:
     """Viktad prognos per månad: offertvärde gånger sannolikhet, per förväntat avslutsdatum. Utan datum: egen rad."""
     rows: dict[str, dict] = {}
     for d in deals:
-        if d.stage in ("Vunnen", "Förlorad"):
+        if d.stage in ("Vunnen", "Delvis vunnen", "Förlorad"):
             continue
         key = month_key(d.close_date) if d.close_date else "utan datum"
         r = rows.setdefault(key, {"månad": key, "antal": 0, "värde_sek": 0, "viktat_sek": 0})
@@ -92,7 +92,7 @@ def custom_report(frm: dt.date | None = None, till: dt.date | None = None, owner
     deals = _visible_deals(db, user).all()
     rows: dict[tuple[str, str], dict] = {}
     for d in deals:
-        if d.stage not in ("Vunnen", "Förlorad") or not d.decided_at:
+        if d.stage not in ("Vunnen", "Delvis vunnen", "Förlorad") or not d.decided_at:
             continue
         day = d.decided_at.date()
         if (frm and day < frm) or (till and day > till):
@@ -101,7 +101,7 @@ def custom_report(frm: dt.date | None = None, till: dt.date | None = None, owner
             continue
         key = (d.owner_id, month_key(day))
         r = rows.setdefault(key, {"säljare": d.owner_id, "månad": key[1], "vunna": 0, "vunnet_sek": 0, "förlorade": 0, "förlorat_sek": 0})
-        if d.stage == "Vunnen":
+        if d.stage in ("Vunnen", "Delvis vunnen"):
             r["vunna"] += 1
             r["vunnet_sek"] += d.value_sek
         else:

@@ -739,6 +739,11 @@ def delete_tech_spec(spec_id: str, user: User = Depends(current_user), db: Sessi
     return {"ok": True}
 
 
+def ar_anslutning(it: dict) -> bool:
+    namn = str(it.get("name") or it.get("category") or "").strip().lower()
+    return namn.startswith("ansl") or it.get("kind") == "arbete"
+
+
 class MailIn(BaseModel):
     ids: list[str] | None = None      # posterna; utan dem alla som saknas
     to: str = ""
@@ -754,7 +759,9 @@ def mail_draft(spec_id: str, body: MailIn, user: User = Depends(current_user), d
         want = set(body.ids)
         chosen = [it for it in items if it["id"] in want]
     else:
-        chosen = [it for it in items if it["match"]["status"] == "saknas"]
+        # anslutningar (anslutning av en apparat som någon annan levererar) är arbete i kalkylen, inget att fråga
+        # en leverantör om: de stannar utanför utkastet om de inte väljs uttryckligen
+        chosen = [it for it in items if it["match"]["status"] == "saknas" and not ar_anslutning(it)]
     if not chosen:
         raise HTTPException(422, "Inga poster att fråga om: allt finns i Dahls katalog.")
     p = db.get(Project, s.project_id)

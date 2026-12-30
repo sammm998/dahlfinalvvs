@@ -146,8 +146,8 @@ def set_quota(body: QuotaIn, db: Session = Depends(get_db), user: User = Depends
 def quota(period: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
     q = db.query(CrmQuota).filter(CrmQuota.owner_id == user.id, CrmQuota.period == period).one_or_none()
     deals = _visible_deals(db, user).all()
-    won = sum(d.value_sek for d in deals if d.stage == "Vunnen")
-    weighted = sum(d.value_sek * d.probability / 100 for d in deals if d.stage not in ("Vunnen", "Förlorad"))
+    won = sum(d.value_sek for d in deals if d.stage in ("Vunnen", "Delvis vunnen"))
+    weighted = sum(d.value_sek * d.probability / 100 for d in deals if d.stage not in ("Vunnen", "Delvis vunnen", "Förlorad"))
     return sales.quota_progress(q.amount_sek if q else 0, won, round(weighted))
 
 

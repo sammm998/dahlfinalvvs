@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { t as tr, trf, locale } from "../i18n";
 
@@ -19,6 +20,7 @@ const DATA_KINDS: [string, string, string][] = [
 ];
 
 export default function OfferPanel({ project }: { project: any }) {
+  const nav = useNavigate();
   const [offers, setOffers] = useState<any[]>([]);
   const [open, setOpen] = useState<any>(null);
   const [kind, setKind] = useState("materialoffert");
@@ -36,7 +38,8 @@ export default function OfferPanel({ project }: { project: any }) {
   useEffect(() => { load().catch((e) => setErr(e.message)); }, [project.id]);
   useEffect(() => {
     if (custNo.trim().length < 2) { setHits([]); return; }
-    const t = setTimeout(() => api.customers(custNo).then((r: any) => setHits(r.customers)).catch(() => setHits([])), 250);
+    // samma kundsökning som Offertverktyget: inlästa kunder, motorns kunder med rabattmatris, CRM, M3 och KAM
+    const t = setTimeout(() => api.quoteCustomers(custNo).then((r: any) => setHits((r.kunder || []).filter((k: any) => k.kundnr))).catch(() => setHits([])), 250);
     return () => clearTimeout(t);
   }, [custNo]);
 
@@ -58,7 +61,12 @@ export default function OfferPanel({ project }: { project: any }) {
 
   return (
     <section className="card" style={{ marginTop: 18 }}>
-      <h2 style={{ margin: 0 }}>{tr("Offert")}</h2>
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+        <h2 style={{ margin: 0 }}>{tr("Offert")}</h2>
+        <button disabled={busy} onClick={() => run(async () => { const o = await api.quoteStart({ project_id: project.id, kind, kundnr: custNo.trim() || undefined }); nav(`/offert/${o.id}`); return null; })}>
+          {tr("Öppna i Offertverktyget")} →</button>
+      </div>
+      <p className="small" style={{ maxWidth: 720 }}>{tr("Offertverktyget är arbetsvyn: raderna med AMA-kod och position, radtyper, alternativ, paket och valgrupper, kontroll per rad, versioner och CRM. Snabboffert här nedanför räknar en offert direkt ur underlaget.")}</p>
       <p className="muted small" style={{ maxWidth: 720 }}>
         {tr("Materialoffert: allt material i underlaget (beskrivning, ritning, materiallista, BOM, IFC). Kalkyloffert: materialet och montörstimmarna ur normtidsboken och ritningskalkylen. Kunden väljs med kundnummer; rabattmatrisen läses in och priset räknas per rad. Inköp och marginal visas bara internt.")}
       </p>
@@ -73,7 +81,7 @@ export default function OfferPanel({ project }: { project: any }) {
           {hits.length > 0 && (
             <div className="card" style={{ position: "absolute", zIndex: 5, padding: 6, minWidth: 260 }}>
               {hits.map((h) => <div key={h.kundnr} style={{ cursor: "pointer", padding: 3 }} onClick={() => { setCustNo(h.kundnr); setHits([]); }}>
-                <b>{h.kundnr}</b> {h.namn}</div>)}
+                <b>{h.kundnr}</b> {h.namn} <i className="muted">{h.kalla}</i>{h.rabattmatris ? <span className="badge ok small">{tr("rabattmatris")}</span> : null}</div>)}
             </div>)}
         </label>
         {kalk || kind === "kalkyloffert" ? <label className="small">{tr("Timpris (kr)")}<br />

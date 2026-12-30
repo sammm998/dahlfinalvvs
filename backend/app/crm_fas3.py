@@ -194,7 +194,7 @@ def per_saljare(db: Session = Depends(get_db), user: User = Depends(current_user
         r = rader.setdefault((namn, manad), {"saljare": namn, "manad": manad, "vunnet_sek": 0,
                                              "forlorat_sek": 0, "viktad_pipeline_sek": 0, "antal": 0})
         r["antal"] += 1
-        if d.stage == "Vunnen":
+        if d.stage in ("Vunnen", "Delvis vunnen"):
             r["vunnet_sek"] += d.value_sek
         elif d.stage == "Förlorad":
             r["forlorat_sek"] += d.value_sek

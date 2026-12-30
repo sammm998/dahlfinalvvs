@@ -409,7 +409,26 @@ export default function AnalysisPage() {
   /* Utan fastställd skala finns inga meter. Då är "0 av 12 fick meter" och "0 m ritat rör" sant om siffrorna
    * och falskt om bladet: rören ÄR lästa, de går bara inte att räkna om till meter förrän någon säger vad
    * bladet är ritat i. Den skillnaden ska stå i klartext, inte gömmas bakom nollor. */
-  const noScale = nm.scale_settled === false || nm.drawn_m == null;
+  const hasMetres = nm.drawn_m != null;
+  const noScale = !hasMetres;
+  /* Metrar räknade i en skala som bladet inte själv fastställde: angiven för hand, mätt på skalstocken mot en
+   * stämpel som säger något annat, mätt fram ur rören eller hämtad från ritningsomgången. Bladet ÄR mätt, så
+   * det röda "skalan står inte på bladet" vore fel - men skalan ska kontrollmätas innan mängderna används, och
+   * det ska stå med vad bladet själv sade. */
+  const scaleRatio: number | null = typeof nm.scale_ratio === "number" ? Math.round(nm.scale_ratio) : null;
+  const byHand = hasMetres && nm.scale_state === "GIVEN_BY_HAND";
+  const unsettledWithMetres = hasMetres && nm.scale_settled === false;
+  const scaleNote: string | null = typeof nm.scale_note === "string" && nm.scale_note ? nm.scale_note : null;
+  const scaleBadgeText: string | null = byHand
+    ? (scaleNote ?? `Skalan ${scaleRatio ? `1:${scaleRatio}` : ""} är angiven för hand. Kontrollmät en känd sträcka `
+      + "(skalstocken eller ett mått på ritningen) innan mängderna används.")
+    : unsettledWithMetres
+      ? (scaleNote ?? `Mängderna är räknade i ${scaleRatio ? `1:${scaleRatio}` : "en skala"} som bladet inte själv `
+        + "fastställer. Kontrollmät en känd sträcka (skalstocken eller ett mått på ritningen) innan mängderna används.")
+      : hasMetres && nm.scale_state === "TEXT_ONLY" ? scaleNote : null;
+  // en stämpel vars format inte är bladets, och en skalstock som bekräftade den omräknade skalan: värt att veta
+  const scaleInfo: string | null = hasMetres && nm.scale_state === "VERIFIED" && scaleNote && /bladet är A[0-4]/.test(scaleNote)
+    ? scaleNote : null;
   // A flow or principle diagram is drawn without a scale on purpose. It is no sheet that failed: its pipes are
   // measured on the plans, so it asks for no scale and has no pipe names "without metres".
   const schematic = Boolean(nm.schematic) || nm.scale_reason === "schematic_not_to_scale" || nm.scale_reason === "section_not_measured";
@@ -788,37 +807,50 @@ export default function AnalysisPage() {
                   </details>
                 )}
               </>
-            ) : noScale ? (
+            ) : (
               <>
-                <p className="badge bad">
-                  {"Bladets skala står inte på bladet och kunde inte mätas fram ur rören, så ingen sträcka kan ges i "
-                    + "meter. Systemet letar efter skaltext, skalstock, måttsättning och rör ritade med båda kanterna "
-                    + "(beteckningens dimension är rörets bredd). Skriv in skalan här, så läses bladet om under den."}
-                </p>
-                <div className="row" style={{ gap: 8, alignItems: "center", margin: "10px 0 4px" }}>
-                  <label className="small muted" htmlFor="skala">Skala 1:</label>
-                  <input id="skala" className="small" style={{ width: 90 }} inputMode="numeric" value={ratio}
-                    onChange={(e) => setRatio(e.target.value.replace(/[^0-9]/g, ""))} />
-                  <button className="small" disabled={!ratio || rescaling}
-                    onClick={async () => {
-                      setRescaling(true); setActionErr("");
-                      try {
-                        const nj = await api.analyze(job.drawing_id, Number(ratio), page);
-                        navigate(`/jobs/${nj.id}`);
-                      } catch (e: any) { setActionErr(e.message); } finally { setRescaling(false); }
-                    }}>{rescaling ? "Läser om…" : "Läs om med den skalan"}</button>
-                  <span className="muted small">
-                    Metrarna heter då angiven skala, inte bekräftad: de vilar på ditt besked, inte på bladets.
-                  </span>
-                </div>
+                {noScale ? (
+                  <p className="badge bad">
+                    {scaleNote
+                      ? `${scaleNote} Ingen sträcka kan ges i meter förrän skalan är angiven. Skriv in skalan här, så läses bladet om under den.`
+                      : "Bladets skala står inte på bladet och kunde inte mätas fram ur rören, så ingen sträcka kan ges i "
+                        + "meter. Systemet letar efter skaltext, skalstock, måttsättning och rör ritade med båda kanterna "
+                        + "(beteckningens dimension är rörets bredd). Skriv in skalan här, så läses bladet om under den."}
+                  </p>
+                ) : scaleBadgeText ? (
+                  <p className={`badge ${byHand && nm.scale_deviates ? "bad" : "warn"}`} role="status">
+                    {scaleBadgeText}
+                  </p>
+                ) : scaleInfo ? (
+                  <p className="muted small">{scaleInfo}</p>
+                ) : null}
+                {(noScale || unsettledWithMetres) && (
+                  <div className="row" style={{ gap: 8, alignItems: "center", margin: "10px 0 4px" }}>
+                    <label className="small muted" htmlFor="skala">Skala 1:</label>
+                    <input id="skala" className="small" style={{ width: 90 }} inputMode="numeric" value={ratio}
+                      onChange={(e) => setRatio(e.target.value.replace(/[^0-9]/g, ""))} />
+                    <button className="small" disabled={!ratio || rescaling}
+                      onClick={async () => {
+                        setRescaling(true); setActionErr("");
+                        try {
+                          const nj = await api.analyze(job.drawing_id, Number(ratio), page);
+                          navigate(`/jobs/${nj.id}`);
+                        } catch (e: any) { setActionErr(e.message); } finally { setRescaling(false); }
+                      }}>{rescaling ? "Läser om…" : "Läs om med den skalan"}</button>
+                    <span className="muted small">
+                      Metrarna heter då angiven skala, inte bekräftad: de vilar på ditt besked, inte på bladets.
+                    </span>
+                  </div>
+                )}
+                {!noScale && staff && covWarn && (
+                  <p className="badge warn">
+                    {`${nm.pipe_names_with_metres} av ${nm.pipe_names} rörbeteckningar som ritningen skriver ut fick meter `
+                      + `(${Math.round((namedShare ?? 0) * 100)} %). Av ${nm.drawn_m} m möjlig rörgeometri bar `
+                      + `${nm.confirmed_m} m en identitet och ${nm.unowned_m} m ingen alls. Det som ingen `
+                      + "beteckning namngav ligger grått på ritningen."}
+                  </p>
+                )}
               </>
-            ) : staff && covWarn && (
-              <p className="badge warn">
-                {`${nm.pipe_names_with_metres} av ${nm.pipe_names} rörbeteckningar som ritningen skriver ut fick meter `
-                  + `(${Math.round((namedShare ?? 0) * 100)} %). Av ${nm.drawn_m} m möjlig rörgeometri bar `
-                  + `${nm.confirmed_m} m en identitet och ${nm.unowned_m} m ingen alls. Det som ingen `
-                  + "beteckning namngav ligger grått på ritningen."}
-              </p>
             )}
             {(nm.missed?.length ?? 0) > 0 && (
               <details className="settings">

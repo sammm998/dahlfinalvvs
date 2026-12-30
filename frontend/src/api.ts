@@ -359,6 +359,23 @@ export const api = {
   catalogUpload: (file: File) => { const fd = new FormData(); fd.append("file", file); return req("/api/catalog/upload", { method: "POST", body: fd }); },
   setRule: (id: string, body: any) =>
     req(`/api/rules/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  // ---- offertverktyget: radbaserad arbetsvy, versioner, godkännande, CRM -------------------------------
+  quoteList: () => req("/api/offert"),
+  quoteStart: (body: Record<string, any>) => req("/api/offert", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  quoteGet: (id: string) => req(`/api/offert/${id}`),
+  quotePatch: (id: string, body: Record<string, any>) => req(`/api/offert/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  quoteRows: (id: string, rows: any[]) => req(`/api/offert/${id}/rader`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rows }) }),
+  quoteSimulate: (id: string, body: Record<string, any>) => req(`/api/offert/${id}/berakna`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  quoteCheck: (id: string, body: { ids?: string[]; alla?: boolean; status?: string }) => req(`/api/offert/${id}/kontrollera`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  quoteApprove: (id: string) => req(`/api/offert/${id}/godkann`, { method: "POST" }),
+  quoteSources: (id: string) => req(`/api/offert/${id}/kallor`),
+  quoteImport: (id: string, body: Record<string, any>) => req(`/api/offert/${id}/import`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  quoteSaveVersion: (id: string, note: string) => req(`/api/offert/${id}/versioner`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }) }),
+  quoteDiff: (id: string, a: string, b = "nu") => req(`/api/offert/${id}/jamfor?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`),
+  quoteCrm: (id: string) => req(`/api/offert/${id}/crm`, { method: "POST" }),
+  quoteCustomers: (q: string) => req(`/api/offert/kunder?q=${encodeURIComponent(q)}`),
+  quoteRules: () => req("/api/offert/regler"),
+
   fetchBlob: async (path: string) => {
     const res = await fetch(path, { headers: { Authorization: `Bearer ${getToken()}` } });
     if (res.status === 401) { setToken(null); toLogin(); throw new Error(tr("Ej inloggad")); }
