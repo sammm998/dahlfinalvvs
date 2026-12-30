@@ -3967,3 +3967,57 @@ main article.card:hover { box-shadow: var(--e2); transform: translateY(-1px); }
   .app .main > main .card select, .app .main > main .card input:not([type=checkbox]):not([type=radio]), .app .main > main .card textarea { max-width: 100%; min-width: 0; box-sizing: border-box; }
   .app .main > main .card label { min-width: 0; max-width: 100%; }
 }
+
+/* ---------- offertverktyget: arbetsvyn i full bredd ---------- */
+.main > main.wide { max-width: none; padding: 24px 24px 64px; }
+.qt-titel { font: inherit; border: 1px solid transparent; background: transparent; min-width: 380px; padding: 0 4px; }
+.qt-titel:hover, .qt-titel:focus { border-color: var(--line); background: #fff; }
+.qt-spar { color: var(--muted); padding-top: 22px; min-width: 150px; text-align: right; }
+.qt-steg { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 10px 0 4px; }
+.qt-steg li { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 10px 4px 4px; border-radius: 999px; background: #f2f4f6; color: var(--muted); }
+.qt-steg li span { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #fff; font-size: 11px; }
+.qt-steg li.klar { background: var(--ok-bg); color: var(--ok); }
+.qt-steg li.nasta { background: #004976; color: #fff; }
+.qt-steg li.nasta span { color: #004976; }
+.qt-huvud { margin: 8px 0; }
+.qt-verktyg { gap: 6px; margin: 8px 0; }
+.qt-sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+.qt-yta { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 14px; align-items: start; }
+@media (max-width: 1100px) { .qt-yta { grid-template-columns: 1fr; } }
+.qt-tabell { background: #fff; border: 1px solid var(--line); border-radius: 10px; max-height: 72vh; overflow: auto; }
+.qt-tabell table.qty { width: 100%; border-collapse: collapse; font-size: 12px; }
+.qt-tabell table.qty th { position: sticky; top: 0; background: #f7f9fb; z-index: 2; text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.qt-tabell table.qty td { padding: 3px 4px; border-bottom: 1px solid #eef1f4; vertical-align: top; }
+.qt-tabell .num { text-align: right; }
+.qt-in { font: inherit; font-size: 12px; border: 1px solid transparent; background: transparent; padding: 2px 4px; border-radius: 4px; }
+.qt-in:hover { border-color: var(--line); }
+.qt-in:focus { border-color: #004976; background: #fff; outline: none; }
+.qt-in.num { text-align: right; }
+.qt-rub { font-weight: 600; color: #004976; }
+tr.qt-rubrik td { background: #eef3f7; }
+tr.qt-notering .qt-in { font-style: italic; }
+tr.qt-ej td { color: var(--muted); }
+tr.qt-ej .qt-in { color: var(--muted); }
+tr.qt-komp td:nth-child(5) { padding-left: 22px; }
+tr.qt-grupp td { background: #f7f9fb; font-size: 11px; color: #004976; padding: 5px 6px; }
+tr.qt-mer td { background: #fbfcfd; }
+.qt-status { font-size: 10px; border: 0; border-radius: 999px; padding: 2px 8px; cursor: pointer; background: #f2f4f6; color: var(--muted); }
+.qt-status.kontrollerad { background: var(--ok-bg); color: var(--ok); }
+.qt-status.ändrad { background: var(--warn-bg); color: var(--warn); }
+.qt-status.ny { background: #e8f0fb; color: #1d4f91; }
+.qt-akt { white-space: nowrap; }
+.qt-akt button { border: 0; background: transparent; cursor: pointer; padding: 2px 4px; color: var(--muted); }
+.qt-akt button:hover { color: var(--ink); }
+.qt-sum { position: sticky; top: 12px; }
+.qt-sum-rad { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
+.qt-knappar { display: grid; gap: 6px; }
+.qt-huvudgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 14px; }
+.qt h1 { font-size: 24px; line-height: 1.25; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.qt h1 .qt-titel { font-size: 24px; flex: 1 1 420px; }
+.qt-yta.utan { grid-template-columns: 1fr; }
+
+.qt-tabell table.qty { table-layout: fixed; min-width: 1260px; }
+.qt-tabell td { white-space: normal; overflow-wrap: anywhere; }
+.qt-tabell .badge { white-space: normal; letter-spacing: 0.04em; }
+.qt-tabell .qt-in { max-width: 100%; box-sizing: border-box; }
+.qt .card .row > .small > div { display: inline-block; margin: 0 10px 4px 0; }

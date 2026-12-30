@@ -25,7 +25,9 @@ const STATUS_NOTE: Record<string, string> = { beta: "beta", planned: "kommer", l
 export function ContractFormChoice({ value, onChange, name = "contract" }: { value: string; onChange: (v: string) => void; name?: string }) {
   // ABT 06 visas bara när funktionen är påslagen, eller för ett projekt som redan är ABT 06
   const forms = CONTRACT_FORMS.filter((f) => f.id !== "ABT06" || ABT06_ENABLED || value === "ABT06");
-  if (forms.length === 1 && forms[0].id === value) return null;   // ett enda val att göra är inget val
+  // ett enda val att göra är inget val: säg vad som gäller i stället för att visa en ruta som inte går att ändra
+  if (forms.length === 1 && forms[0].id === value)
+    return <p className="muted small">{tr("Entreprenadform: AB 04. Teknisk beskrivning, ritningar och offert fungerar i alla projekt.")}</p>;
   return (
     <fieldset className="choice">
       <legend>{tr("Entreprenadform")}</legend>
@@ -104,7 +106,8 @@ export function ProjectBadges({ project, disciplines }: { project: any; discipli
   const d = disciplines.find((x) => x.id === project.discipline);
   return (
     <span className="row" style={{ gap: 6 }}>
-      <span className="badge" title={tr("Entreprenadform")}>{CONTRACT_LABEL[project.contract_form] ?? project.contract_form}</span>
+      <span className="badge" title={ABT06_ENABLED ? tr("Entreprenadform") : tr("AB 04 är den entreprenadform som är påslagen. Teknisk beskrivning, ritningar och offert fungerar i alla projekt; ABT 06 är avstängt i den här versionen.")}>
+        {CONTRACT_LABEL[project.contract_form] ?? project.contract_form}</span>
       <span className="badge" title={tr("Disciplin")}>{tr(d?.name ?? project.discipline)}</span>
       {project.abt_variant === "beskrivning" ? <span className="badge">{tr("Endast teknisk beskrivning")}</span>
         : project.tech_spec && <span className="badge">{tr("Teknisk beskrivning")}</span>}

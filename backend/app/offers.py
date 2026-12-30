@@ -171,8 +171,19 @@ def offer_data_status(user: User = Depends(current_user)):
     return out
 
 
+# Prisfilen, kunderna och rabattmatrisen läses in av dem som räknar offerter, inte bara av administratören: en
+# kalkylator som får "kräver administratör" när hon laddar upp Dahls prisfil kan inte göra sitt jobb.
+PRISDATA_ROLLER = {"admin", "säljchef", "kalkylator"}
+
+
+def current_prisdata(user: User = Depends(current_user)) -> User:
+    if (user.role or "member") not in PRISDATA_ROLLER:
+        raise HTTPException(403, "Prisfil, kunder och rabattmatris läses in av kalkylator, säljchef eller administratör")
+    return user
+
+
 @router.post("/api/offer-data/{kind}")
-async def offer_data_upload(kind: str, file: UploadFile = File(...), admin: User = Depends(current_admin)):
+async def offer_data_upload(kind: str, file: UploadFile = File(...), admin: User = Depends(current_prisdata)):
     if kind not in KINDS:
         raise HTTPException(404, "Okänd sorts data")
     raw = await file.read()
@@ -538,6 +549,8 @@ def fetch_bonus(offer_id: str, user: User = Depends(current_user), db: Session =
 @router.delete("/api/offers/{offer_id}")
 def delete_offer(offer_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     o = _offer(db, user, offer_id)
+    from .db import OfferVersion
+    db.query(OfferVersion).filter(OfferVersion.offer_id == o.id).delete(synchronize_session=False)
     db.delete(o)
     db.commit()
     return {"ok": True}

@@ -157,6 +157,9 @@ export default function ProjectPage() {
           <Link to={`/projects/${project.id}/analys`}><button className="secondary">{tr("Analysera projektet")}</button></Link>
         </div>}
       </div>
+      {/* kvittot på uppladdningen står där knappen trycktes, inte längst ner på sidan */}
+      {(busy && progress) && <p className="badge" role="status" aria-live="polite" style={{ marginTop: 8 }}>{tr("Laddar upp")} {progress}</p>}
+      {(!busy && notice) && <p className="badge ok" role="status" style={{ marginTop: 8 }}>✓ {notice}</p>}
       {changing && (
         <div className="card" style={{ marginTop: 18, maxWidth: 640 }}>
           <ContractFormChoice value={changing.contract_form} onChange={(v) => setChanging({ ...changing, contract_form: v })} name="contract-change" />
@@ -186,8 +189,6 @@ export default function ProjectPage() {
       <div id="offert" style={{ scrollMarginTop: 12 }}><OfferPanel project={project} /></div>
       <div id="smarthangers" style={{ scrollMarginTop: 12 }}><PrefabPanel project={project} /></div>
       {project.contract_form === "ABT06" && !specOnly && <div id="abt" style={{ scrollMarginTop: 12 }}><AbtPanel project={project} /></div>}
-      {progress && <p role="status" aria-live="polite">{progress}</p>}
-      {notice && <p role="status">{notice}</p>}
       {err && <p className="error" style={{ marginTop: 18, whiteSpace: "pre-line" }}>{err}</p>}
 
       {!specOnly && <>{project.drawings.length > 0 && <div className="row" style={{ marginTop: 18 }}>
@@ -222,6 +223,13 @@ export default function ProjectPage() {
                 try { const j = await api.analyze(d.id); window.location.href = `/jobs/${j.id}`; }
                 catch (ex: any) { setErr(ex.message); }
               }}>{tr("Analysera")}</button>
+              <button className="ghost small" disabled={busy || !canStart(d)} title={tr("Ta bort filen ur projektet, t.ex. en beskrivning som laddats upp som ritning")}
+                onClick={async () => {
+                  if (!window.confirm(trf("Ta bort {0} ur projektet? Analyserna av filen tas också bort.", d.filename))) return;
+                  setErr("");
+                  try { await api.deleteDrawing(d.id); setNotice(trf("{0} är borttagen", d.filename)); await load(); }
+                  catch (ex: any) { setErr(ex.message); }
+                }}>{tr("Ta bort")}</button>
             </div>
           </Tilted>
         ))}

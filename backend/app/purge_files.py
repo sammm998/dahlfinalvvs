@@ -32,6 +32,8 @@ def purge_all(db, storage_root: str) -> dict:
         db.delete(d)
         n["drawings"] += 1
     db.flush()
+    from .db import OfferVersion
+    db.query(OfferVersion).delete(synchronize_session=False)
     n["offers"] = db.query(Offer).delete(synchronize_session=False)
     n["hanger_sets"] = db.query(HangerSet).delete(synchronize_session=False)
     n["tech_specs"] = db.query(TechSpec).delete(synchronize_session=False)

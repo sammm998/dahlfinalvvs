@@ -65,7 +65,10 @@ def purge_project(db: Session, p: Project) -> None:
     # en rad som måste ha projektet tas bort, en som kan stå utan släpper det. Utan detta faller borttagningen
     # på databasens främmande nyckel så fort projektet har något som inte står uppräknat ovan.
     from sqlalchemy import delete as _delete, update as _update
-    from .db import Base, HangerSet
+    from .db import Base, HangerSet, Offer, OfferVersion
+    ids = [o.id for o in q(Offer.id).filter(Offer.project_id == p.id).all()]
+    if ids:                                            # offertverktygets versioner pekar på offerten, inte projektet
+        q(OfferVersion).filter(OfferVersion.offer_id.in_(ids)).delete(synchronize_session=False)
     for hs in q(HangerSet).filter(HangerSet.project_id == p.id).all():
         storage.delete_prefix(f"prefab/{hs.id}")
     for table in reversed(Base.metadata.sorted_tables):

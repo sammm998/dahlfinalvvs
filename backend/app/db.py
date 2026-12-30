@@ -312,6 +312,23 @@ class Offer(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class OfferVersion(Base):
+    """En sparad version av en offert i offertverktyget: raderna, inställningarna och summorna som de var.
+
+    En version ändras aldrig. Den som vill se vad som hänt jämför två versioner, eller en version med offerten som
+    den står nu."""
+    __tablename__ = "offer_versions"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    offer_id: Mapped[str] = mapped_column(ForeignKey("offers.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    note: Mapped[str] = mapped_column(String(500), default="")
+    rows: Mapped[list] = mapped_column(JSON, default=list)
+    settings: Mapped[dict] = mapped_column(JSON, default=dict)
+    totals: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class AnalysisJob(Base):
     __tablename__ = "analysis_jobs"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)

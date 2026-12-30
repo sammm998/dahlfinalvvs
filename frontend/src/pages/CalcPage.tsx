@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { t as tr, locale } from "../i18n";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 
 /* Kalkylen: från mängd till pris, och anbudet. En egen sida, för det är ett eget arbete.
@@ -21,6 +21,7 @@ const num = (v: number | null | undefined, d = 2) =>
   v == null ? "–" : v.toLocaleString(locale(), { maximumFractionDigits: d });
 
 export default function CalcPage() {
+  const nav = useNavigate();
   const { id } = useParams();
   const jobId = id!;
   const [job, setJob] = useState<any>(null);
@@ -136,6 +137,15 @@ export default function CalcPage() {
           <button onClick={() => run(false)} disabled={busy}>{busy ? "Räknar…" : calc ? "Räkna om" : "Kalkylera"}</button>
           {calc && <button className="secondary" onClick={() => run(true)} disabled={busy}>{tr("Spara kalkyl")}</button>}
           {saved && !dirty && <button className="secondary" onClick={showAnbud}>{tr("Visa anbudet")}</button>}
+          {job?.drawing_id && <button className="secondary" disabled={busy} title={tr("Projektets rader i Offertverktyget: normtider valfria, uppdelning per plan, rum och system, versioner och CRM")}
+            onClick={async () => {
+              try {
+                const d = await api.drawing(job.drawing_id);
+                const o = await api.quoteStart({ project_id: d.project_id, kind: "kalkyloffert" });
+                await api.quotePatch(o.id, { normtider: true });
+                nav(`/offert/${o.id}`);
+              } catch (e: any) { setErr(e.message); }
+            }}>{tr("Vidare till offert")} →</button>}
         </div>
       </div>
       <div className="rule" style={{ marginBottom: 22 }} />

@@ -273,6 +273,8 @@ app.include_router(m3_feed.router)
 app.include_router(m3_feed.maskin)
 from . import order_tool  # noqa: E402  (orderläggning för vanliga order)
 app.include_router(order_tool.router)
+from . import quote_tool  # noqa: E402  (offertverktyget: radbaserad arbetsvy, versioner, CRM)
+app.include_router(quote_tool.router)
 
 from . import crm_leads  # noqa: E402
 app.include_router(crm_leads.router)

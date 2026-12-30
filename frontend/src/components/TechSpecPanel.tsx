@@ -77,7 +77,9 @@ export default function TechSpecPanel({ project, source = "tb" }: { project: any
   const [catBusy, setCatBusy] = useState(false);
   const [catMsg, setCatMsg] = useState("");
   const [brand, setBrand] = useState<any>(null);
-  const [qEdit, setQEdit] = useState<string>("");
+  // antalet per post: det inskrivna står kvar tills det sparats, och sparandet kvitteras på raden
+  const [qEdit, setQEdit] = useState<Record<string, string>>({});
+  const [qSaved, setQSaved] = useState<Record<string, string>>({});
   const brandFile = useRef<HTMLInputElement>(null);
   const [aiOn, setAiOn] = useState<boolean>(() => { try { return localStorage.getItem("vvs.tb.ai") !== "0"; } catch { return true; } });
   const [aiBusy, setAiBusy] = useState(false);
@@ -175,11 +177,17 @@ export default function TechSpecPanel({ project, source = "tb" }: { project: any
     const a = document.createElement("a"); a.href = URL.createObjectURL(b);
     a.download = `likvardighet-${(data?.filename || "beskrivning").replace(/\.(pdf|zip)$/i, "")}.csv`; a.click();
   };
-  const saveQty = async (itemId: string, v: string) => {
+  const saveQty = async (itemId: string, v: string | undefined) => {
+    if (v === undefined) return;   // inget nytt inskrivet: inget att spara, och ett tidigare antal står kvar
+    const n = v.trim() === "" ? null : Number(v.replace(",", "."));
+    if (n !== null && !Number.isFinite(n)) { setErr(tr("Antalet måste vara ett tal")); return; }
+    setQSaved((m) => ({ ...m, [itemId]: tr("Sparar…") }));
     try {
-      await api.setItemQuantity(active, itemId, v.trim() === "" ? null : Number(v.replace(",", ".")));
-      setData(await api.techSpec(active)); setQEdit("");
-    } catch (e: any) { setErr(e.message); }
+      await api.setItemQuantity(active, itemId, n);
+      setData(await api.techSpec(active));
+      setQEdit((m) => { const c = { ...m }; delete c[itemId]; return c; });
+      setQSaved((m) => ({ ...m, [itemId]: n === null ? tr("Antalet ur beskrivningen gäller igen") : trf("Sparat: {0}", String(n)) }));
+    } catch (e: any) { setErr(e.message); setQSaved((m) => ({ ...m, [itemId]: "" })); }
   };
   const brandRefresh = async (how: "web" | "file") => {
     setErr("");
@@ -441,10 +449,13 @@ export default function TechSpecPanel({ project, source = "tb" }: { project: any
                             )}
                             <p className="small">
                               <b>{tr("Antal")}:</b>{" "}
-                              <input style={{ width: 80 }} defaultValue={it.quantity_override ?? ""} placeholder={it.total_quantity != null ? String(it.total_quantity) : tr("ange")}
-                                onChange={(e) => setQEdit(e.target.value)} />{" "}
-                              <button className="secondary small" onClick={() => saveQty(it.id, qEdit)}>{tr("Spara antal")}</button>{" "}
-                              {it.quantity_override != null && <span className="muted">{tr("angivet för hand")}</span>}
+                              <input style={{ width: 80 }} value={qEdit[it.id] ?? (it.quantity_override != null ? String(it.quantity_override) : "")}
+                                placeholder={it.total_quantity != null ? String(it.total_quantity) : tr("ange")}
+                                onChange={(e) => { const v = e.target.value; setQEdit((m) => ({ ...m, [it.id]: v })); setQSaved((m) => ({ ...m, [it.id]: "" })); }}
+                                onKeyDown={(e) => { if (e.key === "Enter") saveQty(it.id, qEdit[it.id]); }} />{" "}
+                              <button className="secondary small" disabled={qEdit[it.id] === undefined} onClick={() => saveQty(it.id, qEdit[it.id])}>{tr("Spara antal")}</button>{" "}
+                              {qSaved[it.id] ? <span className="badge ok small">✓ {qSaved[it.id]}</span>
+                                : it.quantity_override != null && <span className="muted">{tr("angivet för hand")}</span>}
                             </p>
                             {it.quantity_source && <p className="small"><b>{tr("Mängdens källa")}:</b> {tr(it.quantity_source)}
                               {(it.quantity_flags ?? []).map((f) => <span key={f} className="badge small warn" style={{ marginLeft: 6 }}>{f}</span>)}</p>}

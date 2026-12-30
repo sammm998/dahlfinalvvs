@@ -46,6 +46,7 @@ import HangerPage from "./pages/Hanger";
 import GuideFlowPage from "./pages/GuideFlow";
 import { KundApp, KundLogin, KundWelcome } from "./pages/KundPortal";
 import KundportalAdmin from "./pages/KundportalAdmin";
+import { QuoteListPage, QuotePage } from "./pages/Quote";
 import { DahlLogo, DahlMark } from "./components/DahlLogo";
 // sidan visas inne i en annan av våra sidor (agentens livevy): utan sidopanel
 const INBADDAD = (() => {
@@ -65,7 +66,9 @@ type NavItem = { to: string; label: string };
 function navGroups(): { key: string; label: string; title: string; icon: JSX.Element; items: NavItem[] }[] {
   return [
     { key: "kalkyl", label: tr("Kalkyl"), title: tr("Kalkyl, offert, badrum och krav"), icon: <IconMaterial />, items: [
-      { to: "/portal#mangd", label: tr("Offert ur handlingar") },
+      { to: "/offert", label: tr("Offertverktyget") },
+      { to: "/offert#ur-projekt", label: tr("Offert ur handlingar") },
+      { to: "/portal#mangd", label: tr("Snabbmängdning i webbläsaren") },
       { to: "/radiatorer", label: tr("Radiatorlista → Altech") },
       { to: "/portal#badrum", label: tr("Badrum → Alterna") },
       { to: "/portal#krav", label: tr("Kravspårning") },
@@ -316,6 +319,8 @@ const ROUTES = (
     <Route path="/kam/enkel" element={<Guard><KamPage /></Guard>} />
     <Route path="/kam/:id" element={<Guard><KamNegotiationPage /></Guard>} />
     <Route path="/radiatorer" element={<Guard><RadiatorListPage /></Guard>} />
+    <Route path="/offert" element={<Guard><QuoteListPage /></Guard>} />
+    <Route path="/offert/:id" element={<Guard><QuotePage /></Guard>} />
     <Route path="/credits" element={<Guard><CreditsPage /></Guard>} />
     <Route path="/installningar" element={<Navigate to="/admin" replace />} />
     <Route path="/admin" element={<Guard><AdminPage /></Guard>} />
