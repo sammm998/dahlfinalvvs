@@ -339,10 +339,11 @@ def test_crm_stegen_bestallningsunderlag_och_delvis_vunnen():
     assert _steg_ur_sf("Beställningsunderlag inkommet") == "Beställningsunderlag inkommet"
 
 
-def test_prisfilen_laddas_upp_av_kalkylator_men_inte_av_saljare():
+def test_prisfilen_laddas_upp_av_saljare_och_kalkylator_men_inte_av_partner():
     from fastapi import HTTPException
     from app.offers import current_prisdata
-    for roll, ok in (("kalkylator", True), ("säljchef", True), ("admin", True), ("member", False)):
+    for roll, ok in (("kalkylator", True), ("säljchef", True), ("admin", True), ("member", True), ("säljare", True),
+                     ("partner", False)):
         u = User(email="x@example.com", role=roll)
         if ok:
             assert current_prisdata(u) is u

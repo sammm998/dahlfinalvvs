@@ -157,7 +157,7 @@ export default function OfferPanel({ project }: { project: any }) {
 
       <details className="settings" style={{ marginTop: 12 }}>
         <summary>{tr("Offertdata (tills M3 är kopplat): prislista, kunder, rabattmatris, nettopriser, inköpspriser, korsreferens")}</summary>
-        <p className="muted small">{tr("Laddas upp som Excel eller CSV av en administratör. Bruttopris och rabattgrupp kommer ur Dahls prislista; utan den saknar raderna pris.")}</p>
+        <p className="muted small">{tr("Laddas upp som Excel eller CSV av säljare, kalkylator, säljchef eller administratör. En ny fil ersätter den förra för alla. Bruttopris och rabattgrupp kommer ur Dahls prislista; utan den används bruttopriset ur artikelregistret.")}</p>
         {DATA_KINDS.map(([k, label, cols]) => (
           <div key={k} className="row small" style={{ gap: 8, alignItems: "center", margin: "4px 0" }}>
             <b style={{ width: 190 }}>{tr(label)}</b>

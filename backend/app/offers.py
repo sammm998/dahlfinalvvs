@@ -171,14 +171,15 @@ def offer_data_status(user: User = Depends(current_user)):
     return out
 
 
-# Prisfilen, kunderna och rabattmatrisen läses in av dem som räknar offerter, inte bara av administratören: en
-# kalkylator som får "kräver administratör" när hon laddar upp Dahls prisfil kan inte göra sitt jobb.
-PRISDATA_ROLLER = {"admin", "säljchef", "kalkylator"}
+# Prisfilen, kunderna och rabattmatrisen läses in av dem som räknar och säljer offerter, inte bara av
+# administratören: en säljare som får "kräver administratör" när hen laddar upp Dahls prisfil kan inte göra sitt
+# jobb. Säljare (rollen member) ingår efter beslut; en partner (affiliate) gör det inte.
+PRISDATA_ROLLER = {"admin", "säljchef", "kalkylator", "säljare", "member"}
 
 
 def current_prisdata(user: User = Depends(current_user)) -> User:
     if (user.role or "member") not in PRISDATA_ROLLER:
-        raise HTTPException(403, "Prisfil, kunder och rabattmatris läses in av kalkylator, säljchef eller administratör")
+        raise HTTPException(403, "Prisfil, kunder och rabattmatris läses in av säljare, kalkylator, säljchef eller administratör")
     return user
 
 
