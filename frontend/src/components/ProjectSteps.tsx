@@ -12,9 +12,14 @@ export default function ProjectSteps({ project }: { project: any }) {
   const [specs, setSpecs] = useState<any[] | null>(null);
   const [quotes, setQuotes] = useState<any[] | null>(null);
   useEffect(() => {
-    api.techSpecs(project.id).then((r: any) => setSpecs(Array.isArray(r) ? r : r.specs || [])).catch(() => setSpecs([]));
-    api.quoteList().then((r: any) => setQuotes((r.offerter || []).filter((o: any) => o.project_id === project.id))).catch(() => setQuotes([]));
-  }, [project.id, project.drawings?.length]);
+    const las = () => {
+      api.techSpecs(project.id).then((r: any) => setSpecs(Array.isArray(r) ? r : r.specs || [])).catch(() => setSpecs([]));
+      api.quoteList().then((r: any) => setQuotes((r.offerter || []).filter((o: any) => o.project_id === project.id))).catch(() => setQuotes([]));
+    };
+    las();
+    window.addEventListener("projekt-andrat", las);
+    return () => window.removeEventListener("projekt-andrat", las);
+  }, [project.id, project.drawings?.length, (project.drawings || []).filter((d: any) => d.latest_job?.status === "COMPLETED").length]);
   const drawings: any[] = project.drawings || [];
   const specOnly = project.abt_variant === "beskrivning";
   const read = drawings.filter((d) => d.latest_job?.status === "COMPLETED").length;

@@ -25,7 +25,7 @@ type Item = {
   from_drawing?: { kind: "antal" | "meter"; quantity: number; unit: string; tag?: string; system?: string;
                    sheets?: Record<string, number>; by_dn?: Record<string, number>; review_m?: number; no_scale?: boolean };
   match: { status: "hittad" | "möjlig" | "förslag" | "saknas" | "allmänt" | "annan" | "likvärdig" | "text"; hits: Hit[]; in_catalog: boolean; note: string;
-           basis?: string; suggestions?: Hit[];
+           basis?: string; suggestions?: Hit[]; regel?: { rsk: string; namn: string; skal?: string[] };
            rsk?: { value: string | null; kind: "förslag" | "storlek" | "ai"; name: string; sure?: boolean; before?: string | null;
                    variants?: { rsk: string; name: string; size: string | null }[] } | null;
            ai?: { ref: string; name: string; sure: boolean };
@@ -89,6 +89,7 @@ export default function TechSpecPanel({ project, source = "tb" }: { project: any
   const loadList = async (pick?: string) => {
     const rows = await api.techSpecs(project.id, source);
     setSpecs(rows);
+    window.dispatchEvent(new Event("projekt-andrat"));   // projektets stegrad räknar om
     const id = pick || active || rows[0]?.id || "";
     setActive(id);
   };
@@ -300,6 +301,8 @@ export default function TechSpecPanel({ project, source = "tb" }: { project: any
             <span className="badge warn">{trf("{0} möjliga", counts["möjlig"] ?? 0)}</span>
             {(counts["likvärdig"] ?? 0) > 0 && <span className="badge ok">{trf("{0} likvärdiga (eget varumärke)", counts["likvärdig"])}</span>}
             <span className="badge bad">{trf("{0} saknas", counts["saknas"] ?? 0)}</span>
+            {(() => { const n = (data?.items ?? []).filter((x: any) => x.match?.regel).length;
+              return n > 0 ? <span className="badge warn" title={tr("Artikel ur Dahls register föreslagen av regelmatchningen (vara, dimension, fabrikat, typ) - granska")}>{trf("{0} med regelförslag", n)}</span> : null; })()}
             {(counts["text"] ?? 0) > 0 && <span className="badge" title={tr("Rader som beskriver kulör, utförande eller montage - inga varor")}>{trf("{0} beskrivande rader", counts["text"])}</span>}
             {data.status === "FAILED" && <span className="error">{data.error}</span>}
             <span style={{ flex: 1 }} />
@@ -422,6 +425,7 @@ export default function TechSpecPanel({ project, source = "tb" }: { project: any
                           <td className="tspec-hit">{h ? <>{h.ref} · {h.name}{h.source === "katalog" && <span className="muted small"> ({tr("katalogen")})</span>}</> : <span className="muted small">{it.match.note ? (it.match.note.startsWith("Levereras av") ? tr("Ingår ej i VS") : it.match.note) : "–"}</span>}</td>
                           <td className="tspec-hit small">{it.match.suggestions?.[0]
                             ? <>{it.match.suggestions[0].ref} · {it.match.suggestions[0].name} <span className="badge small warn">{tr("förslag")}</span></>
+                            : it.match.regel ? <span title={(it.match.regel.skal || []).join(", ")}>{it.match.regel.rsk} · {it.match.regel.namn} <span className="badge small warn">{tr("regelförslag")}</span></span>
                             : <span className="muted">–</span>}</td>
                           {brand?.n > 0 && (() => {
                             const c = it.match.equivalent?.candidates?.[0];

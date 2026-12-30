@@ -255,7 +255,8 @@ export default function CalcPage() {
                           </select>
                         </td>
                         <td className="num">{num(r.kalkyl_m)} m<div className="muted small">{num(r.horisontellt_m)} + {r.stigare} st</div></td>
-                        <td className="num">{kr(r.material_kr)}</td>
+                        <td className="num">{kr(r.material_kr)}{r.artikel?.pris_kalla === "artikelregister" &&
+                          <div className="muted small" title={tr("Bruttopris ur artikelregistret, utan kundens rabatt - ingen prislista är inläst för artikeln")}>{tr("bruttopris")}</div>}</td>
                         <td className="muted small">{r.normtid_kalla}{r.steg?.grundtid_per_m ? ` · ${r.steg.grundtid_per_m} h/m` : ""}</td>
                         <td className="num">
                           <input type="number" step="0.1" style={{ width: 78, textAlign: "right" }}

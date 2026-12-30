@@ -150,4 +150,11 @@ export const offert: Record<string, string> = {
   "artikel ur regelmatchningen - kontrollera": "article from rule matching - check",
   "antal från posten - kontrollera": "quantity from the item - check",
   "motorns rabattmatris": "the engine's discount matrix",
+  "regelförslag": "rule suggestion",
+  "{0} med regelförslag": "{0} with rule suggestion",
+  "Artikel ur Dahls register föreslagen av regelmatchningen (vara, dimension, fabrikat, typ) - granska": "Article from Dahl's register suggested by rule matching (product, size, manufacturer, type) - review",
+  "{0} rader är inte kontrollerade.": "{0} rows are not checked.",
+  "{0} rader som räknas saknar pris – ange pris, byt artikel eller gör raden till notering.": "{0} counted rows have no price – enter a price, change the article or turn the row into a note.",
+  "bruttopris": "gross price",
+  "Bruttopris ur artikelregistret, utan kundens rabatt - ingen prislista är inläst för artikeln": "Gross price from the article register, without the customer discount - no price list is loaded for the article",
 };

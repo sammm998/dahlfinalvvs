@@ -204,7 +204,8 @@ def _dims_for(dn: int | None, plastic: bool) -> set[float]:
 def _shape(r: dict) -> dict:
     p = r.get("p")
     net = None if p is None else round(float(p) * (1 - float(r.get("r") or 0)), 2)
-    return {"a": r["a"], "n": r["n"], "e": r.get("e"), "brutto": p, "netto": net, "w": r.get("w"), "co2": r.get("co2")}
+    return {"a": r["a"], "n": r["n"], "e": r.get("e"), "brutto": p, "netto": net, "w": r.get("w"), "co2": r.get("co2"),
+            "pris_kalla": r.get("p_src")}
 
 
 def _find_articles(words: list[str], dn: int | None, unit: str = "m", limit: int = 6,
@@ -360,6 +361,13 @@ def build(rows: list[dict], legend: list[dict], assumptions: dict, overrides: di
               "netto_kr": round(netto, 2), "moms_kr": round(moms, 2), "brutto_kr": round(netto + moms, 2),
               "rader": len(out_rows), "utan_artikel": sum(1 for r in out_rows if r["artikel"] is None),
               "utan_normtid": sum(1 for r in out_rows if r["timmar"] is None)}
+    brutto_rader = sum(1 for r in out_rows if r["artikel"] and r["artikel"].get("pris_kalla") == "artikelregister"
+                       and not r["vald_artikel"])
+    if brutto_rader:
+        caveats.insert(0, f"{brutto_rader} rader är prissatta med bruttopris ur artikelregistret, utan kundens rabatt: "
+                          "ingen prislista är inläst för de artiklarna. Kalkylator, säljchef eller administratör läser "
+                          "in Dahls prislista under Offertdata.")
+    totals["bruttoprisrader"] = brutto_rader
     return {"assumptions": A, "avvikelse_pct": dev, "rows": out_rows, "totals": totals, "caveats": caveats}
 
 
