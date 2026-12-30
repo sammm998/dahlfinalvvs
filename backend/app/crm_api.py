@@ -385,7 +385,7 @@ def pipeline(db: Session = Depends(get_db), user: User = Depends(current_user)):
 @router.get("/reports")
 def reports(db: Session = Depends(get_db), user: User = Depends(current_user)):
     deals = _visible_deals(db, user).all()
-    won = [d for d in deals if d.stage == "Vunnen"]
+    won = [d for d in deals if d.stage in ("Vunnen", "Delvis vunnen")]
     lost = [d for d in deals if d.stage == "Förlorad"]
     decided = won + lost
     reasons: dict[str, int] = {}
@@ -416,7 +416,7 @@ def customers(db: Session = Depends(get_db), user: User = Depends(current_user))
             continue
         contacts = db.query(CrmContact).filter(CrmContact.customer_id == c.id).all()
         offererat = sum(d.value_sek for d in deals if d.stage not in ("Förfrågan", "Kalkyl pågår"))
-        vunnet = sum(d.value_sek for d in deals if d.stage == "Vunnen")
+        vunnet = sum(d.value_sek for d in deals if d.stage in ("Vunnen", "Delvis vunnen"))
         out.append({"id": c.id, "name": c.name, "org_no": c.org_no, "motor_customer_id": c.motor_customer_id,
                     "contacts": [{"id": k.id, "name": k.name, "email": k.email, "role": k.role} for k in contacts],
                     "affarer": len(deals), "offererat_sek": offererat, "vunnet_sek": vunnet})

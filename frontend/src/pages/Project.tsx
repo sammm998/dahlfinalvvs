@@ -8,6 +8,7 @@ import Tilted from "../components/Tilted";
 import { PriceTag } from "./Credits";
 import { ContractFormChoice, DisciplineChoice, Discipline, FALLBACK_DISCIPLINES, ProjectBadges, AbtVariantChoice } from "../components/ProjectForm";
 import TechSpecPanel from "../components/TechSpecPanel";
+import ProjectSteps from "../components/ProjectSteps";
 import OfferPanel from "../components/OfferPanel";
 import PrefabPanel from "../components/PrefabPanel";
 import { AbtPanel } from "../components/AbtRooms";
@@ -172,6 +173,7 @@ export default function ProjectPage() {
           </div>
         </div>
       )}
+      <ProjectSteps project={project} />
       <nav className="row small" aria-label={tr("Projektets delar")} style={{ gap: 6, flexWrap: "wrap", marginTop: 14 }}>
         <span className="muted">{tr("I projektet")}:</span>
         {!specOnly && <a className="chip" href="#ritningar">{trf("Ritningar och analys ({0})", project.drawings.length)}</a>}

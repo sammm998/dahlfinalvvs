@@ -479,7 +479,7 @@ function RabattPanel({ q, id, save, onErr }: { q: Quote; id: string; save: (b: R
       </div>
       <div className="row" style={{ marginTop: 10 }}>
         <button className="secondary" onClick={async () => { try { setSim((await api.quoteSimulate(id, body())).totals); } catch (e: any) { onErr(e.message); } }}>{tr("Simulera")}</button>
-        <button onClick={() => { save(body()); setSim(null); }}>{tr("Använd")}</button>
+        <button onClick={() => { save(body()); setSim(null); }}>{tr("Tillämpa")}</button>
         {sim && <span className="small">{tr("Simulerat")}: <b>{kr(sim.ordinarie.total)}</b> ({tr("nu")} {kr(T.ordinarie?.total)}, {tr("skillnad")} {kr(sim.ordinarie.total - (T.ordinarie?.total || 0))})
           {sim.ordinarie.marginal_pct != null ? ` · TG ${num(sim.ordinarie.marginal_pct, 1)} %` : ""}</span>}
       </div>

@@ -40,7 +40,7 @@ router = APIRouter(prefix="/api/crm", tags=["crm-kundvard"])
 TYPER = {"samtal": "Samtal", "mote": "Möte", "mejl": "Mejl", "besok": "Besök", "anteckning": "Anteckning"}
 SEGMENT = ("Installatör", "Byggentreprenör", "Fastighetsägare", "Industri", "Offentlig", "Övrigt")
 CHEF = {"säljchef", "admin"}
-AVSLUTADE = ("Vunnen", "Förlorad")
+AVSLUTADE = ("Vunnen", "Delvis vunnen", "Förlorad")
 
 
 def _aware(d: dt.datetime | None) -> dt.datetime | None:
@@ -116,7 +116,7 @@ def kundlista(db: Session = Depends(get_db), user: User = Depends(current_user))
     ut = []
     for c in kunder:
         ds = per.get(c.id, [])
-        vunna = [d for d in ds if d.stage == "Vunnen"]
+        vunna = [d for d in ds if d.stage in ("Vunnen", "Delvis vunnen")]
         forl = [d for d in ds if d.stage == "Förlorad"]
         sk = kontakt.get(c.id)
         ut.append({"id": c.id, "name": c.name, "org_no": c.org_no, "motor_customer_id": c.motor_customer_id,
@@ -141,7 +141,7 @@ def _antal_kontakter(db: Session, ids: list[str]):
 def oversikt(customer_id: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
     c = _kund_or_404(db, user, customer_id)
     deals = _visible_deals(db, user).filter(CrmDeal.customer_id == c.id).order_by(CrmDeal.updated_at.desc()).all()
-    vunna = [d for d in deals if d.stage == "Vunnen"]
+    vunna = [d for d in deals if d.stage in ("Vunnen", "Delvis vunnen")]
     forl = [d for d in deals if d.stage == "Förlorad"]
     orsaker: dict[str, int] = {}
     for d in forl:
@@ -450,8 +450,10 @@ SF_KOLUMNER = {
 }
 
 SF_STEG = [
+    (r"partial(ly)? won|delvis vunnen|delvis", "Delvis vunnen"),
     (r"closed won|stängd vunnen|vunnen|won", "Vunnen"),
     (r"closed lost|stängd förlorad|förlorad|lost", "Förlorad"),
+    (r"order received|beställningsunderlag|purchase order|\bpo\b", "Beställningsunderlag inkommet"),
     (r"negotiat|förhandl|review", "Förhandling"),
     (r"proposal|price quote|offert|quote", "Offert skickad"),
     (r"value proposition|decision makers|perception|id\. decision|kalkyl|analys", "Kalkyl pågår"),

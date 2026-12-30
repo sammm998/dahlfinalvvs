@@ -30,6 +30,7 @@ import { server } from "./en/server";
 import { kam } from "./en/kam";
 import { guide } from "./en/guide";
 import { kundportal } from "./en/kundportal";
+import { offert } from "./en/offert";
 
 export type Lang = "sv" | "en";
 
@@ -93,6 +94,7 @@ const EN: Record<string, string> = {
   ...kam,
   ...guide,
   ...kundportal,
+  ...offert,
   ...admin,
   ...cad,
   ...akademi,

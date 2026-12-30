@@ -314,3 +314,44 @@ def test_regelmatchning_vara_dimension_fabrikat_och_delar(monkeypatch):
     assert QM.dimension({"code": "TPV4-212"}) is None and QM.dimension({"name": "Flexibla ½” slangar"}) == 15
     assert not QM.rimlig({"name": "Kulventiler"}, "Bockfjäder utvändig") and QM.rimlig({"name": "Kulventiler"}, "ATH KULVENTIL")
     QM.nollstall()
+
+
+def test_forslag_ur_regelmatchningen_for_mangdningens_ai_knapp(monkeypatch):
+    from app import quote_match as QM
+    monkeypatch.setattr(QM, "_rows", lambda: [("9500001", "ATH KULVENTIL DN20 MÄSSING", "AB2010"),
+                                              ("9500002", "ATH KULVENTIL DN25 MÄSSING", "AB2010")])
+    QM.nollstall()
+    r = client.post("/api/offert/forslag", json={"text": "Kulventil DN20, Armatec", "code": "AVST-20"}, headers=SALJ).json()
+    assert r["forslag"] and r["forslag"][0]["rsk"] == "9500001" and r["kalla"] == "regelmatchning"
+    tom = client.post("/api/offert/forslag", json={"text": "Något helt annat"}, headers=SALJ).json()
+    assert tom["forslag"] == [] and tom["kommentar"]
+    assert client.post("/api/offert/forslag", json={"text": "x"}).status_code == 401
+    QM.nollstall()
+
+
+def test_crm_stegen_bestallningsunderlag_och_delvis_vunnen():
+    from app import crm_service as S
+    from app.crm_kundvard import _steg_ur_sf
+    namn = [n for n, _ in S.STAGES]
+    assert namn.index("Förhandling") < namn.index("Beställningsunderlag inkommet") < namn.index("Vunnen")
+    assert "Delvis vunnen" in S.TERMINAL and "Delvis vunnen" in S.WON
+    assert _steg_ur_sf("Partially Won") == "Delvis vunnen" and _steg_ur_sf("Closed Won") == "Vunnen"
+    assert _steg_ur_sf("Beställningsunderlag inkommet") == "Beställningsunderlag inkommet"
+
+
+def test_prisfilen_laddas_upp_av_kalkylator_men_inte_av_saljare():
+    from fastapi import HTTPException
+    from app.offers import current_prisdata
+    for roll, ok in (("kalkylator", True), ("säljchef", True), ("admin", True), ("member", False)):
+        u = User(email="x@example.com", role=roll)
+        if ok:
+            assert current_prisdata(u) is u
+        else:
+            with pytest.raises(HTTPException):
+                current_prisdata(u)
+
+
+def test_anslutningar_stannar_utanfor_leverantorsforfragan():
+    from app.tech_spec import ar_anslutning
+    assert ar_anslutning({"name": "Anslutning av diskmaskin"}) and ar_anslutning({"kind": "arbete", "name": "x"})
+    assert not ar_anslutning({"name": "Kulventil", "kind": "post"})

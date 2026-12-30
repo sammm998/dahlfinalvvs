@@ -464,7 +464,7 @@ async function uppgifter(el) {
     ${team ? `<div class="card"><h3>Teamets <span class="badge">${team.length}</span></h3>${lista(team)}</div>` : '<p class="small mute">Teamets uppgifter visas för säljchef och admin.</p>'}`;
   $('#nyUppg', el).onclick = async () => {
     let affarer = [];
-    try { affarer = (await api('GET', '/deals')).filter(d => !['Vunnen', 'Förlorad'].includes(d.stage)); } catch (e) { /* uppgiften får stå för sig själv */ }
+    try { affarer = (await api('GET', '/deals')).filter(d => !['Vunnen', 'Delvis vunnen', 'Förlorad'].includes(d.stage)); } catch (e) { /* uppgiften får stå för sig själv */ }
     const v = await APP.form('Ny uppgift', [
       { k: 'title', l: 'Vad ska göras', req: true, ph: 't.ex. Ring kunden om måtten' },
       { k: 'due_at', l: 'Förfaller', t: 'date' },
@@ -1485,7 +1485,7 @@ const avatar = (n, cls = '') => `<span class="av ${cls}" style="--h:${hue(n)}">$
 const datum = iso => iso ? new Date(iso).toLocaleDateString('sv-SE', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 const ckpi = (v, l, ikon, ton) => `<div class="card kpi ck ${ton}"><span class="ck-i">${ikon}</span>${kv(v)}<span class="l">${l}</span></div>`;
 function kundHero(k, n, o) {
-  const oppna = o.affarer.filter(d => !['Vunnen', 'Förlorad'].includes(d.stage));
+  const oppna = o.affarer.filter(d => !['Vunnen', 'Delvis vunnen', 'Förlorad'].includes(d.stage));
   const senast = o.aktiviteter[0], nasta = o.uppgifter[0];
   const story = [
     k.created_at ? `Kund sedan ${new Date(k.created_at).toLocaleDateString('sv-SE', { month: 'long', year: 'numeric' })}.` : '',
@@ -1511,7 +1511,7 @@ function kundresa(k, o) {
   if (k.created_at) h.push({ at: k.created_at, ikon: '✦', ton: 'navy', t: 'Ny kund', s: k.segment || '' });
   for (const d of o.affarer) {
     if (d.created_at) h.push({ at: d.created_at, ikon: '◆', ton: 'sky', t: d.title, s: 'Förfrågan · ' + fmt(d.value_sek), deal: d.id });
-    if (d.decided_at && d.stage === 'Vunnen') h.push({ at: d.decided_at, ikon: '★', ton: 'green', t: 'Vunnen: ' + d.title, s: fmt(d.value_sek), deal: d.id });
+    if (d.decided_at && (d.stage === 'Vunnen' || d.stage === 'Delvis vunnen')) h.push({ at: d.decided_at, ikon: '★', ton: 'green', t: d.stage + ': ' + d.title, s: fmt(d.value_sek), deal: d.id });
     if (d.decided_at && d.stage === 'Förlorad') h.push({ at: d.decided_at, ikon: '✕', ton: 'red', t: 'Förlorad: ' + d.title, s: d.lost_reason || '', deal: d.id });
   }
   for (const a of o.aktiviteter) h.push({ at: a.at, ikon: TYPIKON[a.typ] || '•', ton: 'akt', t: a.typ_namn + (a.kontakt ? ' med ' + a.kontakt : ''), s: a.utfall || a.text, deal: a.deal_id });

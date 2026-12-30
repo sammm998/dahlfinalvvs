@@ -17,7 +17,7 @@ HEAT_POINTS = {"het": 1.0, "ljummen": 0.5, "kall": 0.0}
 
 def opportunity_score(deal: CrmDeal, *, now: dt.datetime, human_views: int = 0, comments: int = 0) -> int:
     stage_factor = {"Förfrågan": 0.1, "Kalkyl pågår": 0.25, "Offert skickad": 0.5,
-                    "Öppnad av kund": 0.7, "Förhandling": 0.85, "Vunnen": 1.0, "Förlorad": 0.0}.get(deal.stage, 0.0)
+                    "Öppnad av kund": 0.7, "Förhandling": 0.85, "Beställningsunderlag inkommet": 0.95, "Vunnen": 1.0, "Delvis vunnen": 1.0, "Förlorad": 0.0}.get(deal.stage, 0.0)
     value_factor = min(1.0, deal.value_sek / 1_000_000)               # 1 Mkr ger full poäng
     updated = deal.updated_at if deal.updated_at.tzinfo else deal.updated_at.replace(tzinfo=dt.timezone.utc)
     days = max(0, (now - updated).days)
@@ -45,10 +45,10 @@ def lead_score(*, has_email: bool, has_phone: bool, scope_known: bool, value_hin
 # ---------------------------------------------------------------- prognos
 def forecast(deals: list[CrmDeal], *, period_end: dt.datetime) -> dict:
     """Prognos för en period: viktat värde (sannolikhet x värde) för öppna affärer med avslutning före periodens slut."""
-    open_deals = [d for d in deals if d.stage not in ("Vunnen", "Förlorad")]
+    open_deals = [d for d in deals if d.stage not in ("Vunnen", "Delvis vunnen", "Förlorad")]
     weighted = sum(d.value_sek * d.probability / 100 for d in open_deals)
     best = sum(d.value_sek for d in open_deals if d.heat in ("het", "ljummen"))
-    won = sum(d.value_sek for d in deals if d.stage == "Vunnen")
+    won = sum(d.value_sek for d in deals if d.stage in ("Vunnen", "Delvis vunnen"))
     return {"viktad_prognos_sek": round(weighted), "bast_fall_sek": best, "vunnet_sek": won,
             "antal_oppna": len(open_deals), "period_slut": period_end.date().isoformat()}
 
@@ -57,7 +57,7 @@ def pipeline_inspection(deals: list[CrmDeal], *, now: dt.datetime, stale_days: i
     """Vilka affärer som behöver uppmärksamhet: inaktiva, stora och heta men utan rörelse."""
     stale, big_cold, hot_stuck = [], [], []
     for d in deals:
-        if d.stage in ("Vunnen", "Förlorad"):
+        if d.stage in ("Vunnen", "Delvis vunnen", "Förlorad"):
             continue
         updated = d.updated_at if d.updated_at.tzinfo else d.updated_at.replace(tzinfo=dt.timezone.utc)
         days = (now - updated).days
