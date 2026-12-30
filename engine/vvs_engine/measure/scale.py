@@ -105,9 +105,13 @@ class ScaleResult:
     state: str                      # VERIFIED | TEXT_ONLY | BAR_ONLY | CONFLICT | NONE
     evidence: list[ScaleEvidence]
     reason: str
+    # Skälet i klartext, för den som ska använda metrarna: vad bladet sade, vad som mättes, och vad som återstår
+    # att kontrollera. `reason` är maskinens kod och läses av koden; det här läses av en människa.
+    note: str = ""
 
     def as_dict(self):
         return {"meters_per_pdf_point": self.meters_per_pt, "scope": self.scope, "state": self.state, "reason": self.reason,
+                "note": self.note,
                 "evidence": [{"kind": e.kind, "text": e.text, "bbox": e.bbox, "meters_per_pt": e.value, "detail": e.detail} for e in self.evidence]}
 
 
@@ -127,10 +131,17 @@ def scale_from_the_set(known: float, why: str, pages: list[int] | None = None) -
     ev = [ScaleEvidence(kind="scale_from_the_set", text="; ".join(f"blad {p + 1}" for p in src) or "handlingen",
                         bbox=[], value=known, detail={"source_pages": src, "n_sheets": len(src),
                                                       "proposal": True})]
-    return ScaleResult(meters_per_pt=known, scope="document", state="FROM_THE_SET", evidence=ev, reason=why)
+    return ScaleResult(meters_per_pt=known, scope="document", state="FROM_THE_SET", evidence=ev, reason=why,
+                       note=f"Bladet fastställer inte sin egen skala; {ratio_text(known)} är hämtad från "
+                            f"ritningsomgångens övriga blad. {CHECK_AGAINST}")
 
 
-def scale_given_by_hand(known: float, sheet_said: str, source: str = "angiven av användaren") -> ScaleResult:
+# hur långt en skala angiven för hand får ligga från den som mäts på bladet innan det sägs ut som en avvikelse
+BY_HAND_TOL = 0.03
+
+
+def scale_given_by_hand(known: float, sheet_said: str, source: str = "angiven av användaren",
+                        sheet: "ScaleResult | None" = None) -> ScaleResult:
     """Skalan någon har skrivit in för hand, för ett blad vars egen stämpel inte räckte.
 
     Ett blad utan fastställd skala är inte omätbart - det är omätt. Rören är lästa och deras längd i punkter är
@@ -141,10 +152,31 @@ def scale_given_by_hand(known: float, sheet_said: str, source: str = "angiven av
     eget utfall skrivs in i skälet så att den som granskar ser vad som ersattes. Ingen rad som vilar på den får
     heta bekräftad.
     """
-    ev = [ScaleEvidence(kind="scale_given_by_hand", text=source, bbox=[], value=known,
-                        detail={"by_hand": True, "sheet_said": sheet_said})]
+    detail: dict[str, Any] = {"by_hand": True, "sheet_said": sheet_said}
+    note = (f"Skalan {ratio_text(known)} är angiven för hand. Kontrollmät en känd sträcka (skalstocken eller ett "
+            f"mått på ritningen) innan mängderna används.")
+    # Det bladet självt mäter - en skalstock, en måttsättning, rörens bredd - är ritat i samma skala som rören.
+    # Säger det något annat än den angivna skalan är det värt att säga högt: stämpeln kan ha lurat den som
+    # skrev in skalan, och då är varje meter fel med samma faktor.
+    measured = next((e for e in (sheet.evidence if sheet else []) if e.kind in MEASURED_BY and e.value), None)
+    if measured is not None:
+        by = MEASURED_BY[measured.kind]
+        detail["measured_on_the_sheet"] = {"by": measured.kind, "ratio": round(ratio_of(measured.value), 1)}
+        if abs(known / measured.value - 1) > BY_HAND_TOL:
+            detail["deviates_from"] = detail["measured_on_the_sheet"]
+            f = known / measured.value
+            note += (f" Varning: {by} på bladet mäter {ratio_text(measured.value)}, inte {ratio_text(known)} - "
+                     f"metrarna blir {('%.1f' % (1 / f if f < 1 else f)).replace('.', ',')} gånger "
+                     f"{'kortare' if f < 1 else 'längre'} än i den skala {by} ger. Kontrollera den angivna skalan.")
+        else:
+            note += f" {by[0].upper() + by[1:]} på bladet mäter samma skala."
+    texts = [e for e in (sheet.evidence if sheet else []) if e.kind == "scale_text"]
+    if texts and sheet is not None and getattr(sheet, "note", ""):
+        # vad stämpeln sade, med formatet omräknat, så den som granskar ser vad den angivna skalan ersatte
+        detail["sheet_note"] = sheet.note
+    ev = [ScaleEvidence(kind="scale_given_by_hand", text=source, bbox=[], value=known, detail=detail)]
     return ScaleResult(meters_per_pt=known, scope="page", state="GIVEN_BY_HAND", evidence=ev,
-                       reason=f"{source}; bladets eget besked: {sheet_said}")
+                       reason=f"{source}; bladets eget besked: {sheet_said}", note=note)
 
 
 # Det en skala på ett blad läst ur bild får vila på: något som mäts på bladet självt. En skalstock och ett mått
@@ -174,9 +206,11 @@ def scale_read_from_image(found: ScaleResult) -> ScaleResult:
     if found.state in TEXT_SCALES_FROM_IMAGE and _rules.value("measure.scale.IMAGE_TEXT_SCALE_IS_MEASURED",
                                                               IMAGE_TEXT_SCALE_IS_MEASURED):
         return ScaleResult(found.meters_per_pt, found.scope, found.state, found.evidence,
-                           f"read_from_image_scale_from_text_only_review ({found.state}: {found.reason})")
+                           f"read_from_image_scale_from_text_only_review ({found.state}: {found.reason})",
+                           f"Bladet är läst ur en bild, och skalan kunde inte mätas i bilden. {found.note}".strip())
     return ScaleResult(None, "none", "NONE", found.evidence,
-                       f"read_from_image_scale_not_measured_on_the_sheet (was {found.state}: {found.reason})")
+                       f"read_from_image_scale_not_measured_on_the_sheet (was {found.state}: {found.reason})",
+                       found.note)
 
 
 def ratio_to_meters_per_pt(ratio: float) -> float:
@@ -185,21 +219,96 @@ def ratio_to_meters_per_pt(ratio: float) -> float:
     return ratio * MM_PER_PT / 1000.0
 
 
+def _shx_ratio_texts(page: RawPage) -> list[tuple[list[float], list[int], str]]:
+    """Skaltexter skrivna som AutoCAD SHX-text: kommentarens ruta, skalorna den skriver och texten.
+
+    Strecken i en SHX-text läses som en rad, och raden tar med sig det som står tätt intill. "SKALA 1:50" bredvid
+    skalstockens nolla blev "SKALA 1:50 0", och det lästes som 1:500. Kommentaren AutoCAD lägger över texten bär
+    texten som den skrevs, utan grannens nolla."""
+    info = page.info
+    if (getattr(info, "rotation", 0) or 0) % 360:
+        return []
+    out = []
+    for a in getattr(info, "annots", None) or []:
+        if (a.get("author") or "") != "AutoCAD SHX Text" or len(a.get("rect") or []) != 4:
+            continue
+        txt = (a.get("content") or "").strip()
+        ns = [n for n in ratios_in(txt.replace(" ", "")) if 5 <= n <= 5000]
+        if ns:
+            out.append((list(a["rect"]), ns, txt))
+    return out
+
+
+def _inside(pt: tuple[float, float], r) -> bool:
+    return r[0] <= pt[0] <= r[2] and r[1] <= pt[1] <= r[3]
+
+
+def _overlaps(a, b) -> bool:
+    return bool(a) and bool(b) and a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
+
+
+def _settled_note(page: RawPage, texts: list[ScaleEvidence], measured: ScaleEvidence, agreed: bool,
+                  rescaled: bool = False) -> str:
+    by = MEASURED_BY.get(measured.kind, "måttet på bladet")
+    By = by[0].upper() + by[1:]
+    if agreed and rescaled:
+        return f"{_texts_said(page, texts)} {By} på bladet bekräftar det."
+    if agreed:
+        t = texts[0]
+        src = "Stämpelns skala" if t.detail.get("stamp") else "Skaltexten"
+        return f"{src} 1:{t.detail.get('ratio')} och {by} på bladet stämmer överens."
+    said = _texts_said(page, texts)
+    return (f"{By} på bladet mäter {ratio_text(measured.value)}. {said} De stämmer inte "
+            f"överens, så mängderna räknas i den uppmätta skalan ({ratio_text(measured.value)}), som är ritad i "
+            f"samma skala som rören. Kontrollmät en känd sträcka innan mängderna används.")
+
+
 def discover_scale(page: RawPage, lines: list[TextRow]) -> ScaleResult:
     ev: list[ScaleEvidence] = []
+    shx = _shx_ratio_texts(page)
     # 1. scale text
     for ln in lines:
         t = ln.text.replace(" ", "")
-        for n in ratios_in(t):
+        ns = ratios_in(t)
+        text, from_shx = ln.text, None
+        if ns and ln.source != "text" and shx:
+            # en rad läst ur streck, under en SHX-kommentar som skriver en skala: kommentarens text gäller
+            c = ((ln.bbox[0] + ln.bbox[2]) / 2, (ln.bbox[1] + ln.bbox[3]) / 2)
+            hit = next((x for x in shx if _inside(c, x[0])), None)
+            if hit is not None:
+                ns, text, from_shx = hit[1], hit[2], "autocad_shx_text"
+                t = text.replace(" ", "")
+        for n in ns:
             if 5 <= n <= 5000:
                 # ignore obvious non-scale ratios inside longer codes (e.g. 1:1 in notes) by requiring a 'scale-like' context:
                 # the row is short or contains a scale keyword or a page-format qualifier
-                ctx = ln.text.upper()
+                ctx = text.upper()
                 first = [f"(A{f})" for f in FORMAT_FIRST_RE.findall(ctx.replace(" ", ""))]
                 if len(t) <= 14 or "SKALA" in ctx or "SCALE" in ctx or re.search(r"\(A[0-4]\)", ctx) or first:
-                    ev.append(ScaleEvidence(kind="scale_text", text=ln.text, bbox=[round(v, 1) for v in ln.bbox],
-                                            value=n * MM_PER_PT / 1000.0,
-                                            detail={"ratio": n, "qualifier": re.findall(r"\(A[0-4]\)", ctx) + first}))
+                    detail = {"ratio": n, "qualifier": re.findall(r"\(A[0-4]\)", ctx) + first}
+                    if from_shx:
+                        detail["text_from"] = from_shx
+                    ev.append(ScaleEvidence(kind="scale_text", text=text, bbox=[round(v, 1) for v in ln.bbox],
+                                            value=n * MM_PER_PT / 1000.0, detail=detail))
+    # 1b. stämpelns SKALA- och FORMAT-celler
+    stamp = read_stamp(lines)
+    if stamp is not None and stamp.ratio:
+        hit = [e for e in ev if e.kind == "scale_text" and e.detail.get("ratio") == stamp.ratio
+               and _overlaps(e.bbox, stamp.bbox)]
+        for e in hit:
+            e.detail["stamp"] = True
+        if not hit:
+            ev.append(ScaleEvidence(kind="scale_text", text=f"SKALA {stamp.text}", bbox=stamp.bbox,
+                                    value=stamp.ratio * MM_PER_PT / 1000.0,
+                                    detail={"ratio": stamp.ratio, "qualifier": [], "stamp": True}))
+    if stamp is not None and stamp.fmt:
+        # FORMAT säger vilket papper bladets skalor är skrivna för - stämpelns och de andra skaltexternas, så
+        # länge de inte själva skriver ut ett format
+        for e in ev:
+            if e.kind == "scale_text" and not re.search(r"A[0-4]", (e.text or "").upper()):
+                e.detail["stamp_format"] = stamp.fmt
+            elif e.kind == "scale_text" and e.detail.get("stamp"):
+                e.detail["stamp_format"] = stamp.fmt
     # 2. scale bar: >=3 numeric labels (integers) equally spaced along one axis with a long line/bar nearby
     bar = _find_scale_bar(page, lines)
     if bar is None:
@@ -208,9 +317,9 @@ def discover_scale(page: RawPage, lines: list[TextRow]) -> ScaleResult:
         # SHX-text. Siffrorna läses därifrån - för sig, i sin egen storlek - och stocken mäts som vanligt mot det
         # som är ritat. På ett blad med "0 1 2 5 METER" läste strecken bara 0 och 2, stocken hittades inte, och
         # skaltexten "SKALA 1:50" med stockens nolla bredvid blev 1:500: varje meter 3,6 gånger för lång.
-        shx = _shx_rows(page)
-        if shx:
-            bar = _find_scale_bar(page, shx)
+        shx_rows = _shx_rows(page)
+        if shx_rows:
+            bar = _find_scale_bar(page, shx_rows)
             if bar is not None:
                 bar.detail = {**(bar.detail or {}), "labels_from": "autocad_shx_text"}
     if bar is not None:
@@ -223,17 +332,21 @@ def discover_scale(page: RawPage, lines: list[TextRow]) -> ScaleResult:
             for t in texts:
                 if abs(t.value - b.value) / b.value <= 0.03:
                     # the printed ratio is exact; the bar confirms it geometrically
-                    return ScaleResult(t.value, "page", "VERIFIED", [t, b], "scale_text_and_scale_bar_agree")
+                    return ScaleResult(t.value, "page", "VERIFIED", [t, b], "scale_text_and_scale_bar_agree",
+                                       _settled_note(page, [t], b, True))
         # a ratio printed for another sheet format, rescaled to this one, may be the one the bar agrees with
         for b in bars:
             for t in texts:
                 r = _ratio_for_other_format(page, t)
                 if r is not None and abs(r[0] - b.value) / b.value <= 0.03:
                     return ScaleResult(r[0], "page", "VERIFIED", [t, b],
-                                       f"scale_text_for_{r[1]}_rescaled_to_{r[2]}_agrees_with_scale_bar")
-        return ScaleResult(bars[0].value, "page", "CONFLICT", ev, "scale_bar_disagrees_with_scale_text; bar (geometric) used")
+                                       f"scale_text_for_{r[1]}_rescaled_to_{r[2]}_agrees_with_scale_bar",
+                                       _settled_note(page, [t], b, True, rescaled=True))
+        return ScaleResult(bars[0].value, "page", "CONFLICT", ev, "scale_bar_disagrees_with_scale_text; bar (geometric) used",
+                           _settled_note(page, texts, bars[0], False))
     if bars:
-        return ScaleResult(bars[0].value, "page", "BAR_ONLY", ev, "vector_scale_bar_only")
+        return ScaleResult(bars[0].value, "page", "BAR_ONLY", ev, "vector_scale_bar_only",
+                           f"Skalan {ratio_text(bars[0].value)} är mätt på skalstocken; bladet skriver ingen skala.")
     dims = _dimension_scale(page, lines) if not bars else None
     if dims is not None:
         ev.append(dims)
@@ -242,11 +355,14 @@ def discover_scale(page: RawPage, lines: list[TextRow]) -> ScaleResult:
             for v, why in ((t.value, "scale_text_and_dimensions_agree"),
                            (r[0] if r else None, "scale_text_for_other_format_rescaled_and_dimensions_agree")):
                 if v and abs(v / dims.value - 1) <= DIM_TOL:
-                    return ScaleResult(v, "page", "VERIFIED", ev, why)
+                    return ScaleResult(v, "page", "VERIFIED", ev, why,
+                                       _settled_note(page, [t], dims, True, rescaled=v is not t.value))
         if texts:
             return ScaleResult(dims.value, "page", "CONFLICT", ev,
-                               f"dimensions_disagree_with_scale_text; dimensions used ({dims.detail['agreeing']} agree)")
-        return ScaleResult(dims.value, "page", "DIMENSIONS_ONLY", ev, "sheet_dimensions_only")
+                               f"dimensions_disagree_with_scale_text; dimensions used ({dims.detail['agreeing']} agree)",
+                               _settled_note(page, texts, dims, False))
+        return ScaleResult(dims.value, "page", "DIMENSIONS_ONLY", ev, "sheet_dimensions_only",
+                           f"Skalan {ratio_text(dims.value)} är mätt på bladets måttsättning; bladet skriver ingen skala.")
     if texts:
         vals = sorted({round(t.value, 9) for t in texts})
         # a scale bar whose numbers are too small to read is still drawn: its length in metres under a given
@@ -257,7 +373,9 @@ def discover_scale(page: RawPage, lines: list[TextRow]) -> ScaleResult:
             t = whole[0]
             note = ("scale_text_and_unlabelled_scale_bar_agree" if len(vals) == 1 else
                     f"scale_text_selected_by_unlabelled_scale_bar ({round(tick[1] * t.value)} m over {tick[1]:.1f} pt)")
-            return ScaleResult(t.value, "page", "VERIFIED", ev, note)
+            return ScaleResult(t.value, "page", "VERIFIED", ev, note,
+                               f"{_text_said(page, t)} Skalstockens längd ({round(tick[1] * t.value)} m) stämmer "
+                               f"med den skalan.")
         # a row that states a ratio for another sheet format ("1:50 i A1-format") applies to this sheet scaled by
         # the step between the two formats; the bar has to confirm the result before it is used
         if tick:
@@ -266,21 +384,32 @@ def discover_scale(page: RawPage, lines: list[TextRow]) -> ScaleResult:
                 if r is not None and _whole_metres(tick[1] * r[0]):
                     return ScaleResult(r[0], "page", "VERIFIED", ev,
                                        f"scale_text_for_{r[1]}_rescaled_to_{r[2]}_and_confirmed_by_scale_bar "
-                                       f"({round(tick[1] * r[0])} m over {tick[1]:.1f} pt)")
+                                       f"({round(tick[1] * r[0])} m over {tick[1]:.1f} pt)",
+                                       f"{_text_said(page, t)} Skalstockens längd ({round(tick[1] * r[0])} m) "
+                                       f"stämmer med den skalan.")
+        only_text = ("Ingen skalstock eller måttsättning på bladet bekräftar den - skalan i stämpeln är bara en "
+                     "ledtråd, eftersom ritningen kan ha skrivits ut i ett annat format än den ritades för. "
+                     + CHECK_AGAINST)
         if len(vals) == 1:
             # a ratio stated for another sheet format ("SKALA 1:50 (A1)" on an A2 print) applies to this sheet
             # scaled by the step between the two formats, as the bar-confirmed case above does
             for t in texts:
                 r = _ratio_for_other_format(page, t)
                 if r is not None:
+                    src = "stamp_format_" if t.detail.get("stamp_format") and not re.search(
+                        r"A[0-4]", (t.text or "").upper()) else ""
                     return ScaleResult(r[0], "page", "TEXT_ONLY", ev,
-                                       f"scale_text_for_{r[1]}_rescaled_to_{r[2]} (no vector scale bar found)")
-            return ScaleResult(vals[0], "page", "TEXT_ONLY", ev, "scale_text_only (no vector scale bar found)")
+                                       f"scale_text_for_{r[1]}_rescaled_to_{r[2]} ({src}no vector scale bar found)",
+                                       f"{_text_said(page, t)} {only_text}")
+            return ScaleResult(vals[0], "page", "TEXT_ONLY", ev, "scale_text_only (no vector scale bar found)",
+                               f"{_texts_said(page, texts)} {only_text}")
         # several ratios (e.g. '1:50 (1:100)'): prefer the one whose qualifier matches the page format
         fmt = _page_format(page)
         for t in texts:
             if fmt and f"({fmt})" in "".join(t.detail.get("qualifier", [])):
-                return ScaleResult(t.value, "page", "TEXT_ONLY", ev, f"scale_text_with_matching_page_format_{fmt}")
+                return ScaleResult(t.value, "page", "TEXT_ONLY", ev, f"scale_text_with_matching_page_format_{fmt}",
+                                   f"Bladet anger flera skalor; 1:{t.detail.get('ratio')} står för {fmt}, som är "
+                                   f"bladets format. {only_text}")
         # ratios listed in one row with the sheet formats listed in the same title-block cell, in the same order
         if fmt:
             rows: dict[tuple, list[ScaleEvidence]] = {}
@@ -293,8 +422,12 @@ def discover_scale(page: RawPage, lines: list[TextRow]) -> ScaleResult:
                 if len(fmts) == len(ts) and fmt in fmts and len(set(fmts)) == len(fmts):
                     t = ts[fmts.index(fmt)]
                     return ScaleResult(t.value, "page", "TEXT_ONLY", ev,
-                                       f"scale_text_selected_by_sheet_format_{fmt} (formats {'/'.join(fmts)})")
-        return ScaleResult(None, "none", "CONFLICT", ev, "several_scale_texts_no_geometric_confirmation")
+                                       f"scale_text_selected_by_sheet_format_{fmt} (formats {'/'.join(fmts)})",
+                                       f"Bladet anger en skala per format ({'/'.join(fmts)}); 1:{t.detail.get('ratio')}"
+                                       f" står för {fmt}, som är bladets format. {only_text}")
+        return ScaleResult(None, "none", "CONFLICT", ev, "several_scale_texts_no_geometric_confirmation",
+                           f"Bladet anger flera skalor och inget på bladet avgör vilken som gäller: "
+                           f"{_texts_said(page, texts)} Ange skalan för hand och kontrollmät en känd sträcka.")
     return ScaleResult(None, "none", "NONE", ev, "no_scale_evidence_found")
 
 
@@ -326,6 +459,169 @@ def _page_format(page: RawPage) -> str | None:
         if abs(w - a) <= 12 and abs(h - b) <= 12:
             return k
     return None
+
+
+# ---------------------------------------------------------------- the title block: SKALA and FORMAT as cells
+
+# En svensk stämpel skriver sina uppgifter som celler: en liten rubrik överst i cellen och värdet under den.
+# SKALA i en cell och 1:50 under, FORMAT i cellen bredvid och A0 under. Läst som rader blir det "SKALA FORMAT"
+# över "1:50 A0", och ingen av raderna säger vilket värde som hör till vilken rubrik. Cellen gör det: värdet
+# står under sin rubrik och slutar där nästa rubrik på samma rad börjar.
+STAMP_SCALE_HEAD = re.compile(r"^(SKALA|SCALE|SKALA/SCALE|SKALOR)[:.]?$")
+STAMP_FORMAT_HEAD = re.compile(r"^(FORMAT|BLADFORMAT|PAPPERSFORMAT|RITNINGSFORMAT|ORIGINALFORMAT|SIZE)[:.]?$")
+STAMP_FORMAT_VALUE = re.compile(r"^\(?A\s*([0-4])\)?(?![0-9])")
+# "FORMAT A1" skrivet på en rad, rubrik och värde efter varandra
+STAMP_FORMAT_INLINE = re.compile(r"\b(?:BLAD|PAPPERS|RITNINGS|ORIGINAL)?FORMAT\s*[:.]?\s*\(?A\s*([0-4])\b")
+
+
+@dataclass
+class StampScale:
+    """Det stämpeln säger om bladets storlek: skalan i SKALA-cellen och pappersformatet i FORMAT-cellen."""
+    ratio: int | None
+    fmt: str | None
+    text: str
+    bbox: list[float]
+
+
+def _row_words(ln: TextRow) -> list[tuple[str, tuple[float, float, float, float]]]:
+    """Orden i en rad med sina egna rutor. Ett mellanslag skiljer två ord, och så gör ett glapp i raden: en rad
+    som läsningen fogade samman av två celler bär inte alltid något mellanslag mellan dem."""
+    out: list[tuple[str, tuple[float, float, float, float]]] = []
+    cur: list[Glyph] = []
+    gap = 0.9 * max(ln.height, 0.5)
+    for g in list(ln.glyphs) + [None]:
+        split = g is None or g.char == " " or (cur and g.bbox[0] - cur[-1].bbox[2] > gap)
+        if split and cur:
+            out.append(("".join(x.char for x in cur), _box(cur)))
+            cur = []
+        if g is not None and g.char != " ":
+            cur.append(g)
+    return out
+
+
+def _horizontal(ln: TextRow) -> bool:
+    return min(abs(ln.angle) % 360, 360 - abs(ln.angle) % 360) <= 3.0
+
+
+def _cell_value(head: tuple, rows: list[TextRow], heads: list[tuple]) -> tuple[str, list[float]] | None:
+    """Värdet under en rubrik i stämpeln: orden på närmaste rad under rubriken som börjar där rubriken börjar,
+    fram till nästa rubrik på samma rad."""
+    _, hb, h = head
+    h = max(h, 0.5)
+    cy = (hb[1] + hb[3]) / 2
+    # nästa rubrik till höger på rubrikens egen rad sätter cellens högra kant
+    right = min((b[0] for _, b, hh in heads if b[0] > hb[2] and abs((b[1] + b[3]) / 2 - cy) <= 0.6 * h),
+                default=hb[0] + 40.0 * h)
+    best = None
+    for ln in rows:
+        b = ln.bbox
+        if not _horizontal(ln) or b[1] < cy or b[1] - hb[3] > max(2.5 * h, 4.0):
+            continue
+        words = [(t, wb) for t, wb in _row_words(ln) if wb[0] >= hb[0] - 1.5 * h and wb[0] < right - 0.3 * h]
+        if not words or words[0][1][0] > min(right, hb[0] + 12.0 * h):
+            continue
+        if best is None or b[1] < best[0]:
+            best = (b[1], words)
+    if best is None:
+        return None
+    words = best[1]
+    return " ".join(t for t, _ in words), [round(v, 1) for v in _box_of([wb for _, wb in words])]
+
+
+def _box_of(boxes):
+    return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+
+def read_stamp(lines: list[TextRow]) -> StampScale | None:
+    """SKALA och FORMAT ur stämpeln, där de står som rubrik med värdet under.
+
+    Skalan i stämpeln är en ledtråd, inte ett mått: den gäller det papper ritningen ritades för, och FORMAT säger
+    vilket det var. En A0 i 1:50 som skrivits ut på A1 är 1:71 på det bladet, och ingen siffra på bladet säger
+    det utom formatet. Därför läses båda, och det som bladet faktiskt är jämförs med det stämpeln anger."""
+    heads_scale, heads_fmt, heads_all = [], [], []
+    for ln in lines:
+        if not _horizontal(ln):
+            continue
+        for t, wb in _row_words(ln):
+            u = t.upper()
+            if len(u) < 4 or not u.rstrip(":.").replace("/", "").isalpha():
+                continue
+            head = (u, wb, ln.height)
+            heads_all.append(head)
+            if STAMP_SCALE_HEAD.match(u):
+                heads_scale.append(head)
+            elif STAMP_FORMAT_HEAD.match(u):
+                heads_fmt.append(head)
+    ratios: dict[int, tuple[str, list[float]]] = {}
+    for hd in heads_scale:
+        v = _cell_value(hd, lines, heads_all)
+        if v is None:
+            continue
+        for n in ratios_in(v[0].replace(" ", "")):
+            if 5 <= n <= 5000:
+                ratios.setdefault(n, v)
+    fmts: set[str] = set()
+    for hd in heads_fmt:
+        v = _cell_value(hd, lines, heads_all)
+        m = STAMP_FORMAT_VALUE.match(v[0].upper().replace("O", "0")) if v else None
+        if m:
+            fmts.add(f"A{m.group(1)}")
+    for ln in lines:
+        for m in STAMP_FORMAT_INLINE.finditer(ln.text.upper()):
+            fmts.add(f"A{m.group(1)}")
+    if not ratios and not fmts:
+        return None
+    fmt = next(iter(fmts)) if len(fmts) == 1 else None      # två format i stämpeln säger inget om bladet
+    if len(ratios) == 1:
+        n, (txt, bb) = next(iter(ratios.items()))
+        return StampScale(ratio=n, fmt=fmt, text=txt, bbox=bb)
+    return StampScale(ratio=None, fmt=fmt, text="", bbox=[]) if fmt else None
+
+
+def ratio_of(mpp: float | None) -> float | None:
+    """Meter per punkt tillbaka till skalans nämnare."""
+    return None if not mpp else mpp * 1000.0 / MM_PER_PT
+
+
+def ratio_text(mpp_or_ratio: float | None, is_ratio: bool = False) -> str:
+    r = mpp_or_ratio if is_ratio else ratio_of(mpp_or_ratio)
+    if not r:
+        return "okänd skala"
+    return f"1:{r:.0f}" if r >= 10 else f"1:{r:.1f}".replace(".", ",")
+
+
+CHECK_AGAINST = "Kontrollmät mot skalstocken eller ett känt mått."
+MEASURED_BY = {"scale_bar": "skalstocken", "dimensions": "måttsättningen", "pipe_widths": "rörens ritade bredd"}
+
+
+def _text_said(page: RawPage, t: ScaleEvidence) -> str:
+    """Vad en skaltext säger om bladet, i klartext, med formatet räknat om till bladets."""
+    n = t.detail.get("ratio")
+    src = "Stämpeln" if t.detail.get("stamp") else "Skaltexten"
+    r = _ratio_for_other_format(page, t)
+    if r is not None:
+        return (f"{src} anger 1:{n} på {r[1]}; bladet är {r[2]}, så skalan på det här bladet är "
+                f"{ratio_text(r[0])}.")
+    fmt = t.detail.get("stamp_format")
+    pf = _page_format(page)
+    if fmt and pf == fmt:
+        return f"{src} anger 1:{n} på {fmt}, och bladet är {fmt}."
+    if fmt and not pf:
+        return (f"{src} anger 1:{n} på {fmt}, men bladets storlek är inget A-format, så det går inte att räkna "
+                f"om skalan till bladet.")
+    return f"{src} anger 1:{n}."
+
+
+def _texts_said(page: RawPage, texts: list[ScaleEvidence]) -> str:
+    seen, out = set(), []
+    # stämpeln först: den är bladets eget besked, en skaltext vid en stock eller en detalj är det inte alltid
+    for t in sorted(texts, key=lambda e: (not e.detail.get("stamp"), e.detail.get("ratio") or 0)):
+        r = _ratio_for_other_format(page, t)
+        key = (t.detail.get("ratio"), r[1] if r else t.detail.get("stamp_format"))
+        if key not in seen:
+            seen.add(key)
+            out.append(_text_said(page, t))
+    return " ".join(out)
 
 
 @dataclass
@@ -421,6 +717,9 @@ def _ratio_for_other_format(page: RawPage, t: ScaleEvidence) -> tuple[float, str
     if not fmt or fmt not in A_SERIES:
         return None
     found = {m.group(0).upper() for m in re.finditer(r"A[0-4]", (t.text or "").upper())}
+    if not found and t.detail.get("stamp_format"):
+        # raden skriver inget format, men stämpelns FORMAT-cell säger vilket papper skalan gäller för
+        found = {t.detail["stamp_format"]}
     if len(found) != 1:
         return None
     other = found.pop()
@@ -831,4 +1130,6 @@ def scale_from_pipes(ev: ScaleEvidence, sheet_said: str) -> ScaleResult:
     r = ev.detail.get("standard_ratio")
     why = (f"mätt på {ev.detail['agreeing']} rör med båda kanterna ritade"
            + (f", rundat till 1:{r}" if r else "") + f"; bladets eget besked: {sheet_said}")
-    return ScaleResult(meters_per_pt=ev.value, scope="page", state="FROM_PIPES", evidence=[ev], reason=why)
+    return ScaleResult(meters_per_pt=ev.value, scope="page", state="FROM_PIPES", evidence=[ev], reason=why,
+                       note=f"Skalan {ratio_text(ev.value)} är mätt fram ur rörens ritade bredd; bladet anger ingen "
+                            f"skala som går att använda. {CHECK_AGAINST}")

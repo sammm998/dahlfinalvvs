@@ -39,7 +39,7 @@ DN_ROWS_ARE_VERTICAL_ONLY = os.environ.get("VVS_DN_ROWS_VERTICAL_ONLY") == "1"
 from .semantics.leaders import Leader, annotation_layers, discover_leaders, leader_family_report
 from .text.searchable import searchable_rows
 from .text.vector_text import VectorTextResult, vector_text_rows
-from .measure.scale import ScaleResult, discover_scale, scale_from_the_set, scale_given_by_hand
+from .measure.scale import MM_PER_PT, ScaleResult, discover_scale, scale_from_the_set, scale_given_by_hand
 from .measure.measure import SETTLED_SCALE, PipeMeasure, aggregate, measure_pipes
 from .measure.scale import NOT_MEASURED_HERE, SECTION_NOT_MEASURED
 from .pipes.ownership import (Identity, OwnershipResult, complete_identities, identity_of, identity_from_text,
@@ -1871,7 +1871,7 @@ def analyze_page(page: RawPage, progress: Callable[[str], None] | None = None, o
         # Någon har skrivit in skalan. Den går före bladets egen läsning - personen har ritningen framför sig -
         # men den ersätter den inte tyst: bladets eget utfall står kvar i skälet, och ingen rad som vilar på en
         # handskriven skala får heta bekräftad.
-        scale = scale_given_by_hand(given_scale, scale.reason)
+        scale = scale_given_by_hand(given_scale, scale.reason, sheet=scale)
     from .measure.scale import ScaleResult, is_section
     if is_section(lines, page.info.width, page.info.height):
         # A section shows the plans' pipes from the side: its lengths are the plans' lengths again, and its
@@ -2928,6 +2928,12 @@ def reading_coverage(pa: PageAnalysis) -> dict[str, Any]:
         "scale_state": (pa.scale.state if pa.scale else "NONE"),
         "scale_settled": bool(pa.scale and pa.scale.state in SETTLED_SCALE and pa.scale.meters_per_pt),
         "scale_reason": (pa.scale.reason if pa.scale else None),
+        # skalan som metrarna är räknade i, och skälet i klartext: vad stämpeln sade, vad som mättes, och att en
+        # skala som inte är mätt på bladet ska kontrollmätas innan mängderna används
+        "scale_ratio": (round(pa.scale.meters_per_pt * 1000.0 / MM_PER_PT, 1)
+                        if pa.scale and pa.scale.meters_per_pt else None),
+        "scale_note": (getattr(pa.scale, "note", "") or None) if pa.scale else None,
+        "scale_deviates": bool(pa.scale and any((e.detail or {}).get("deviates_from") for e in pa.scale.evidence)),
     }
     if fittings:
         out["components"] = [{"name": n, "count": len(r), "rects": r[:6]} for n, r in sorted(fittings.items())][:60]
