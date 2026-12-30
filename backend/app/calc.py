@@ -365,8 +365,8 @@ def build(rows: list[dict], legend: list[dict], assumptions: dict, overrides: di
                        and not r["vald_artikel"])
     if brutto_rader:
         caveats.insert(0, f"{brutto_rader} rader är prissatta med bruttopris ur artikelregistret, utan kundens rabatt: "
-                          "ingen prislista är inläst för de artiklarna. Kalkylator, säljchef eller administratör läser "
-                          "in Dahls prislista under Offertdata.")
+                          "ingen prislista är inläst för de artiklarna. Prislistan läses in "
+                          "under Offertdata på projektsidan.")
     totals["bruttoprisrader"] = brutto_rader
     return {"assumptions": A, "avvikelse_pct": dev, "rows": out_rows, "totals": totals, "caveats": caveats}
 

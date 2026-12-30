@@ -157,4 +157,5 @@ export const offert: Record<string, string> = {
   "{0} rader som räknas saknar pris – ange pris, byt artikel eller gör raden till notering.": "{0} counted rows have no price – enter a price, change the article or turn the row into a note.",
   "bruttopris": "gross price",
   "Bruttopris ur artikelregistret, utan kundens rabatt - ingen prislista är inläst för artikeln": "Gross price from the article register, without the customer discount - no price list is loaded for the article",
+  "Laddas upp som Excel eller CSV av säljare, kalkylator, säljchef eller administratör. En ny fil ersätter den förra för alla. Bruttopris och rabattgrupp kommer ur Dahls prislista; utan den används bruttopriset ur artikelregistret.": "Uploaded as Excel or CSV by a salesperson, estimator, sales manager or administrator. A new file replaces the previous one for everyone. List price and discount group come from Dahl's price list; without it the gross price from the article register is used.",
 };
