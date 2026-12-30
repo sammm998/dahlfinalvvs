@@ -529,6 +529,16 @@ def matched_items(s: TechSpec, with_ai: bool = True) -> list[dict[str, Any]]:
             xr = for_item(it, crossref)
             m = {**m, "crossref": xr} if xr else {**m, "crossref_note": "varken fabrikat eller material och dimension "
                                                                        "i korsreferenslistan - manuell hantering"}
+        if m.get("status") != "hittad" and not m.get("suggestions") and it.get("kind") in ("post", "tillbehor"):
+            # där katalogen inte har något: regelmatchningens förslag (vara, dimension, fabrikat, typ) ur Dahls
+            # artikelregister, samma som Offertverktyget använder - alltid ett förslag att granska
+            try:
+                from . import quote_match as _QM
+                rf = _QM.foresla(it)
+            except Exception:   # noqa: BLE001 - ett förslag får aldrig fälla läsningen
+                rf = None
+            if rf:
+                m = {**m, "regel": rf}
         out.append({**it, "match": m})
     return out
 

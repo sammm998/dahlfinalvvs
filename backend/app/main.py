@@ -1395,8 +1395,9 @@ _MATERIAL: dict | None = None
 
 def _material_book() -> dict:
     """Artiklarna med pris, som offerten, kalkylen och nyckeltalen räknar med: Dahls katalog med priserna ur
-    Dahls uppladdade prislista (offertdata "prislista"). Den gamla materialboken från före Dahl finns inte längre.
-    En artikel utan pris i prislistan har inget pris - det flaggas där det används, det hämtas inte någon annanstans."""
+    Dahls uppladdade prislista (offertdata "prislista"). Saknar prislistan artikeln, eller är ingen prislista
+    inläst, används bruttopriset ur motorns artikelregister (p_src = "artikelregister") - samma pris som
+    Offertverktyget sätter. Utan någon av dem har artikeln inget pris, och det flaggas där det används."""
     return _material()
 
 
@@ -1437,6 +1438,21 @@ def _material() -> dict:
                         prices[rsk_norm(p["rsk"]) or p["rsk"]] = p
             except Exception:                           # noqa: BLE001 - utan prislista inga priser
                 prices = {}
+            try:
+                from .quote_tool import motor_artiklar
+                motor = motor_artiklar()
+            except Exception:                           # noqa: BLE001 - utan registret bara prislistan
+                motor = {}
+
+            def motor_brutto(r: dict) -> dict | None:
+                for k in (r.get("rsk"), r.get("dahl"), r.get("a")):
+                    m = motor.get(str(k)) if k else None
+                    if m and m.get("p") is not None:
+                        try:
+                            return {"p": float(m["p"]), "k": m.get("k")}
+                        except (TypeError, ValueError):
+                            return None
+                return None
             used = set()
             for r in dahl["rows"]:
                 key = next((k for k in (r.get("rsk"), r.get("dahl"), r.get("a")) if k and k in prices), None)
@@ -1446,6 +1462,13 @@ def _material() -> dict:
                     used.add(hit["rsk"])
                     if hit.get("grupp"):
                         r["k"] = str(hit["grupp"])
+                elif r.get("p") is None and motor_brutto(r) is not None:
+                    # utan prislista: bruttopriset ur motorns artikelregister, samma pris som Offertverktyget sätter,
+                    # märkt som brutto så ingen tar det för kundens nettopris
+                    mb = motor_brutto(r)
+                    r["p"], r["p_src"] = mb["p"], "artikelregister"
+                    if mb.get("k") and not r.get("k"):
+                        r["k"] = str(mb["k"])
                 else:
                     r["p_src"] = "katalog" if r.get("p") is not None else None
             # Dahls artiklar som prisfilen har men katalog-PDF:en inte tar upp: samma artikelregister, med pris

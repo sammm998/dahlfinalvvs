@@ -139,7 +139,7 @@ export function QuotePage() {
   const [filter, setFilter] = useState<"alla" | "flaggade" | "ej">("alla");
   const [panel, setPanel] = useState<"" | "import" | "huvud" | "versioner" | "rabatt">("");
   const [open, setOpen] = useState<string>("");
-  const [visaSum, setVisaSum] = useState(() => window.innerWidth >= 1750);
+  const [visaSum, setVisaSum] = useState(true);   // summeringen bär Godkänn, PDF, Excel och CRM: den ska synas
   const timer = useRef<any>(null);
   const latest = useRef<Row[]>([]);
 
@@ -370,6 +370,9 @@ function Summering({ q, intern, id, run }: { q: Quote; intern: boolean; id: stri
       <hr />
       <div className="qt-knappar">
         <button disabled={!T.klar_for_godkannande || !!q.settings.godkand} onClick={() => run(() => api.quoteApprove(id))}>{q.settings.godkand ? "✓ " + tr("Godkänd") : tr("Godkänn offerten")}</button>
+        {!T.klar_for_godkannande && !q.settings.godkand && <span className="small muted">
+          {(a.rader || 0) - (a.kontrollerade || 0) > 0 ? trf("{0} rader är inte kontrollerade.", (a.rader || 0) - (a.kontrollerade || 0)) + " " : ""}
+          {a.utan_pris ? trf("{0} rader som räknas saknar pris – ange pris, byt artikel eller gör raden till notering.", a.utan_pris) : ""}</span>}
         <button className="secondary" onClick={() => ladda(`/api/offert/${id}/export.pdf`, `Offert-${q.nummer}.pdf`)}>{tr("PDF till kund")}</button>
         <button className="secondary" onClick={() => ladda(`/api/offert/${id}/export.xlsx`, `Offert-${q.nummer}.xlsx`)}>{tr("Excel till kund")}</button>
         <button className="secondary" onClick={() => ladda(`/api/offert/${id}/export.xlsx?intern=1`, `Offert-${q.nummer}-internt.xlsx`)}>{tr("Internt underlag (Excel)")}</button>

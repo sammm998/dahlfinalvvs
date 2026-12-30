@@ -288,7 +288,7 @@ def summera(rows: list[dict[str, Any]], st: dict[str, Any], forsta: dict[str, st
             "per_kalkylgrupp": {k: _rund(v) for k, v in sorted(per_kg.items())},
             "per_produktomrade": {k: _rund(v) for k, v in sorted(per_po.items())},
             "antal": ant, "moms": moms, "total_inkl_moms": round(o["total"] + moms, 2),
-            "klar_for_godkannande": ant["rader"] > 0 and ant["kontrollerade"] == ant["rader"]}
+            "klar_for_godkannande": ant["rader"] > 0 and ant["kontrollerade"] == ant["rader"] and not ant["utan_pris"]}
 
 
 def for_kund(rows: list[dict[str, Any]], totals: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:

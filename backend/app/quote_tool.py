@@ -641,7 +641,7 @@ def godkann(oid: str, user: User = Depends(current_user), db: Session = Depends(
     o, p = _offert(db, user, oid)
     c = _berakna(o)
     a = c["totals"]["antal"]
-    if not c["totals"]["klar_for_godkannande"]:
+    if a["kontrollerade"] < a["rader"] or not a["rader"]:
         raise HTTPException(409, f"{a['rader'] - a['kontrollerade']} av {a['rader']} rader är inte kontrollerade")
     if a["utan_pris"]:
         raise HTTPException(409, f"{a['utan_pris']} rader som räknas saknar pris")

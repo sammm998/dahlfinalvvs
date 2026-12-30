@@ -355,3 +355,32 @@ def test_anslutningar_stannar_utanfor_leverantorsforfragan():
     from app.tech_spec import ar_anslutning
     assert ar_anslutning({"name": "Anslutning av diskmaskin"}) and ar_anslutning({"kind": "arbete", "name": "x"})
     assert not ar_anslutning({"name": "Kulventil", "kind": "post"})
+
+
+def test_utan_prislista_far_katalogen_bruttopris_ur_artikelregistret(monkeypatch):
+    """Utan inläst prislista ska kalkylen inte visa material 0 kr: katalogens artiklar får registrets bruttopris,
+    märkt som brutto, och kalkylen säger hur många rader som saknar kundens rabatt."""
+    from app import main, offers, quote_tool, calc as C
+    monkeypatch.setattr(offers, "data", lambda kind: [])
+    main._reset_material()
+    rader = main._material()["rows"]
+    if not rader:
+        pytest.skip("katalogen finns inte i den här miljön")
+    # ett påhittat register: varje katalogartikel kostar 100 kr brutto
+    register = {str(r["a"]): {"a": str(r["a"]), "n": r.get("n", ""), "k": "", "e": r.get("e") or "st", "p": 100.0}
+                for r in rader}
+    monkeypatch.setattr(quote_tool, "motor_artiklar", lambda: register)
+    main._reset_material()
+    try:
+        b = main._material()
+        assert any(r.get("p_src") == "artikelregister" and r.get("p") is not None for r in b["rows"])
+        rows = [{"designation": "VS1-X9-25", "base": "VS1-X9", "dn": 25, "confirmed_horizontal_m": 10.0}]
+        legend = [{"code": "X9", "description": "Ledningar av rostfria rör"}]
+        c = C.build(rows, legend, {}, {})
+        r = c["rows"][0]
+        if r["artikel"] is None:
+            pytest.skip("ingen rostfri metervara DN25 i katalogen")
+        assert r["artikel"]["pris_kalla"] == "artikelregister" and r["material_kr"] > 0
+        assert c["totals"]["bruttoprisrader"] == 1 and "bruttopris" in c["caveats"][0]
+    finally:
+        main._reset_material()
