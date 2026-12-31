@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { t as tr, locale } from "../i18n";
+import { t as tr, trf, locale } from "../i18n";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 
@@ -151,10 +151,23 @@ export default function CalcPage() {
       <div className="rule" style={{ marginBottom: 22 }} />
       {err && <p className="error">{err}</p>}
 
+      {A && (
+        <div className="row" style={{ gap: 12, alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
+          <div className="seg" role="group" aria-label={tr("Sort")}>
+            <button className={A.normtider !== false ? "on" : ""} onClick={() => set("normtider", true)}
+              title={tr("Material och arbete: timmarna ur Normtid VVS")}>{tr("Entreprenadkalkyl")}</button>
+            <button className={A.normtider === false ? "on" : ""} onClick={() => set("normtider", false)}
+              title={tr("Bara material, inga timmar - raderna och uppdelningen finns kvar")}>{tr("Materialoffert")}</button>
+          </div>
+          <span className="muted small">{A.normtider === false
+            ? tr("Normtiderna är avstängda: kalkylen räknar bara material. Tryck Kalkylera för att räkna om.")
+            : tr("Normtiderna räknas med. Välj Materialoffert för att stänga av dem.")}</span>
+        </div>
+      )}
       {calc && T && (
         <div className="adm-stats calc-stats">
           <div className="adm-stat"><div className="k">Material</div><div className="v">{kr(T.material_kr)}</div><div className="s">{T.rader} poster</div></div>
-          <div className="adm-stat"><div className="k">Arbete</div><div className="v">{kr(T.arbete_kr)}</div><div className="s">{num(T.timmar, 1)} timmar · {kr(A.timpris)}/h</div></div>
+          <div className="adm-stat"><div className="k">Arbete</div><div className="v">{kr(T.arbete_kr)}</div><div className="s">{T.normtider === false ? tr("materialoffert - inga normtider") : `${num(T.timmar, 1)} timmar · ${kr(A.timpris)}/h`}</div></div>
           <div className="adm-stat"><div className="k">{tr("Anbudssumma exkl. moms")}</div><div className="v">{kr(T.netto_kr)}</div><div className="s">påslag {kr(T.paslag_material_kr + T.paslag_arbete_kr)}</div></div>
           <div className="adm-stat good"><div className="k">{tr("Att betala inkl. moms")}</div><div className="v">{kr(T.brutto_kr)}</div><div className="s">moms {kr(T.moms_kr)}</div></div>
           {(T.utan_artikel > 0 || T.utan_normtid > 0) && (
@@ -245,7 +258,9 @@ export default function CalcPage() {
                   <tbody>
                     {calc.rows.map((r: any) => (
                       <tr key={r.designation} className={!r.artikel || r.timmar == null ? "pa-weak" : ""}>
-                        <td className="lf-mono"><b>{r.designation}</b><div className="muted small">DN{r.dn ?? "?"} · {r.material_ord.join(" ") || r.material_kod || "okänt material"}</div></td>
+                        <td className="lf-mono"><b>{r.designation}</b><div className="muted small">DN{r.dn ?? "?"} · {r.material_ord.join(" ") || r.material_kod || "okänt material"}</div>
+                          {r.material_ur_regel && <div className="small"><span className="badge warn" title={tr("Bladets förklaring säger inte materialet - systemets regel valde det. Kontrollera.")}>{tr("regel")}</span> <span className="muted">{r.material_ur_regel}</span></div>}
+                          {r.artikel?.langd_m && <div className="muted small">{trf("säljs i längder à {0} m", r.artikel.langd_m)}</div>}</td>
                         <td>
                           <select value={ov[r.designation]?.artikel ?? r.artikel?.a ?? ""}
                             onChange={(e) => setRow(r.designation, { artikel: e.target.value || undefined })}>

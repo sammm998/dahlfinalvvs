@@ -54,6 +54,7 @@ DEFAULTS = {
     "supplements": ["pressfog"],  # normtidens tillägg: skarvmetod, höjd, ombyggnad
     "factors": {},               # avvikelseanalysen: faktor-id -> -4..+4
     "valid_days": 30,
+    "normtider": True,           # entreprenadkalkyl med arbete; av = materialoffert, bara material
     "regelverk": "AB 04",        # avtalsvillkoren anbudet lämnas under: ABT 06, AB 04, ABS 18, Hantverkarformuläret 17, eller inget
     "betalning": "30 dagar netto mot faktura, enligt betalningsplan",
     "company": "", "customer": "", "reference": "", "intro": "",
@@ -204,19 +205,72 @@ def _dims_for(dn: int | None, plastic: bool) -> set[float]:
 def _shape(r: dict) -> dict:
     p = r.get("p")
     net = None if p is None else round(float(p) * (1 - float(r.get("r") or 0)), 2)
-    return {"a": r["a"], "n": r["n"], "e": r.get("e"), "brutto": p, "netto": net, "w": r.get("w"), "co2": r.get("co2"),
-            "pris_kalla": r.get("p_src")}
+    out = {"a": r["a"], "n": r["n"], "e": r.get("e"), "brutto": p, "netto": net, "w": r.get("w"), "co2": r.get("co2"),
+           "pris_kalla": r.get("p_src")}
+    if r.get("langd_m"):
+        out["langd_m"], out["styckpris"] = r["langd_m"], r.get("styckpris")
+    return out
+
+
+# Raka rör i artikelregistret säljs per styck i en längd: "RÖR 110 MED MUFF 3M PP NORDIC", "PP MARKRÖR SN8 110X6M".
+# Katalogen ur Dahls katalog-PDF saknar många av dem (inga PP-spillvattenrör alls), så kalkylen letar också här:
+# metern kostar styckpriset delat med längden. Delar och tillbehör med "rör" i namnet (grenrör, rensrör, böjar,
+# skyddsrör för kabel) är inga raka rör.
+_LANGD = re.compile(r"(?:\bL\s*=\s*|X|\s)(\d{1,2}(?:[.,]\d{1,2})?)\s*M\b", re.I)
+_HTP_LANGD = re.compile(r"^\s*\d{2,3}X(\d(?:[.,]\d{1,2})?)\s+HTP\s+RÖR", re.I)    # 110X3,0 HTP RÖR 1MUFF
+_DIM = re.compile(r"(?:^|\bRÖR\s+)(\d{2,3}(?:[.,]\d)?)(?=\s|X|$)", re.I)
+_INTE_RAKT = re.compile(r"GREN|RENS|BÖJ|BOJ|SKARV|ANBORR|T-RÖR|ÖVERG|KLAM|FIX|VERKTYG|HYLS|GENOMGÅNG|LOCK|PROPP|"
+                        r"MANSCHETT|KOPPL|SKYDD|ISOLER|ELK|KABEL|DV-RÖR|SLANG|DRÄN|DRAN|BEND|REDUC|MUFFRÖR|PASSRÖR|"
+                        r"BUNT|STÖD", re.I)
+_REGISTERROR: list[dict] | None = None
+
+
+def _register_pipes() -> list[dict]:
+    global _REGISTERROR
+    if _REGISTERROR is None:
+        out: list[dict] = []
+        try:
+            from .quote_tool import motor_artiklar
+            reg = motor_artiklar()
+        except Exception:                               # noqa: BLE001 - utan registret bara katalogen
+            reg = {}
+        i_katalogen = {str(r.get("a")) for r in _book().get("rows", [])}
+        for a, v in reg.items():
+            n = str(v.get("n") or "")
+            if a in i_katalogen or v.get("p") is None or not re.search(r"RÖR", n, re.I) or _INTE_RAKT.search(n):
+                continue
+            try:
+                pris = float(v["p"])
+            except (TypeError, ValueError):
+                continue
+            enhet = str(v.get("e") or "").upper()
+            L = None
+            if enhet != "M":
+                m = _HTP_LANGD.search(n) or _LANGD.search(n)
+                if not m:
+                    continue
+                L = float(m.group(1).replace(",", "."))
+                if not 0.2 <= L <= 12:
+                    continue
+            d = _DIM.search(n)
+            row = {"a": a, "n": n, "e": "m", "p": round(pris / L, 2) if L else pris, "k": v.get("k") or "", "r": None,
+                   "p_src": "artikelregister", "dim": float(d.group(1).replace(",", ".")) if d else None}
+            if L:
+                row["langd_m"], row["styckpris"] = L, pris
+            out.append(row)
+        _REGISTERROR = out
+    return _REGISTERROR
 
 
 def _find_articles(words: list[str], dn: int | None, unit: str = "m", limit: int = 6,
-                   klass: str | None = None, plastic: bool = False) -> list[dict]:
+                   klass: str | None = None, plastic: bool = False, utesluta: str | None = None) -> list[dict]:
     """Metervaror i rätt material och rätt dimension, bäst först.
 
     Materialet är ett krav när klassen är känd, dimensionen ett krav när den står i beteckningen. Bland dem som
     klarar båda går ett riktigt pris före ett tomt, sedan vinner den som bär flest av förklaringens egna ord
     (säger förklaringen RIR vinner rör-i-rör), sedan ett rör före annat, sedan det billigaste. Utan känd klass
     returneras rör i rätt dimension som ALTERNATIV att välja bland - inget väljs åt någon."""
-    rows = _book()["rows"]
+    rows = _book()["rows"] + _register_pipes()
     if klass is None and words:
         klass = _material_class(" ".join(words))
     in_name = re.compile(_CLASS[klass][2], re.I) if klass else None
@@ -231,11 +285,13 @@ def _find_articles(words: list[str], dn: int | None, unit: str = "m", limit: int
                 continue
         if in_name is not None and not in_name.search(n):
             continue
+        if utesluta and re.search(utesluta, n, re.I):
+            continue
         if in_name is None and "rör" not in n.lower():
             continue
         if dims:
             # dimensionen först i namnet, eller var som helst i Dahls katalogs benämning: "... EN 15 mm, ...", "DN 200"
-            found = {x for x in (_leading_dim(n),) if x is not None} | _named_dims(n)
+            found = {x for x in (_leading_dim(n), r.get("dim")) if x is not None} | _named_dims(n)
             if not any(abs(d - x) <= 0.6 for d in found for x in dims):
                 continue
         low = n.lower()
@@ -247,9 +303,24 @@ def _find_articles(words: list[str], dn: int | None, unit: str = "m", limit: int
 
 
 def _article_by_number(a: str) -> dict | None:
+    # katalogen först, sedan artikelregistrets rör: båda står bland alternativen att välja för hand
     for r in _book()["rows"]:
         if r["a"] == a:
             return _shape(r)
+    for r in _register_pipes():
+        if r["a"] == a:
+            return _shape(r)
+    return None
+
+
+def _systemregel(system: str, regellista: list[dict]) -> dict | None:
+    """Den första regel vars systemmönster passar och vars klass finns i katalogens materialklasser."""
+    for rg in regellista or []:
+        try:
+            if re.match(rg.get("system") or "", system or "", re.I) and rg.get("klass") in _CLASS:
+                return {"klass": rg["klass"], "benamning": rg.get("benamning") or "", "utesluta": rg.get("utesluta") or None}
+        except re.error:
+            continue
     return None
 
 
@@ -287,9 +358,15 @@ def _deviation_pct(factors: dict) -> float:
 # ------------------------------------------------------------------------------------------------------------
 # kalkylen
 # ------------------------------------------------------------------------------------------------------------
-def build(rows: list[dict], legend: list[dict], assumptions: dict, overrides: dict) -> dict:
-    """Kalkylen ur mängdraderna. Varje rad bär sina egna steg, så en krona går att spåra till en meter."""
+def build(rows: list[dict], legend: list[dict], assumptions: dict, overrides: dict,
+          regellista: list[dict] | None = None) -> dict:
+    """Kalkylen ur mängdraderna. Varje rad bär sina egna steg, så en krona går att spåra till en meter.
+
+    När bladets förklaring inte säger materialet väljer systemets regel (samma regler som Offertverktyget: S -> PP
+    spillvattenrör, KV/VV -> koppar ...) materialklassen, och raden märks så att den kontrolleras. Med normtider
+    avstängda blir kalkylen en materialoffert: uppdelningen per rad finns kvar, men inga timmar räknas."""
     A = {**DEFAULTS, **{k: v for k, v in (assumptions or {}).items() if k in DEFAULTS}}
+    med_tid = bool(A.get("normtider", True))
     dev = _deviation_pct(A.get("factors") or {})
     sup = [s for s in (A.get("supplements") or []) if s in NT.SUPPLEMENT_BY_ID]
     out_rows = []
@@ -303,6 +380,12 @@ def build(rows: list[dict], legend: list[dict], assumptions: dict, overrides: di
         dn = q.get("dn")
         words = _material_words(mcode, legend)
         klass = words[0] if words and words[0] in _CLASS else None
+        ur_regel = None
+        if klass is None and regellista:
+            ur_regel = _systemregel(system, regellista)
+            if ur_regel is not None:
+                klass = ur_regel["klass"]
+                words = [klass] + [w for w in words if w != klass]
         plastic = _is_plastic(mcode, klass)
         horiz = float(q.get("confirmed_horizontal_m") or 0.0)
         risers = int(max(q.get("riser_count") or 0, q.get("riser_count_from_labels") or 0))
@@ -313,7 +396,8 @@ def build(rows: list[dict], legend: list[dict], assumptions: dict, overrides: di
         # material: förslaget, alternativen, eller det som valdes. Utan känd materialklass föreslås inget -
         # alternativen finns att välja bland, men ett rör i fel material prissatt med säker min är värre än en
         # tom ruta.
-        alts = _find_articles(words, dn, klass=klass, plastic=plastic) if (klass or dn) else []
+        alts = _find_articles(words, dn, klass=klass, plastic=plastic,
+                              utesluta=(ur_regel or {}).get("utesluta")) if (klass or dn) else []
         art = _article_by_number(ov["artikel"]) if ov.get("artikel") else (alts[0] if alts and klass else None)
         unit_price = None if art is None else art.get("netto")
         material_kr = round(unit_price * kalkyl_m, 2) if unit_price is not None else None
@@ -321,7 +405,9 @@ def build(rows: list[dict], legend: list[dict], assumptions: dict, overrides: di
         # arbete: grundtid ur boken, tillägg, avvikelse - eller en timme någon skrev själv
         base, source = _norm_hours_per_m(dn, plastic, riser=False)
         base_r, source_r = _norm_hours_per_m(dn, plastic, riser=True)
-        if ov.get("timmar") is not None:
+        if not med_tid and ov.get("timmar") is None:
+            timmar = None; steps = {}; source = "materialoffert - normtider avstängda"
+        elif ov.get("timmar") is not None:
             timmar = float(ov["timmar"]); steps = {"timmar": timmar}; source = "angiven för hand"
         elif base is not None:
             steps_h = NT.hours(base, horiz, sup, dev)
@@ -340,14 +426,19 @@ def build(rows: list[dict], legend: list[dict], assumptions: dict, overrides: di
                "artikel": art, "alternativ": alts, "a_pris": unit_price, "material_kr": material_kr,
                "normtid_kalla": source, "steg": steps, "timmar": timmar, "arbete_kr": arbete_kr,
                "summa_kr": round((material_kr or 0) + (arbete_kr or 0), 2),
-               "vald_artikel": bool(ov.get("artikel")), "timmar_for_hand": ov.get("timmar") is not None}
+               "vald_artikel": bool(ov.get("artikel")), "timmar_for_hand": ov.get("timmar") is not None,
+               "material_ur_regel": (f"{ur_regel['benamning'] or ur_regel['klass']} enligt systemregeln för {system}"
+                                     if ur_regel else None)}
         out_rows.append(row)
+        if ur_regel and art is not None and not ov.get("artikel"):
+            caveats.append(f"{name}: materialet står inte i bladets förklaring - {row['material_ur_regel']}, kontrollera.")
         if art is None and klass is None:
             caveats.append(f"{name}: materialet framgår inte av bladets förklaring ({mcode or 'ingen kod'}) - välj artikel.")
         elif art is None:
             caveats.append(f"{name}: ingen artikel i Dahls katalog för {klass} DN{dn or '?'} - välj en.")
         if timmar is None:
-            caveats.append(f"{name}: normtid saknas ({source}) - ange timmar.")
+            if med_tid:
+                caveats.append(f"{name}: normtid saknas ({source}) - ange timmar.")
 
     mat = sum(r["material_kr"] or 0 for r in out_rows)
     hrs = sum(r["timmar"] or 0 for r in out_rows)
@@ -360,7 +451,9 @@ def build(rows: list[dict], legend: list[dict], assumptions: dict, overrides: di
               "paslag_material_kr": round(pm, 2), "paslag_arbete_kr": round(pa, 2),
               "netto_kr": round(netto, 2), "moms_kr": round(moms, 2), "brutto_kr": round(netto + moms, 2),
               "rader": len(out_rows), "utan_artikel": sum(1 for r in out_rows if r["artikel"] is None),
-              "utan_normtid": sum(1 for r in out_rows if r["timmar"] is None)}
+              "utan_normtid": sum(1 for r in out_rows if r["timmar"] is None) if med_tid else 0,
+              "normtider": med_tid, "sort": "entreprenadkalkyl" if med_tid else "materialoffert",
+              "material_ur_regel": sum(1 for r in out_rows if r["material_ur_regel"] and r["artikel"])}
     brutto_rader = sum(1 for r in out_rows if r["artikel"] and r["artikel"].get("pris_kalla") == "artikelregister"
                        and not r["vald_artikel"])
     if brutto_rader:
@@ -374,6 +467,14 @@ def build(rows: list[dict], legend: list[dict], assumptions: dict, overrides: di
 # ------------------------------------------------------------------------------------------------------------
 # underlaget ur läsningen
 # ------------------------------------------------------------------------------------------------------------
+def _regler(db: Session) -> list[dict]:
+    try:
+        from .quote_tool import regler
+        return regler(db)
+    except Exception:                                   # noqa: BLE001 - utan regler bara bladets förklaring
+        return []
+
+
 def _job(db: Session, user: User, job_id: str) -> AnalysisJob:
     j = db.get(AnalysisJob, job_id)
     if j is None or j.drawing.project.owner_id != user.id:
@@ -412,7 +513,7 @@ def underlag(job_id: str, user: User = Depends(current_user), db: Session = Depe
 def preview(job_id: str, body: CalcIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     j = _job(db, user, job_id)
     rows, legend = _inputs(db, j)
-    return build(rows, legend, body.assumptions, body.overrides)
+    return build(rows, legend, body.assumptions, body.overrides, _regler(db))
 
 
 @router.put("/{job_id}/calc")
@@ -420,7 +521,7 @@ def save(job_id: str, body: CalcIn, user: User = Depends(current_user), db: Sess
     """Spara kalkylen: antagandena och valen. Talen räknas om ur läsningen varje gång - de är aldrig lagrade fakta."""
     j = _job(db, user, job_id)
     rows, legend = _inputs(db, j)
-    calc = build(rows, legend, body.assumptions, body.overrides)
+    calc = build(rows, legend, body.assumptions, body.overrides, _regler(db))
     c = db.query(Calculation).filter(Calculation.job_id == j.id).order_by(Calculation.created_at.desc()).first()
     if c is None:
         c = Calculation(job_id=j.id, user_id=user.id)
@@ -724,7 +825,7 @@ def _tender(db: Session, user: User, job_id: str) -> tuple[str, dict]:
     if c is None:
         raise HTTPException(409, "Spara kalkylen först - anbudet skrivs ur den sparade kalkylen.")
     rows, legend = _inputs(db, j)
-    calc = build(rows, legend, c.assumptions or {}, c.overrides or {})
+    calc = build(rows, legend, c.assumptions or {}, c.overrides or {}, _regler(db))
     meta = {"project": j.drawing.project.name, "drawing": j.drawing.filename, "job": j.id[:8].upper(),
             "company": (user.name or "") or None}
     return tender_html(calc, meta), meta, calc

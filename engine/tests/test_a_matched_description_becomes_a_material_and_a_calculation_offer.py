@@ -133,7 +133,8 @@ def test_the_offer_flow_from_customer_number_to_customer_pdf(client):
     assert up("kunder", [["Kundnr", "Namn", "Bonus %"], [10234, "Rörfirman AB", 2.5]]).json()["n"] == 1
     assert up("rabatter", [["Kundnr", "Rabattgrupp", "Rabatt %"], [10234, group, 35]]).json()["n"] == 1
     assert up("inkopspriser", [["RSK", "Inköpspris"], ["760 64 18", 500]]).json()["n"] == 1
-    assert up("kunder", [["Kundnr", "Namn"], [1, "x"]], H).status_code == 403          # bara administratören
+    # säljaren får läsa in kundfilen (prisdata är säljarens arbete); tom fil ändrar inget
+    assert up("kunder", [["Kundnr", "Namn"]], H).status_code == 422          # rollen godtas, den tomma filen inte
     assert client.get("/api/customers?q=rör", headers=H).json()["customers"] == [{"kundnr": "10234", "namn": "Rörfirman AB"}]
 
     p = client.post("/api/projects", json={"name": "Tvätthall", "contract_form": "ABT06", "tech_spec": True}, headers=H).json()

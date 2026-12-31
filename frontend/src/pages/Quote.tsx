@@ -388,6 +388,7 @@ function ImportPanel({ id, onDone, onErr }: { id: string; onDone: (o: Quote) => 
   const [delar, setDelar] = useState<Set<string>>(new Set(["beskrivning", "ritningar", "radiatorer"]));
   const [specs, setSpecs] = useState<Set<string>>(new Set());
   const [perPlan, setPerPlan] = useState(true);
+  const [perRum, setPerRum] = useState(false);
   const [busy, setBusy] = useState(false);
   const [diff, setDiff] = useState<any>(null);
   useEffect(() => { api.quoteSources(id).then((r: any) => { setK(r); setSpecs(new Set(r.beskrivningar.map((s: any) => s.id))); }).catch((e: Error) => onErr(e.message)); }, [id]);
@@ -404,12 +405,14 @@ function ImportPanel({ id, onDone, onErr }: { id: string; onDone: (o: Quote) => 
           {k.beskrivningar.length === 0 && <div className="muted small" style={{ marginLeft: 22 }}>{tr("Ingen beskrivning i projektet")}</div>}</div>
         <div><label className="check"><input type="checkbox" checked={delar.has("ritningar")} onChange={() => setDelar(tog(delar, "ritningar"))} />{tr("Rörmeter ur ritningarna")}</label>
           <label className="check small" style={{ display: "block", marginLeft: 22 }}><input type="checkbox" checked={perPlan} onChange={(e) => setPerPlan(e.target.checked)} />{tr("Dela upp per plan (ur ritningens namn)")}</label>
+          <label className="check small" style={{ display: "block", marginLeft: 22 }} title={tr("Rören fördelas på närmaste rumsetikett på bladet. Bladet har inga rumsgränser, så brytpunkten mellan två rum hamnar mitt emellan etiketterna - kontrollera den.")}>
+            <input type="checkbox" checked={perRum} onChange={(e) => setPerRum(e.target.checked)} />{tr("Dela upp per rum (ur rumsetiketterna)")}</label>
           {k.ritningar.map((d: any) => <div key={d.id} className="small muted" style={{ marginLeft: 22 }}>{d.filnamn} {d.analyserad ? "✓" : "– " + tr("inte analyserad")}{d.plan ? ` · ${d.plan}` : ""}</div>)}</div>
         <div><label className="check"><input type="checkbox" checked={delar.has("radiatorer")} onChange={() => setDelar(tog(delar, "radiatorer"))} />{tr("Radiatorer (korsade till Altech)")}</label></div>
       </div>
       <button disabled={busy || delar.size === 0} style={{ marginTop: 10 }} onClick={async () => {
         setBusy(true);
-        try { const r = await api.quoteImport(id, { delar: [...delar], spec_ids: [...specs], per_plan: perPlan }); setDiff(r.andringar); onDone(r.offert); }
+        try { const r = await api.quoteImport(id, { delar: [...delar], spec_ids: [...specs], per_plan: perPlan, per_rum: perRum }); setDiff(r.andringar); onDone(r.offert); }
         catch (e: any) { onErr(e.message); } finally { setBusy(false); }
       }}>{busy ? tr("Importerar…") : tr("Importera")}</button>
       {diff && <p className="small">{trf("{0} tillagda, {1} borttagna, {2} ändrade", diff.tillagda.length, diff.borttagna.length, diff.andrade.length)}</p>}

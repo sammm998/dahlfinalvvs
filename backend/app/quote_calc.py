@@ -19,6 +19,7 @@ hela offerten. Ett negativt värde är ett påslag.
 """
 from __future__ import annotations
 
+import math
 import re
 import uuid
 from collections import defaultdict
@@ -343,3 +344,51 @@ def system_ur(kod: str) -> str:
     k = (kod or "").strip().upper()
     m = re.match(r"([A-ZÅÄÖ]{1,4}\d{0,3}[A-Z]?)(?=[-/ ]|$)", k)
     return m.group(1) if m else ""
+
+
+# ---------------------------------------------------------------- rörmeter per rum
+RUM_RADIE_PT = 250.0      # längre än så från närmaste rumsetikett: röret ligger inte i något namngivet rum
+UTANFOR_RUM = "utanför namngivna rum"
+
+
+def rumsnamn(rooms: list[dict[str, Any]]) -> list[tuple[float, float, str]]:
+    """Rumsetiketterna som punkter med ett namn som skiljer rummen åt. HALL och KLK finns i varje lägenhet, så
+    rummet får den närmaste lägenhetsetiketten framför sig när en sådan står på bladet."""
+    lgh = [((r["bbox"][0] + r["bbox"][2]) / 2, (r["bbox"][1] + r["bbox"][3]) / 2, r.get("name") or "")
+           for r in rooms if r.get("kind") == "lagenhet" and r.get("name")]
+    out = []
+    for r in rooms:
+        if r.get("kind") != "rum":
+            continue
+        x, y = (r["bbox"][0] + r["bbox"][2]) / 2, (r["bbox"][1] + r["bbox"][3]) / 2
+        namn = " ".join(v for v in (r.get("number"), r.get("name")) if v) or "rum"
+        if lgh:
+            d, ln = min((math.hypot(x - lx, y - ly), ln) for lx, ly, ln in lgh)
+            if d < 3 * RUM_RADIE_PT:
+                namn = f"{ln} {namn}"
+        out.append((x, y, namn))
+    return out
+
+
+def per_rum(geometrier: list[list[list[float]]], punkter: list[tuple[float, float, str]],
+            steg_pt: float = 5.0) -> dict[str, float]:
+    """Hur stor del av rörens ritade längd som ligger närmast varje rumsetikett. Rören delas i korta bitar och
+    varje bit går till den närmaste etiketten - brytpunkten mellan två rum hamnar mitt emellan etiketterna, inte
+    vid väggen, eftersom bladet bara har etiketter och inga rumsgränser. Andelarna summerar till 1."""
+    langd: dict[str, float] = {}
+    if not punkter:
+        return {}
+    for g in geometrier:
+        for a, b in zip(g, g[1:]):
+            L = math.hypot(b[0] - a[0], b[1] - a[1])
+            if L <= 0:
+                continue
+            n = max(1, int(L // steg_pt))
+            for i in range(n):
+                x = a[0] + (b[0] - a[0]) * (i + 0.5) / n
+                y = a[1] + (b[1] - a[1]) * (i + 0.5) / n
+                d, namn = min((math.hypot(x - px, y - py), nm) for px, py, nm in punkter)
+                k = namn if d <= RUM_RADIE_PT else UTANFOR_RUM
+                langd[k] = langd.get(k, 0.0) + L / n
+    tot = sum(langd.values())
+    return {k: v / tot for k, v in langd.items()} if tot > 0 else {}

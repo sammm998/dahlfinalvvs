@@ -453,11 +453,20 @@ export default function TechSpecPanel({ project, source = "tb" }: { project: any
                             )}
                             <p className="small">
                               <b>{tr("Antal")}:</b>{" "}
-                              <input style={{ width: 80 }} value={qEdit[it.id] ?? (it.quantity_override != null ? String(it.quantity_override) : "")}
-                                placeholder={it.total_quantity != null ? String(it.total_quantity) : tr("ange")}
-                                onChange={(e) => { const v = e.target.value; setQEdit((m) => ({ ...m, [it.id]: v })); setQSaved((m) => ({ ...m, [it.id]: "" })); }}
-                                onKeyDown={(e) => { if (e.key === "Enter") saveQty(it.id, qEdit[it.id]); }} />{" "}
-                              <button className="secondary small" disabled={qEdit[it.id] === undefined} onClick={() => saveQty(it.id, qEdit[it.id])}>{tr("Spara antal")}</button>{" "}
+                              {(() => {
+                                // antalet som lästs står redan i fältet: den som håller med sparar det, den som inte gör
+                                // det ändrar siffran - ingen ska behöva skriva av det som redan står i beskrivningen
+                                const last = it.quantity_override != null ? String(it.quantity_override)
+                                  : it.total_quantity != null ? String(it.total_quantity) : "";
+                                const shown = qEdit[it.id] ?? last;
+                                return <>
+                                  <input style={{ width: 80 }} value={shown} placeholder={tr("ange")}
+                                    onChange={(e) => { const v = e.target.value; setQEdit((m) => ({ ...m, [it.id]: v })); setQSaved((m) => ({ ...m, [it.id]: "" })); }}
+                                    onKeyDown={(e) => { if (e.key === "Enter") saveQty(it.id, shown); }} />{" "}
+                                  <button className="secondary small" disabled={shown === "" || (qEdit[it.id] === undefined && it.quantity_override != null)}
+                                    onClick={() => saveQty(it.id, shown)}>{qEdit[it.id] === undefined && it.quantity_override == null && last ? tr("Bekräfta antal") : tr("Spara antal")}</button>{" "}
+                                </>;
+                              })()}
                               {qSaved[it.id] ? <span className="badge ok small">✓ {qSaved[it.id]}</span>
                                 : it.quantity_override != null && <span className="muted">{tr("angivet för hand")}</span>}
                             </p>

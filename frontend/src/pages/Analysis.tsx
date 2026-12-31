@@ -84,6 +84,10 @@ export default function AnalysisPage() {
   // egna markeringar: verktyget som är laddat, det som ritas just nu, och det som redan sparats på sidan
   const [markTool, setMarkTool] = useState<MarkTool>(null);
   const [markDraft, setMarkDraft] = useState<MarkDraft>(null);
+  // kontrollmätning av skalan: en ritad sträcka med känt mått ger bladets verkliga skala
+  const [kalibOn, setKalibOn] = useState(false);
+  const [kalibPts, setKalibPts] = useState<number[][] | null>(null);
+  const [kalibM, setKalibM] = useState("");
   const [markups, setMarkups] = useState<any[]>([]);
   // what the agent means by "this": the runs the reader has clicked, and the box they dragged
   const [agentIds, setAgentIds] = useState<string[]>([]);
@@ -681,17 +685,19 @@ export default function AnalysisPage() {
           selectedPipe={selPipe?.physical_pipe_id ?? null} selectedRun={selPipe ? (runs.get(selPipe.physical_pipe_id) ?? null) : null} markedRuns={wideRun} register={result.all_designations ?? null}
           onRegisterPick={(name) => { setAllFocus({ name, at: Date.now() }); setView("alla"); }} layers={layers} onPipeClick={onPipeClick} onPageCount={setNPages}
           ink={ink} onInkClick={setInk}
-          editKind={(tab === "markera"
+          editKind={(kalibOn ? "draw" : tab === "markera"
             ? (markTool ? "draw" : null)
             : (drawKind === "extend" || drawKind === "draw" || drawKind === "erase" ? drawKind : null)) as EditKind}
           markups={markups}
           editPipe={selPipe} meterPerPt={result.scale?.meters_per_pdf_point ?? null}
-          onDrawn={(d: Drawn) => tab === "markera"
+          onDrawn={(d: Drawn) => kalibOn ? setKalibPts(d.points) : tab === "markera"
             ? setMarkDraft({ points: d.points, meters: d.meters })
             : setDraft({ points: d.points, meters: d.meters, hits: d.hits })}
           corrections={corrections.filter((c: any) => !c.undone && c.page === page && c.id !== shape?.id)}
           pageInk={snapOn ? sheetInk : null} snap={{ ...defaultSnaps, grid: 0, on: snapOn }}
-          editLine={shape
+          editLine={kalibOn && kalibPts
+            ? { points: kalibPts, onChange: (points) => setKalibPts(points) }
+            : shape
             ? { points: shape.points, onChange: (points, meters) => setShape({ ...shape, points, meters }) }
             : tab === "rattelser" && draft && drawKind !== "erase"
             ? { points: draft.points, onChange: (points, meters) => setDraft({ ...draft, points, meters }) }
@@ -842,6 +848,49 @@ export default function AnalysisPage() {
                     </span>
                   </div>
                 )}
+                {(() => {
+                  /* Kontrollmätningen: stämpeln är bara en ledtråd (en A0 i 1:50 kan ha skrivits ut på A3 och
+                   * skannats in). En sträcka med känt mått - skalstocken eller ett måttsatt avstånd - ritad på bladet
+                   * ger den verkliga skalan, och den jämförs med skalan mängderna räknas i. */
+                  const ptLen = (kalibPts ?? []).reduce((acc, q, i, arr) => i ? acc + Math.hypot(q[0] - arr[i - 1][0], q[1] - arr[i - 1][1]) : 0, 0);
+                  const known = Number(kalibM.replace(",", "."));
+                  const N = ptLen > 0 && known > 0 ? (known * 1000) / (ptLen * 25.4 / 72) : null;
+                  const dev = N && scaleRatio ? (N / scaleRatio - 1) * 100 : null;
+                  const ok = dev !== null && Math.abs(dev) <= 3;
+                  return (
+                    <div className="card" style={{ margin: "10px 0", padding: 12 }}>
+                      <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                        <b className="small">{tr("Kontrollmätning av skalan")}</b>
+                        {!kalibOn
+                          ? <button className="secondary small" onClick={() => { setKalibOn(true); setKalibPts(null); setKalibM(""); }}>{tr("Kontrollmät en känd sträcka")}</button>
+                          : <button className="ghost small" onClick={() => { setKalibOn(false); setKalibPts(null); }}>{tr("Avsluta kontrollmätningen")}</button>}
+                      </div>
+                      {kalibOn && <>
+                        <p className="muted small" style={{ margin: "6px 0" }}>{tr("Klicka i början och i slutet av en sträcka med känt mått på ritningen - skalstocken eller ett måttsatt avstånd - och dubbelklicka. Skriv sedan in det verkliga måttet.")}</p>
+                        <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                          <label className="small muted" htmlFor="kalib-m">{tr("Verkligt mått (m)")}</label>
+                          <input id="kalib-m" className="small" style={{ width: 90 }} inputMode="decimal" value={kalibM}
+                            onChange={(e) => setKalibM(e.target.value.replace(/[^0-9.,]/g, ""))} />
+                          <span className="muted small">{kalibPts ? trf("ritad sträcka {0} mm på pappret", num(ptLen * 25.4 / 72, 1)) : tr("ingen sträcka ritad än")}</span>
+                        </div>
+                        {N && <p className={`badge ${dev === null ? "warn" : ok ? "ok" : "bad"}`} style={{ marginTop: 8 }} role="status">
+                          {trf("Sträckan ger skalan 1:{0}.", Math.round(N))}{" "}
+                          {dev === null ? tr("Mängderna har ingen skala att jämföra med än.")
+                            : ok ? trf("Det stämmer med 1:{0} som mängderna räknas i ({1} %).", scaleRatio ?? "", num(dev, 1))
+                            : trf("Det avviker {0} % från 1:{1} som mängderna räknas i - läs om bladet med den uppmätta skalan.", num(dev, 1), scaleRatio ?? "")}
+                        </p>}
+                        {N && !ok && <button className="small" style={{ marginTop: 6 }} disabled={rescaling}
+                          onClick={async () => {
+                            setRescaling(true); setActionErr("");
+                            try {
+                              const nj = await api.analyze(job.drawing_id, Math.round(N), page);
+                              navigate(`/jobs/${nj.id}`);
+                            } catch (e: any) { setActionErr(e.message); } finally { setRescaling(false); }
+                          }}>{rescaling ? tr("Läser om…") : trf("Läs om med 1:{0}", Math.round(N))}</button>}
+                      </>}
+                    </div>
+                  );
+                })()}
                 {!noScale && staff && covWarn && (
                   <p className="badge warn">
                     {`${nm.pipe_names_with_metres} av ${nm.pipe_names} rörbeteckningar som ritningen skriver ut fick meter `

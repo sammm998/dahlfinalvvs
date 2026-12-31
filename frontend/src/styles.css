@@ -3979,6 +3979,11 @@ main article.card:hover { box-shadow: var(--e2); transform: translateY(-1px); }
 .qt-steg li.klar { background: var(--ok-bg); color: var(--ok); }
 .qt-steg li.nasta { background: #004976; color: #fff; }
 .qt-steg li.nasta span { color: #004976; }
+.qt-projsteg .qt-steg li { border-radius: 10px; align-items: flex-start; padding: 6px 12px 6px 6px; }
+.qt-projsteg .qt-lage { font-size: 11px; margin-top: 2px; }
+.qt-steg li.nasta .qt-lage { color: #cfe3f0; }
+.qt-steg li.klar .qt-lage { color: var(--ok); opacity: .8; }
+.steg-aktiv { outline: 2px solid #004976; outline-offset: 8px; border-radius: 14px; }
 .qt-huvud { margin: 8px 0; }
 .qt-verktyg { gap: 6px; margin: 8px 0; }
 .qt-sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
