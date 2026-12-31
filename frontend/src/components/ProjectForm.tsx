@@ -18,7 +18,7 @@ export const CONTRACT_LABEL: Record<string, string> = { AB04: "AB 04", ABT06: "A
 export type Discipline = { id: string; name: string; status: string; kind: string; notes?: string };
 
 // what the reader is shown when the list has not arrived: today's one discipline
-export const FALLBACK_DISCIPLINES: Discipline[] = [{ id: "vvs", name: "VVS", status: "active", kind: "pipe" }];
+export const FALLBACK_DISCIPLINES: Discipline[] = [{ id: "vvs", name: "VS (värme och sanitet)", status: "active", kind: "pipe" }];
 
 const STATUS_NOTE: Record<string, string> = { beta: "beta", planned: "kommer", later: "senare" };
 

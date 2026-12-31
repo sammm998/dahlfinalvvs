@@ -40,6 +40,7 @@ export default function ProjectPage() {
   // vad nästa uppladdade ritning ska läsas som; tomt = projektets disciplin
   const [readAs, setReadAs] = useState("");
   // changing the contract form or the discipline afterwards: chosen here, said back, and only then sent
+  const [bred, setBred] = useState(() => localStorage.getItem("projekt.bred") === "1");
   const [changing, setChanging] = useState<{ contract_form: string; discipline: string; tech_spec: boolean; abt_variant: string } | null>(null);
   useEffect(() => { api.disciplines().then((d) => d?.length && setDisciplines(d)).catch(() => { /* bara VVS */ }); }, []);
   const load = () => api.project(id!).then(setProject).catch((e) => setErr(e.message));
@@ -129,8 +130,10 @@ export default function ProjectPage() {
   // ABT 06 med bara teknisk beskrivning: inga ritningar att ladda upp eller läsa, bara beskrivningen
   const specOnly = project.abt_variant === "beskrivning";
   return (
-    <main>
-      <p className="crumb"><Link to="/projekt">Projekt</Link> / {project.name}</p>
+    <main className={bred ? "wide" : ""}>
+      <p className="crumb"><Link to="/projekt">Projekt</Link> / {project.name}
+        <button className="ghost small" style={{ float: "right" }} onClick={() => { const v = !bred; setBred(v); localStorage.setItem("projekt.bred", v ? "1" : ""); }}
+          title={tr("Hela skärmens bredd för beskrivningen, mängderna och offerten")}>{bred ? tr("Normal bredd") : tr("Bred vy")}</button></p>
       <div className="head">
         <div>
           <h1>{project.name}</h1>

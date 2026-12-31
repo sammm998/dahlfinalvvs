@@ -1405,6 +1405,11 @@ def _reset_material() -> None:
     global _MATERIAL
     _MATERIAL = None
     try:
+        from . import calc as _calc
+        _calc._REGISTERROR = None
+    except Exception:                                   # noqa: BLE001
+        pass
+    try:
         from .tech_spec import _reset_index
         _reset_index()
     except Exception:                                   # noqa: BLE001
@@ -2227,6 +2232,43 @@ def _attachment(name: str) -> dict:
     return {"Content-Disposition": f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name)}"}
 
 
+def _med_artiklar(db: Session, j, data: bytes) -> bytes:
+    """Mängdfilen med ett blad till: varje beteckning med sin Dahl-artikel och sitt pris, räknat som kalkylen räknar
+    (bladets förklaring, annars systemets regel; sparade val i kalkylen gäller). Utan det bladet var Excel-filen bara
+    system, längd och dimension, och artiklarna fick knackas in för hand."""
+    import io
+    import openpyxl
+    from openpyxl.styles import Font
+    from . import calc as C
+    from .db import Calculation
+    c = db.query(Calculation).filter(Calculation.job_id == j.id).order_by(Calculation.created_at.desc()).first()
+    rows, legend = C._inputs(db, j)
+    k = C.build(rows, legend, (c.assumptions if c else {}) or {}, (c.overrides if c else {}) or {}, C._regler(db))
+    wb = openpyxl.load_workbook(io.BytesIO(data))
+    ws = wb.create_sheet("Dahl-artiklar")
+    head = ["Beteckning", "DN", "Kalkylmängd (m)", "Artikelnr", "Benämning", "Pris/m (kr)", "Material (kr)",
+            "Priskälla", "Så valdes artikeln", "Säljs i längder (m)"]
+    ws.append(head)
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+    for r in k["rows"]:
+        a = r.get("artikel") or {}
+        hur = ("vald i kalkylen" if r.get("vald_artikel") else r.get("material_ur_regel")
+               or ("bladets förklaring: " + " ".join(r.get("material_ord") or []) if a else "ingen artikel - välj i kalkylen"))
+        kalla = {"prislista": "Dahls prislista", "artikelregister": "bruttopris, artikelregistret",
+                 "katalog": "katalogen"}.get(a.get("pris_kalla") or "", "" if not a else "saknar pris")
+        ws.append([r["designation"], r.get("dn"), r.get("kalkyl_m"), a.get("a") or "", a.get("n") or "",
+                   r.get("a_pris"), r.get("material_kr"), kalla, hur, a.get("langd_m") or ""])
+    ws.append([])
+    for note in k.get("caveats") or []:
+        ws.append([note])
+    for col, w in zip("ABCDEFGHIJ", (22, 6, 14, 12, 52, 11, 13, 26, 44, 14)):
+        ws.column_dimensions[col].width = w
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
 @app.get("/api/jobs/{job_id}/export/{fmt}")
 def export(job_id: str, fmt: str, floor_height: float | None = None, include_hatched: bool = False,
            riser_source: str = "symbols", include_declared: bool = True,
@@ -2254,7 +2296,13 @@ def export(job_id: str, fmt: str, floor_height: float | None = None, include_hat
              for m in db.query(Markup).filter(Markup.drawing_id == j.drawing_id, Markup.deleted.is_(False))
              .order_by(Markup.created_at).all()]
     if fmt == "xlsx":
-        return Response(exports.to_xlsx(rd, fh, include_hatched, rows, riser_source, marks, include_declared), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        data = exports.to_xlsx(rd, fh, include_hatched, rows, riser_source, marks, include_declared)
+        try:
+            data = _med_artiklar(db, j, data)
+        except Exception:                               # noqa: BLE001 - mängderna levereras även utan artikelbladet
+            import logging
+            logging.getLogger("vvs").warning("artikelbladet i mängdexporten kunde inte skrivas", exc_info=True)
+        return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers=_attachment(f"{base}-mangder.xlsx"))
     if fmt == "csv":
         return Response(exports.to_csv(rd, fh, include_hatched, rows, riser_source, include_declared).encode("utf-8-sig"), media_type="text/csv", headers=_attachment(f"{base}-mangder.csv"))

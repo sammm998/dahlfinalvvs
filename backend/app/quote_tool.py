@@ -33,6 +33,7 @@ import datetime as dt
 import html as _html
 import io
 import json
+import math
 import re
 from typing import Any
 
@@ -61,8 +62,8 @@ MOTOR_KUNDER = [("261120", "Testkund – Prisfil 261120", 0.0), ("100245", "Rör
 # Regler för rör vars material inte står i underlaget: systemet avgör materialet. Ett förslag, aldrig ett beslut -
 # raden flaggas så att handläggaren ser att artikeln kom ur en regel.
 STANDARDREGLER = [
-    {"system": r"^(S|SP|SV|SPI|SL|SR)\d*", "klass": "pp", "benamning": "Spillvattenrör"},
-    {"system": r"^(D|DV|DR|DRÄN)\d*", "klass": "pp", "benamning": "Dagvattenrör"},
+    {"system": r"^(S|SP|SV|SPI|SL|SR)\d*", "klass": "pp", "benamning": "Spillvattenrör", "utesluta": r"TRYCK|MARK"},
+    {"system": r"^(D|DV|DR|DRÄN)\d*", "klass": "pp", "benamning": "Dagvattenrör", "utesluta": r"TRYCK"},
     {"system": r"^(KV|VV|VVC|TKV|TVV)\d*", "klass": "koppar", "benamning": "Tappvattenrör"},
     {"system": r"^(VS|VP|VÅ|KB|KM|VK)\d*", "klass": "stal", "benamning": "Värme- och kylrör"},
 ]
@@ -155,7 +156,9 @@ def prisfunktion(kundnr: str):
 def regler(db: Session) -> list[dict[str, str]]:
     row = db.get(ServiceSetting, REGEL_NYCKEL)
     v = ((row.value or {}).get("v") if row else None) or STANDARDREGLER
-    return [r for r in v if isinstance(r, dict) and r.get("system") and r.get("klass")]
+    return [{**r, "utesluta": r.get("utesluta") or next((x.get("utesluta") for x in STANDARDREGLER
+                                                           if x["system"] == r.get("system")), None)}
+            for r in v if isinstance(r, dict) and r.get("system") and r.get("klass")]
 
 
 def regelartikel(system: str, dn: int | None, regellista: list[dict[str, str]]) -> dict[str, Any] | None:
@@ -170,7 +173,7 @@ def regelartikel(system: str, dn: int | None, regellista: list[dict[str, str]]) 
         klass = rg["klass"] if rg["klass"] in C._CLASS else None
         if klass is None:
             return None
-        hits = C._find_articles([klass], dn, klass=klass, limit=1) if dn else []
+        hits = C._find_articles([klass], dn, klass=klass, limit=1, utesluta=rg.get("utesluta") or None) if dn else []
         return {"regel": rg, "artikel": hits[0] if hits else None}
     return None
 
@@ -334,7 +337,8 @@ def lista(user: User = Depends(current_user), db: Session = Depends(get_db)):
             continue
         out.append({"id": o.id, "nummer": o.number, "titel": o.title, "kundnamn": o.customer_name, "kundnr": o.customer_no,
                     "projekt": p.name, "project_id": p.id, "kind": o.kind, "total": st.get("senaste_total"),
-                    "godkand": bool(st.get("godkand")), "i_crm": bool(st.get("crm_version_id")), "updated_at": o.updated_at})
+                    "godkand": bool(st.get("godkand")), "i_crm": bool(st.get("crm_version_id")), "updated_at": o.updated_at,
+                    "antal": st.get("senaste_antal") or {}})
     return {"offerter": out}
 
 
@@ -471,6 +475,9 @@ class HuvudIn(BaseModel):
 def _spara(db: Session, o: Offer, user: User, calc: dict[str, Any]) -> None:
     st = dict(o.settings or {})
     st["senaste_total"] = calc["totals"]["ordinarie"]["total"]
+    a = calc["totals"].get("antal") or {}
+    # det projektets arbetslista visar: hur många rader, hur många kontrollerade, hur många som saknar pris
+    st["senaste_antal"] = {k: a.get(k) for k in ("rader", "kontrollerade", "utan_pris", "flaggade") if k in a}
     o.settings = st
     flag_modified(o, "settings")
     o.rows = calc["rows"]
@@ -702,6 +709,7 @@ class ImportIn(BaseModel):
     spec_ids: list[str] | None = None          # None: alla beskrivningar i projektet
     delar: list[str] = ["beskrivning", "ritningar", "radiatorer"]
     per_plan: bool = True
+    per_rum: bool = False      # rörmetrarna fördelade på närmaste rumsetikett på bladet
 
 
 def _har_underlag(db: Session, pid: str) -> bool:
@@ -805,9 +813,27 @@ def _rader_ur_beskrivning(db: Session, o: Offer, p: Project, spec_ids: list[str]
     return out
 
 
-def _rader_ur_ritningar(db: Session, o: Offer, p: Project, per_plan: bool, skip_system: set[str], regellista) -> list[dict[str, Any]]:
+def _rumsetiketter(d: Drawing, sida: int) -> list[dict[str, Any]]:
+    """Rumsetiketterna på ritningens blad, lästa med motorns rumsläsare. Ett blad utan etiketter ger en tom lista."""
+    from .storage import storage
+    try:
+        import pymupdf
+        from vvs_engine.abt.rooms import read_rooms
+        with pymupdf.open(storage.path(d.storage_key)) as doc:
+            if not 0 <= sida < len(doc):
+                return []
+            return [r.as_dict() for r in read_rooms(doc[sida], sida)]
+    except Exception:
+        import logging
+        logging.getLogger("vvs").warning("rumsetiketterna gick inte att läsa på %s", d.filename, exc_info=True)
+        return []
+
+
+def _rader_ur_ritningar(db: Session, o: Offer, p: Project, per_plan: bool, skip_system: set[str], regellista,
+                        per_rum: bool = False) -> list[dict[str, Any]]:
     """Rörmetrarna ur projektets analyserade ritningar, per ritning (plan), beteckning och dimension. Materialet ur
-    förklaringen när den finns, annars ur systemets regel."""
+    förklaringen när den finns, annars ur systemets regel. Med per_rum delas varje rad dessutom på rummen: rörens
+    ritade längd fördelas på närmaste rumsetikett på bladet."""
     import os
     from . import calc as C
     from .db import AnalysisJob
@@ -833,6 +859,13 @@ def _rader_ur_ritningar(db: Session, o: Offer, p: Project, per_plan: bool, skip_
             continue
         legend = dq.get("legend") or []
         plan = Q.plan_ur(d.filename) if per_plan else ""
+        ror: dict[str, dict] = {}
+        punkter: list = []
+        if per_rum and os.path.isfile(os.path.join(root, "physical-pipes.json")):
+            with open(os.path.join(root, "physical-pipes.json"), encoding="utf-8") as fh:
+                ror = {x["physical_pipe_id"]: x for x in json.load(fh).get("physical_pipes") or []}
+            sida = next((int(x.get("page") or 0) for x in ror.values()), 0)
+            punkter = Q.rumsnamn(_rumsetiketter(d, sida))
         for row in dq.get("rows") or []:
             des = str(row.get("designation") or "")
             if not des or des.startswith("Onämnt"):
@@ -844,14 +877,20 @@ def _rader_ur_ritningar(db: Session, o: Offer, p: Project, per_plan: bool, skip_
             if system in skip_system:
                 continue
             dn = row.get("dn")
-            key = (row.get("base") or des, dn, plan)
-            a = acc.setdefault(key, {"m": 0.0, "review": 0.0, "des": row.get("base") or des, "dn": dn, "plan": key[2],
-                                     "system": system, "ritningar": set(), "legend": legend})
-            a["m"] += m
-            a["review"] += float(row.get("review_m") or 0) + float(row.get("ambiguous_m") or 0)
-            a["ritningar"].add(d.filename)
+            andelar = {"": 1.0}
+            if punkter:
+                geo = [g for pid in row.get("pipe_ids") or [] for g in (ror.get(pid) or {}).get("geometry") or []]
+                andelar = Q.per_rum(geo, punkter) or {"": 1.0}
+            rev = float(row.get("review_m") or 0) + float(row.get("ambiguous_m") or 0)
+            for rum, andel in andelar.items():
+                key = (row.get("base") or des, dn, plan, rum)
+                a = acc.setdefault(key, {"m": 0.0, "review": 0.0, "des": row.get("base") or des, "dn": dn, "plan": plan,
+                                         "rum": rum, "system": system, "ritningar": set(), "legend": legend})
+                a["m"] += m * andel
+                a["review"] += rev * andel
+                a["ritningar"].add(d.filename)
     out = []
-    for (des, dn, plan), a in sorted(acc.items(), key=lambda kv: (kv[0][2], str(kv[0][0]), kv[0][1] or 0)):
+    for (des, dn, plan, rum), a in sorted(acc.items(), key=lambda kv: (kv[0][2], kv[0][3], str(kv[0][0]), kv[0][1] or 0)):
         _, mcode = C._split(des)
         words = C._material_words(mcode, a["legend"])
         klass = words[0] if words and words[0] in C._CLASS else None
@@ -870,9 +909,15 @@ def _rader_ur_ritningar(db: Session, o: Offer, p: Project, per_plan: bool, skip_
             flaggor.append("ingen artikel - manuell hantering" if dn else "dimension saknas - manuell hantering")
         if a["review"] > 0:
             flaggor.append(f"{a['review']:.1f} m att granska på ritningen")
-        out.append({"id": f"ritn:{des}:{dn}:{plan}", "typ": "artikel", "pos": des, "text": f"{des} DN{dn}" if dn else des,
-                    "rsk": (art or {}).get("a") or "", "artikel": (art or {}).get("n") or "", "antal": round(a["m"], 1),
-                    "enhet": "m", "grupp": {"system": a["system"], "plan": plan, "rum": ""}, "status": "extraherad",
+        if rum:
+            flaggor.append("rummet är närmaste rumsetikett på bladet - kontrollera brytpunkten mellan rummen")
+        antal, enhet = round(a["m"], 1), "m"
+        if antal <= 0:
+            continue
+        out.append({"id": f"ritn:{des}:{dn}:{plan}" + (f":{rum}" if rum else ""), "typ": "artikel", "pos": des,
+                    "text": f"{des} DN{dn}" if dn else des,
+                    "rsk": (art or {}).get("a") or "", "artikel": (art or {}).get("n") or "", "antal": antal,
+                    "enhet": enhet, "grupp": {"system": a["system"], "plan": plan, "rum": rum}, "status": "extraherad",
                     "kalla": "ritning " + ", ".join(sorted(a["ritningar"]))[:100], "val": val, "flaggor": flaggor})
     return out
 
@@ -888,6 +933,26 @@ def _rader_ur_radiatorer(db: Session, o: Offer) -> list[dict[str, Any]]:
     return out
 
 
+def _i_langder(r: dict[str, Any]) -> dict[str, Any]:
+    """Ett rör i meter vars artikel säljs per styck i en längd (artikelregistrets "RÖR 110 ... 3M"): antalet blir
+    hela längder, så att priset per styck inte räknas per meter."""
+    from . import calc as C
+    if r.get("typ") != "artikel" or (r.get("enhet") or "").lower() != "m" or not r.get("rsk"):
+        return r
+    hit = next((x for x in C._register_pipes() if x["a"] == r["rsk"] and x.get("langd_m")), None)
+    if hit is None:
+        return r
+    m = float(r.get("antal") or 0)
+    L = float(hit["langd_m"])
+    if (r.get("grupp") or {}).get("rum"):
+        # ett rum är en bit av en sträcka: hela längder per rum skulle räkna samma kapade rör flera gånger
+        n = round(m / L, 2)
+        return {**r, "antal": n, "enhet": "st", "flaggor": list(r.get("flaggor") or [])
+                + [f"{m:.1f} m = {n:g} längder à {L:g} m (rummets andel; avrunda till hela längder för hela sträckan)"]}
+    n = float(math.ceil(m / L - 1e-9)) if m > 0 else 0.0
+    return {**r, "antal": n, "enhet": "st", "flaggor": list(r.get("flaggor") or []) + [f"{m:.1f} m ger {n:g} längder à {L:g} m"]}
+
+
 def _importera(db: Session, o: Offer, p: Project, body: ImportIn, user: User) -> dict[str, Any]:
     regellista = regler(db)
     fore = list(o.rows or [])
@@ -898,9 +963,10 @@ def _importera(db: Session, o: Offer, p: Project, body: ImportIn, user: User) ->
     if "ritningar" in delar:
         # rör som beskrivningen redan fått meter till ur ritningarna räknas inte två gånger
         tackt = {r["grupp"]["system"] for r in nya if "-dn" in r["id"] and r.get("grupp", {}).get("system")}
-        nya += _rader_ur_ritningar(db, o, p, body.per_plan, tackt, regellista)
+        nya += _rader_ur_ritningar(db, o, p, body.per_plan, tackt, regellista, per_rum=body.per_rum)
     if "radiatorer" in delar:
         nya += _rader_ur_radiatorer(db, o)
+    nya = [_i_langder(r) for r in nya]
     if fore:
         _ny_version(db, o, user, "Före import")
     behall = {r["id"]: r for r in fore if r.get("status") in ("ändrad", "kontrollerad")}
@@ -910,7 +976,7 @@ def _importera(db: Session, o: Offer, p: Project, body: ImportIn, user: User) ->
     rows += [r for r in behall.values() if r["id"] not in have and not str(r["id"]).startswith(("tb:", "ritn:", "rad:"))]
     st = dict(o.settings or {})
     st["import"] = {"tid": dt.datetime.now(dt.timezone.utc).isoformat(), "delar": sorted(delar), "rader": len(nya),
-                    "per_plan": body.per_plan}
+                    "per_plan": body.per_plan, "per_rum": body.per_rum}
     st.pop("godkand", None)
     o.settings = st
     o.sources = sorted({s.id for s in db.query(TechSpec).filter(TechSpec.project_id == p.id).all()})
