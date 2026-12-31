@@ -614,6 +614,8 @@ def run_ai_check(spec_id: str, user: User = Depends(current_user), db: Session =
     s = _spec(db, user, spec_id)
     if s.status != "COMPLETED":
         raise HTTPException(409, "Beskrivningen är inte läst")
+    from . import ai_access
+    ai_access.require(db, user, "beskrivning")
     api_budget.require()
     try:
         s.ai = tb_ai.run(s, matched_items(s, with_ai=False), user.email)

@@ -175,6 +175,7 @@ async function affarView(el) {
         <button id="bSkicka" ${latest && latest.status === 'utkast' ? '' : 'disabled'}>Skicka …</button>
         <button id="bProj">Koppla projektering</button>
         <button id="bForlorad">Markera förlorad</button>
+        <button id="bRadera" title="Säljaren tar bort sin egen affär så länge den inte gått till kunden; säljchefen vilken som helst">Ta bort affären</button>
       </div></div>
     <div id="tabs" class="tabs"></div><div id="tabBody"></div><div id="dlg"></div>`;
   const folk = async () => { try { return await APP.crm('GET', '/people', null, '/api/chat') || []; } catch (e) { return []; } };
@@ -222,6 +223,10 @@ async function affarView(el) {
   $('#bForlorad', el).onclick = async () => {
     const r = prompt('Förlustorsak (krävs):', 'Pris'); if (!r) return;
     try { await api('PATCH', '/deals/' + d.id, { stage: 'Förlorad', lost_reason: r }); affarView(el); } catch (e) { toastErr(e); }
+  };
+  $('#bRadera', el).onclick = async () => {
+    if (!confirm('Ta bort affären "' + d.title + '" med tidslinje, uppgifter och offertversioner? Det går inte att ångra.')) return;
+    try { await api('DELETE', '/deals/' + d.id); APP.toast('Affären är borttagen'); S.open = null; location.hash = 'crm-pipeline'; } catch (e) { toastErr(e); }
   };
   APP.tabs($('#tabs', el), [['tidslinje', 'Tidslinje'], ['offerter', 'Offerter'], ['positioner', 'Positioner'], ['pris', 'Pris & simulering'], ['leverans', 'Leverans'], ['engagemang', 'Engagemang'], ['kommentarer', 'Kommentarer'], ['uppgifter', 'Uppgifter'], ['filer', 'Filer'], ['uppfoljning', 'Uppföljning']], S.tab, k => { S.tab = k; affarView(el); });
   const body = $('#tabBody', el);

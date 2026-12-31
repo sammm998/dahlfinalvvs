@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from . import crm_service as svc
 from .auth import current_admin, current_user
 from .crm_models import (
-    CrmComment, CrmContact, CrmCustomer, CrmDeal, CrmEvent, CrmOfferVersion, CrmShareLink, CrmTask, CrmUpload,
+    CrmComment, CrmContact, CrmCustomer, CrmDeal, CrmEvent, CrmOfferVersion, CrmOrder, CrmShareLink, CrmTask, CrmUpload,
 )
 from .db import User, _now, get_db
 
@@ -203,6 +203,8 @@ def create_deal(body: DealIn, db: Session = Depends(get_db), user: User = Depend
     db.add(deal)
     db.flush()
     svc.log_event(db, deal, "event", "Affär skapad", actor=_owner_user(db, user))
+    from . import salesforce
+    salesforce.koa(db, deal)
     db.commit()
     return _deal_dict(db, deal)
 
@@ -259,8 +261,33 @@ def patch_deal(deal_id: str, body: DealPatch, db: Session = Depends(get_db), use
             t.owner_id = ny.id
         svc.log_event(db, deal, "event", f"Affären flyttad från {fore} till {ny.name or ny.email}", actor=actor)
     deal.updated_at = _now()
+    from . import salesforce
+    salesforce.koa(db, deal)
     db.commit()
     return _deal_dict(db, deal)
+
+
+@router.delete("/deals/{deal_id}")
+def delete_deal(deal_id: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Ta bort en affär. Säljchef och administratör tar bort vilken som helst. Säljaren tar bort sin egen så
+    länge den inte gått till kunden (Förfrågan eller Kalkyl pågår) och inte blivit order - en felregistrerad
+    eller en provaffär. Det som är affärens eget tas bort med den."""
+    forbid_read_only(user)
+    deal = _deal_or_404(db, user, deal_id)
+    if role_of(user) not in ("säljchef", "admin"):
+        if deal.owner_id != user.id:
+            raise HTTPException(status_code=403, detail="Bara affärens ägare, en säljchef eller en administratör tar bort den")
+        if deal.stage not in svc.TIDIGA_STEG:
+            raise HTTPException(status_code=409, detail=f"Affären står i {deal.stage} och har gått till kunden. "
+                                                         "Sätt den som förlorad, eller be en säljchef ta bort den.")
+        if db.query(CrmOrder).filter(CrmOrder.deal_id == deal.id).first():
+            raise HTTPException(status_code=409, detail="Affären har en order. Be en säljchef ta bort den.")
+    titel = deal.title
+    n = svc.radera_affar(db, deal)
+    import logging
+    logging.getLogger("vvs.crm").info("affären %s (%s) togs bort av %s, %d rader", deal_id, titel, user.email, n)
+    db.commit()
+    return {"raderad": deal_id, "titel": titel, "rader": n}
 
 
 @router.post("/deals/{deal_id}/comments", status_code=201)

@@ -487,3 +487,18 @@ class CrmActivity(Base):
     owner_id: Mapped[str] = mapped_column(String(32), default="")
     at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class SalesforceSync(Base):
+    """En affär som ska registreras i Salesforce (salesforce.py). En rad per affär: den visar senaste försöket,
+    och det som skickas läses ur affären när det skickas, så att det alltid är affärens nuvarande läge."""
+    __tablename__ = "salesforce_sync"
+    deal_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    offert_id: Mapped[str] = mapped_column(String(64), default="")       # offertens ID, Salesforce-postens externa id
+    status: Mapped[str] = mapped_column(String(16), default="väntar")   # väntar | skickad | fel | ej_ansluten | borttagen
+    sf_id: Mapped[str] = mapped_column(String(32), default="")
+    fel: Mapped[str] = mapped_column(Text, default="")
+    forsok: Mapped[int] = mapped_column(Integer, default=0)
+    skickat: Mapped[dict] = mapped_column(JSON, default=dict)
+    andrad: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    skickad_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

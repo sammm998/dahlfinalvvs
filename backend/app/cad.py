@@ -737,6 +737,8 @@ def _agent_question(body: CadAsk) -> str:
 def sheet_agent(sheet_id: str, body: CadAsk, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """En fråga eller en instruktion till ritbordets agent. Svaret bär förslagen (`forslag`) som ritbordet visar
     som spöken tills användaren godkänner dem; ingenting skrivs i bladet här."""
+    from . import ai_access as _AA
+    _AA.require(db, user, 'agent')
     s = _sheet(db, user, sheet_id)
     model = cad_agent.CadAgentModel(_v2(s))
     from .agent import run_turn

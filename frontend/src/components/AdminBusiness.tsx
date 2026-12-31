@@ -116,6 +116,9 @@ export function Accounts() {
         </div>
       </div>
 
+      {d && <AiBehorighet users={[...(d.rows ?? []).flatMap((r: any) => r.members.map((m: any) => ({ ...m, konto: r.name }))),
+        ...(d.without_account ?? [])]} reload={load} />}
+
       {d?.without_account?.length > 0 && (
         <div className="card" style={{ marginTop: 14 }}>
           <h3 style={{ marginTop: 0 }}>{tr("Inloggningar utan konto")}</h3>
@@ -625,5 +628,53 @@ export function Heatmap() {
         </section>
       </div>
     </>
+  );
+}
+
+
+// ---------------------------------------------------------------------------------------------------- AI-behörighet
+/* AI-modulerna släpps på per användare, för den som är betrodd och har gått utbildningen. En administratör har
+ * alltid alla. Grundregeln avgör vad den som inte fått en egen lista har: alla moduler, eller ingen. */
+function AiBehorighet({ users, reload }: { users: any[]; reload: () => void }) {
+  const [regel, setRegel] = useState<any>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => { api.adm("ai-behorighet").then(setRegel).catch((e) => setErr(e.message)); }, []);
+  if (!regel) return err ? <p className="error">{err}</p> : null;
+  const mods: [string, string][] = Object.entries(regel.moduler || {}) as any;
+  const satt = async (u: any, body: any) => {
+    setErr("");
+    try { await api.admPut(`users/${u.id}`, body); reload(); } catch (e: any) { setErr(e.message); }
+  };
+  return (
+    <div className="card" style={{ marginTop: 14 }}>
+      <h3 style={{ marginTop: 0 }}>{tr("AI-behörighet")}</h3>
+      <p className="muted small">{tr("AI-modulerna släpps på per användare. En administratör har alltid alla. Den som inte fått en egen lista följer grundregeln.")}</p>
+      <label className="check">
+        <input type="checkbox" checked={!!regel.kraver_behorighet} onChange={async (e) => {
+          try { setRegel(await api.admPut("ai-behorighet", { kraver_behorighet: e.target.checked })); reload(); } catch (x: any) { setErr(x.message); }
+        }} />{tr("AI kräver behörighet (annars har alla AI)")}</label>
+      {err && <p className="error">{err}</p>}
+      <div className="tablewrap" style={{ marginTop: 8 }}>
+        <table className="qty">
+          <thead><tr><th>{tr("Användare")}</th>{mods.map(([k, l]) => <th key={k}>{tr(l)}</th>)}<th>{tr("Gäller enligt")}</th><th></th></tr></thead>
+          <tbody>
+            {users.map((u: any) => {
+              const har: string[] = u.ai?.moduler ?? [];
+              const admin = u.role === "admin";
+              return (
+                <tr key={u.id}>
+                  <td>{u.email}{u.konto && <div className="muted small">{u.konto}</div>}</td>
+                  {mods.map(([k]) => <td key={k}>
+                    <input type="checkbox" aria-label={k} checked={har.includes(k)} disabled={admin}
+                      onChange={(e) => satt(u, { ai_moduler: e.target.checked ? [...har, k] : har.filter((x) => x !== k) })} /></td>)}
+                  <td className="muted small">{tr(u.ai?.kalla ?? "")}</td>
+                  <td>{u.ai?.kalla === "egen behörighet" && <button className="ghost small" onClick={() => satt(u, { ai_grundregel: true })}>{tr("Följ grundregeln")}</button>}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }

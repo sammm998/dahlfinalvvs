@@ -476,3 +476,16 @@ def test_ett_registerror_valt_for_hand_ger_sitt_pris(monkeypatch):
     calc = C.build(rows, [], dict(C.DEFAULTS), {"S9-X1-110": {"artikel": "9000001"}})
     r = calc["rows"][0]
     assert r["artikel"]["a"] == "9000001" and r["vald_artikel"] and r["material_kr"] >= 3000.0
+
+
+def test_beskrivningens_ror_delas_pa_rummen_med_ritningens_andelar():
+    from app import quote_tool as T
+    ritn = [{"typ": "artikel", "dn": 20, "antal": 30.0, "grupp": {"system": "S9", "rum": "RUM A"}},
+            {"typ": "artikel", "dn": 20, "antal": 10.0, "grupp": {"system": "S9", "rum": "RUM B"}},
+            {"typ": "artikel", "dn": 32, "antal": 5.0, "grupp": {"system": "S9", "rum": "RUM A"}}]
+    rader = [{"id": "tb:p1-dn20", "typ": "artikel", "antal": 8.0, "enhet": "m", "grupp": {"system": "S09", "rum": ""}},
+             {"id": "tb:p2", "typ": "artikel", "antal": 3.0, "enhet": "st", "grupp": {"system": "S9", "rum": ""}}]
+    ut = T._beskrivningen_per_rum(rader, ritn)
+    dn20 = {r["grupp"]["rum"]: r["antal"] for r in ut if r["id"].startswith("tb:p1-dn20")}
+    assert dn20 == {"RUM A": 6.0, "RUM B": 2.0}
+    assert [r for r in ut if r["id"] == "tb:p2"][0]["antal"] == 3.0

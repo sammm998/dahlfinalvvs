@@ -136,6 +136,12 @@ async def _lifespan(_app: FastAPI):
             except Exception as e:                             # noqa: BLE001
                 print(f"[data] kunde inte packa om CAD-blad: {type(e).__name__}: {e}", flush=True)
         threading.Thread(target=_repack, name="db-repack", daemon=True).start()
+        try:                        # Salesforce: kön skickas i bakgrunden så snart anslutningen är satt
+            from . import salesforce
+            from .db import SessionLocal as _SL
+            salesforce.starta(_SL)
+        except Exception as e:      # noqa: BLE001 - tjänsten startar ändå
+            print(f"[salesforce] kunde inte starta: {type(e).__name__}: {e}", flush=True)
         # KAM: avbrutna inläsningar markeras, och exempelförhandlingen (KAM-chefens underlag) läggs in en gång
         try:
             from .kam_seed import start as _kam_seed
@@ -424,8 +430,10 @@ def code_knowledge(user: User = Depends(current_user)):
 
 
 @app.get("/api/auth/me")
-def me(user: User = Depends(current_user)):
-    return {"id": user.id, "email": user.email, "role": user.role or "member", "account_id": user.account_id}
+def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from . import ai_access
+    return {"id": user.id, "email": user.email, "role": user.role or "member", "account_id": user.account_id,
+            "ai": ai_access.beskrivning(db, user)}
 
 
 # ---------------------------------------------------------------- projects
@@ -974,6 +982,8 @@ def delete_drawing(drawing_id: str, user: User = Depends(current_user), db: Sess
 
 @app.post("/api/jobs/{job_id}/live/session")
 def live_session(job_id: str, language: Literal["sv", "en"] = "sv", user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from . import ai_access as _AA
+    _AA.require(db, user, 'agent')
     j = _job(db, user, job_id)
     if j.status != "COMPLETED":
         raise HTTPException(409, "Analysen är inte klar")
@@ -994,6 +1004,8 @@ def live_session(job_id: str, language: Literal["sv", "en"] = "sv", user: User =
 def live_text(job_id: str, body: dict, language: Literal["sv", "en"] = "sv", user: User = Depends(current_user),
               db: Session = Depends(get_db)):
     """Samtalsagenten i text, när webbläsarens röstanslutning inte går att öppna (brandvägg, ingen WebRTC)."""
+    from . import ai_access as _AA
+    _AA.require(db, user, 'agent')
     j = _job(db, user, job_id)
     if j.status != "COMPLETED":
         raise HTTPException(409, "Analysen är inte klar")
@@ -2118,6 +2130,8 @@ def agent_ask(job_id: str, body: AgentAsk, user: User = Depends(current_user), d
     came out of a tool call over the artifacts the measurement wrote, so the chat and the takeoff table cannot
     disagree, and the reply carries the ids it rests on so the claim can be pointed at on the sheet.
     """
+    from . import ai_access as _AA
+    _AA.require(db, user, 'agent')
     from vvs_engine.agent.model import DrawingModel
 
     from app.agent import run_turn

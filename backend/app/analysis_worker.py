@@ -54,6 +54,8 @@ def _child(connection, args, kwargs, rule_values):
         # vems läsning det är: raderna i den gemensamma AI-budgeten säger vem
         from .api_budget import WHO
         WHO.set(rule_values.pop('__who__', None))
+        from .ai_access import MODUL
+        MODUL.set("ritning")            # AI i en ritningsläsning kräver ritningsmodulen
         from vvs_engine.cli import analyze_pdf
         from vvs_engine import rules, disciplines
         discipline = kwargs.pop('discipline', None)

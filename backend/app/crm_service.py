@@ -134,6 +134,8 @@ def set_stage(db: Session, deal: CrmDeal, stage: str, *, actor: str, reason: str
         deal.decided_at = _now()
     log_event(db, deal, "event", f"Steg: {current} → {stage}" + (f" ({reason})" if reason else ""),
               actor=("automatik" if automatic else actor), data={"from": current, "to": stage})
+    from . import salesforce
+    salesforce.koa(db, deal)
 
 
 def on_underlag_uploaded(db: Session, deal: CrmDeal) -> None:
@@ -601,3 +603,63 @@ def _rule(db: Session, deal: CrmDeal, key: str, now: dt.datetime, counts: dict) 
     db.add(CrmTask(deal_id=deal.id, owner_id=deal.owner_id, title=title, rule=key, due_at=now, created_at=now))
     log_event(db, deal, "rule", f"Regel: {title}", actor="regel", data={"rule": key})
     counts[key] += 1
+
+
+# ---------------------------------------------------------------- ta bort en affär
+# Rader som pekar på affären men lever vidare utan den: leaden som blev affären, kundportalens projekt och ett
+# orderutkast. De släpper kopplingen. Allt annat som pekar på affären är affärens eget och tas bort med den.
+SLAPPER_AFFAREN = {"crm_leads", "kp_projects", "order_drafts"}
+TIDIGA_STEG = ("Förfrågan", "Kalkyl pågår")
+
+
+def radera_affar(db, deal) -> int:
+    """Ta bort affären och allt som bara är dess eget (händelser, uppgifter, offertversioner med rader, filer,
+    leveranser, order, aktiviteter). Hittar kopplingarna ur databasens främmande nycklar, så att en tabell som
+    läggs till senare följer med utan att någon behöver minnas den. Returnerar antalet borttagna rader."""
+    from sqlalchemy import delete, select, update
+    from .db import Base, Offer
+    from .crm_models import CrmInquiry, CrmOutbox
+    from sqlalchemy import inspect as _inspect
+    md = Base.metadata
+    antal = 0
+    finns = set(_inspect(db.get_bind()).get_table_names())     # en modell som inte fått sin tabell än hoppas över
+
+    def barn(tabell, ids: list) -> None:
+        nonlocal antal
+        for t in md.sorted_tables:
+            if t is tabell or t.name not in finns:
+                continue
+            for fk in list(t.foreign_keys):
+                if fk.column.table is not tabell:
+                    continue
+                col = fk.parent
+                if t.name in SLAPPER_AFFAREN and col.nullable:
+                    db.execute(update(t).where(col.in_(ids)).values({col.name: None}))
+                    continue
+                pk = list(t.primary_key.columns)
+                if len(pk) == 1:
+                    under = [r[0] for r in db.execute(select(pk[0]).where(col.in_(ids)))]
+                    if under:
+                        barn(t, under)
+                antal += db.execute(delete(t).where(col.in_(ids))).rowcount or 0
+
+    db.flush()
+    barn(md.tables["crm_deals"], [deal.id])
+    antal += db.query(CrmOutbox).filter(CrmOutbox.deal_id == deal.id).delete(synchronize_session=False)
+    # Salesforce: en affär som aldrig kom fram släpps ur kön; en som finns där får stå som borttagen i CRM:et
+    from .crm_models import SalesforceSync
+    sf = db.get(SalesforceSync, deal.id)
+    if sf is not None:
+        if sf.status == "skickad" or sf.sf_id:
+            sf.status, sf.fel = "borttagen", "Affären är borttagen i CRM:et. Posten i Salesforce rörs inte."
+        else:
+            db.delete(sf)
+    db.query(CrmInquiry).filter(CrmInquiry.deal_id == deal.id).update({"deal_id": ""}, synchronize_session=False)
+    # offerten i offertverktyget som affären kom ifrån: den finns kvar, och registreras som ny affär nästa gång
+    for o in db.query(Offer).all():
+        st = o.settings or {}
+        if st.get("crm_deal_id") == deal.id:
+            o.settings = {k: v for k, v in st.items() if k not in ("crm_deal_id", "crm_version_id")}
+    db.execute(delete(md.tables["crm_deals"]).where(md.tables["crm_deals"].c.id == deal.id))
+    db.expunge(deal)
+    return antal + 1

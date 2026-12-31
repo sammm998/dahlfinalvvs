@@ -398,6 +398,7 @@ def system_purge_all(body: PurgeIn, admin: User = Depends(current_admin), db: Se
 
 @router.get("/accounts")
 def list_accounts(q: str = "", admin: User = Depends(current_admin), db: Session = Depends(get_db)):
+    from . import ai_access as AA
     accounts = db.query(Account).order_by(Account.created_at.desc()).all()
     users = db.query(User).all()
     by_account: dict[str, list[User]] = defaultdict(list)
@@ -420,12 +421,12 @@ def list_accounts(q: str = "", admin: User = Depends(current_admin), db: Session
             "created_at": _iso(a.created_at),
             "partner": partners[a.partner_id].name if a.partner_id in partners else None,
             "partner_id": a.partner_id, "referral_code": a.referral_code,
-            "members": [{"id": m.id, "email": m.email, "role": m.role, "last_seen_at": _iso(m.last_seen_at)}
-                        for m in members],
+            "members": [{"id": m.id, "email": m.email, "role": m.role, "last_seen_at": _iso(m.last_seen_at),
+                         "ai": AA.beskrivning(db, m)} for m in members],
             "readings": sum(use.get(m.id, 0) for m in members),
         })
     unassigned = [{"id": u.id, "email": u.email, "role": u.role, "created_at": _iso(u.created_at),
-                   "readings": use.get(u.id, 0)} for u in by_account.get("", [])]
+                   "readings": use.get(u.id, 0), "ai": AA.beskrivning(db, u)} for u in by_account.get("", [])]
     return {"rows": rows, "without_account": unassigned}
 
 
@@ -451,6 +452,8 @@ def update_account(account_id: str, body: AccountIn, admin: User = Depends(curre
 class MemberIn(BaseModel):
     account_id: str | None = None
     role: str | None = None
+    ai_moduler: list[str] | None = None        # AI-modulerna användaren får (ai_access.MODULER)
+    ai_grundregel: bool = False                # True: släpp den egna listan och följ tjänstens grundregel
 
 
 @router.put("/users/{user_id}")
@@ -470,8 +473,34 @@ def update_user(user_id: str, body: MemberIn, admin: User = Depends(current_admi
         u.role = body.role
     if body.account_id is not None:
         u.account_id = body.account_id or None
+    from . import ai_access
+    if body.ai_grundregel:
+        u.ai_moduler = None
+    elif body.ai_moduler is not None:
+        okanda = [m for m in body.ai_moduler if m not in ai_access.MODULER]
+        if okanda:
+            raise HTTPException(400, "Okänd AI-modul: " + ", ".join(okanda))
+        u.ai_moduler = [m for m in ai_access.MODULER if m in body.ai_moduler]
     db.commit()
-    return {"ok": True}
+    return {"ok": True, "ai": ai_access.beskrivning(db, u)}
+
+
+class AiRegelIn(BaseModel):
+    kraver_behorighet: bool
+
+
+@router.get("/ai-behorighet")
+def ai_behorighet(admin: User = Depends(current_admin), db: Session = Depends(get_db)):
+    """Tjänstens grundregel för AI och modulerna som går att släppa på."""
+    from . import ai_access
+    return {"kraver_behorighet": ai_access.kraver_behorighet(db), "moduler": ai_access.MODULER}
+
+
+@router.put("/ai-behorighet")
+def satt_ai_behorighet(body: AiRegelIn, admin: User = Depends(current_admin), db: Session = Depends(get_db)):
+    from . import ai_access
+    ai_access.satt_grundregel(db, body.kraver_behorighet, admin.id)
+    return {"kraver_behorighet": body.kraver_behorighet, "moduler": ai_access.MODULER}
 
 
 class PartnerIn(BaseModel):
@@ -1030,3 +1059,50 @@ def api_budget_reset(admin: User = Depends(current_admin), db: Session = Depends
     from . import api_budget
     api_budget.save(db, {"reset_at": dt.datetime.now(dt.timezone.utc).isoformat()}, admin.id)
     return api_budget.status(db)
+
+
+# ---------------------------------------------------------------- Salesforce
+class SfStegIn(BaseModel):
+    steg: dict[str, str]
+
+
+@router.get("/salesforce")
+def salesforce_lage(admin: User = Depends(current_admin), db: Session = Depends(get_db)):
+    """Anslutningen till Salesforce, kön och de senaste försöken."""
+    from . import salesforce
+    return salesforce.lage(db)
+
+
+@router.post("/salesforce/skicka")
+def salesforce_skicka(admin: User = Depends(current_admin), db: Session = Depends(get_db)):
+    """Skicka kön nu, i stället för att vänta på bakgrundstråden."""
+    from . import salesforce
+    return {**salesforce.skicka(db, max_rader=200), **salesforce.lage(db)}
+
+
+@router.post("/salesforce/alla")
+def salesforce_alla(admin: User = Depends(current_admin), db: Session = Depends(get_db)):
+    """Köa alla öppna och avgjorda affärer, t.ex. första gången anslutningen slås på."""
+    from . import salesforce
+    from .crm_models import CrmDeal
+    n = 0
+    for d in db.query(CrmDeal).all():
+        salesforce.koa(db, d)
+        n += 1
+    db.commit()
+    return {"koade": n, **salesforce.lage(db)}
+
+
+@router.post("/salesforce/{deal_id}/igen")
+def salesforce_igen(deal_id: str, admin: User = Depends(current_admin), db: Session = Depends(get_db)):
+    from . import salesforce
+    salesforce.igen(db, deal_id)
+    return salesforce.lage(db)
+
+
+@router.put("/salesforce/steg")
+def salesforce_steg(body: SfStegIn, admin: User = Depends(current_admin), db: Session = Depends(get_db)):
+    """Vilket Salesforce-steg varje CRM-steg blir."""
+    from . import salesforce
+    salesforce.satt_steg_karta(db, body.steg, admin.id)
+    return salesforce.lage(db)

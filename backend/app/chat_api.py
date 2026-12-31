@@ -320,7 +320,14 @@ def _kor_agent(db: Session, user: User, channel_id: str, agent_id: str, fraga: s
                 .order_by(ChatMessage.created_at.desc()).limit(13).all())
     historik = [{"roll": x.author_type, "namn": x.author_name, "text": x.text}
                 for x in reversed(tidigare[1:])]
-    res = agents.svara(db, user, agent_id, fraga, historik)
+    from . import ai_access
+    if "agent" in ai_access.moduler(db, user):
+        ai_access.MODUL.set("agent")
+        res = agents.svara(db, user, agent_id, fraga, historik)
+    else:
+        # utan agentbehörighet svarar agenten med vem som kan slå på den, i stället för att tiga
+        res = {"text": ai_access.MODULER["agent"] + " är inte påslagen för ditt konto. En administratör slår på "
+                       "den under Administration, Konton och användare."}
     a = agents.AGENT[agent_id]
     sv = ChatMessage(channel_id=channel_id, author_type="agent", author_id=agent_id,
                      author_name=a["namn"], text=res.get("text") or "",

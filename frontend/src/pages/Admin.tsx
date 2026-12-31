@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { t as tr, trf, locale, num as exakt } from "../i18n";
 import { api } from "../api";
+import AdminSalesforce from "../components/AdminSalesforce";
 import { Accounts, Content, Crm, Experiments, Heatmap, Partners } from "../components/AdminBusiness";
 import { Messages } from "../components/AdminMessages";
 import { AgentRecipes, Corrections, Learning, LearnedRules, Readings, RulesMoved } from "../components/AdminReading";
@@ -23,7 +24,7 @@ import { ApiBudget } from "../components/AdminApiBudget";
  */
 
 type Section = "overblick" | "lasningar" | "rattelser" | "inlarning" | "recept" | "regler_larda" | "regler" | "antaganden"
-  | "konton" | "partners" | "crm" | "meddelanden" | "innehall" | "prov" | "heatmap" | "system" | "ai_kostnad";
+  | "konton" | "partners" | "crm" | "salesforce" | "meddelanden" | "innehall" | "prov" | "heatmap" | "system" | "ai_kostnad";
 
 const SECTIONS: { id: Section; label: string; group: string; lead: string }[] = [
   { id: "overblick", label: "Överblick", group: "Läsningen", lead: "Hur läsningen mår, och vad som väntar på någon." },
@@ -37,6 +38,7 @@ const SECTIONS: { id: Section; label: string; group: string; lead: string }[] = 
   { id: "konton", label: "Konton", group: "Företaget", lead: "Kontona, deras planer och vad de betalar. Ingenting här når läsningen." },
   { id: "partners", label: "Partners", group: "Företaget", lead: "Vilka som hänvisat kunder, vad de tjänat på det, och vad som är utbetalt." },
   { id: "crm", label: "Kundvård", group: "Företaget", lead: "Anteckningar per konto: vad som sagts, lovats och väntar." },
+  { id: "salesforce", label: "Salesforce", group: "Företaget", lead: "Affärerna i CRM:et registreras i Salesforce så länge det används: anslutningen, kön och vilket steg som blir vilket." },
   { id: "meddelanden", label: "Meddelanden", group: "Företaget", lead: "Det som skrivits på kontaktsidan, och tjänstens egna varningar om AI-budgeten: vem, vad, och om någon svarat." },
   { id: "innehall", label: "Innehåll", group: "Företaget", lead: "Texterna på landningssidan och i dokumentationen, redigerbara utan en driftsättning." },
   { id: "prov", label: "A/B-prov", group: "Företaget", lead: "Två varianter av samma sak, och vilken som gick bäst." },
@@ -287,6 +289,7 @@ export default function AdminPage() {
           {sec === "meddelanden" && <Messages />}
           {sec === "partners" && <Partners />}
           {sec === "crm" && <Crm />}
+          {sec === "salesforce" && <AdminSalesforce />}
           {sec === "innehall" && <Content />}
           {sec === "prov" && <Experiments />}
           {sec === "heatmap" && <Heatmap />}

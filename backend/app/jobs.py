@@ -300,6 +300,8 @@ def run_job(job_id: str) -> None:
         who = drawing.project.owner_id if drawing is not None and drawing.project is not None else None
         from .api_budget import WHO
         WHO.set(who)                 # analysens egen process får det med sig (analysis_worker.analyze_isolated)
+        from .ai_access import MODUL
+        MODUL.set("ritning")
         gs = (job.summary or {}).get("given_scale") or None
         by_hand = {int(gs["page"]): float(gs["meters_per_pdf_point"])} if gs else None
         job.status = "RUNNING"; job.started_at = dt.datetime.now(dt.timezone.utc); job.result_key = result_key

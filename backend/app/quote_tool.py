@@ -280,6 +280,8 @@ def _registrera_crm(db: Session, o: Offer, user: User, total: float | None = Non
     if total is not None:
         deal.value_sek = int(round(total))
     deal.updated_at = dt.datetime.now(dt.timezone.utc)
+    from . import salesforce
+    salesforce.koa(db, deal, o.number or "")
 
 
 STEG = [("start", "Starta offerten"), ("kund", "Välj kund"), ("rader", "Lägg in raderna (importera eller för hand)"),
@@ -874,7 +876,7 @@ def _rader_ur_ritningar(db: Session, o: Offer, p: Project, per_plan: bool, skip_
             if m <= 0:
                 continue
             system = Q.system_ur(des)
-            if system in skip_system:
+            if Q.system_nyckel(system) in skip_system:
                 continue
             dn = row.get("dn")
             andelar = {"": 1.0}
@@ -914,12 +916,48 @@ def _rader_ur_ritningar(db: Session, o: Offer, p: Project, per_plan: bool, skip_
         antal, enhet = round(a["m"], 1), "m"
         if antal <= 0:
             continue
-        out.append({"id": f"ritn:{des}:{dn}:{plan}" + (f":{rum}" if rum else ""), "typ": "artikel", "pos": des,
+        out.append({"id": f"ritn:{des}:{dn}:{plan}" + (f":{rum}" if rum else ""), "typ": "artikel", "pos": des, "dn": dn,
                     "text": f"{des} DN{dn}" if dn else des,
                     "rsk": (art or {}).get("a") or "", "artikel": (art or {}).get("n") or "", "antal": antal,
                     "enhet": enhet, "grupp": {"system": a["system"], "plan": plan, "rum": rum}, "status": "extraherad",
                     "kalla": "ritning " + ", ".join(sorted(a["ritningar"]))[:100], "val": val, "flaggor": flaggor})
     return out
+
+
+def _dn_nyckel(dn) -> str:
+    try:
+        return f"{float(dn):g}"
+    except (TypeError, ValueError):
+        return str(dn or "")
+
+
+def _beskrivningen_per_rum(rader: list[dict[str, Any]], ritn: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Beskrivningens rörposter som fått meter ur ritningarna (id:t slutar på -dn<DN>) delas på rummen med samma
+    andelar som ritningarnas rör i samma system och dimension. Annars räknas rummen bara för de rör beskrivningen
+    inte tar upp."""
+    andelar: dict[tuple, dict[str, float]] = {}
+    for r in ritn:
+        rum = (r.get("grupp") or {}).get("rum") or ""
+        if rum:
+            k = (Q.system_nyckel((r.get("grupp") or {}).get("system")), _dn_nyckel(r.get("dn")))
+            andelar.setdefault(k, {})
+            andelar[k][rum] = andelar[k].get(rum, 0.0) + float(r.get("antal") or 0)
+    ut: list[dict[str, Any]] = []
+    for r in rader:
+        m = re.search(r"-dn(\d+(?:\.\d+)?)$", str(r.get("id") or ""))
+        delar = andelar.get((Q.system_nyckel((r.get("grupp") or {}).get("system")), _dn_nyckel(m.group(1)))) if m else None
+        antal = float(r.get("antal") or 0)
+        if not delar or r.get("typ") != "artikel" or antal <= 0 or (r.get("enhet") or "").lower() != "m":
+            ut.append(r)
+            continue
+        tot = sum(delar.values())
+        for rum, mm in sorted(delar.items()):
+            a = round(antal * mm / tot, 1)
+            if a > 0:
+                ut.append({**r, "id": f"{r['id']}:{rum}", "antal": a, "grupp": {**(r.get("grupp") or {}), "rum": rum},
+                           "flaggor": list(r.get("flaggor") or []) + ["rummets andel ur ritningen: närmaste rumsetikett - "
+                                                                      "kontrollera brytpunkten mellan rummen"]})
+    return ut
 
 
 def _rader_ur_radiatorer(db: Session, o: Offer) -> list[dict[str, Any]]:
@@ -962,8 +1000,11 @@ def _importera(db: Session, o: Offer, p: Project, body: ImportIn, user: User) ->
         nya += _rader_ur_beskrivning(db, o, p, body.spec_ids, regellista)
     if "ritningar" in delar:
         # rör som beskrivningen redan fått meter till ur ritningarna räknas inte två gånger
-        tackt = {r["grupp"]["system"] for r in nya if "-dn" in r["id"] and r.get("grupp", {}).get("system")}
-        nya += _rader_ur_ritningar(db, o, p, body.per_plan, tackt, regellista, per_rum=body.per_rum)
+        tackt = {Q.system_nyckel(r["grupp"]["system"]) for r in nya if "-dn" in r["id"] and r.get("grupp", {}).get("system")}
+        ritn = _rader_ur_ritningar(db, o, p, body.per_plan, set(), regellista, per_rum=body.per_rum)
+        nya += [r for r in ritn if Q.system_nyckel((r.get("grupp") or {}).get("system")) not in tackt]
+        if body.per_rum and tackt:
+            nya = _beskrivningen_per_rum(nya, ritn)
     if "radiatorer" in delar:
         nya += _rader_ur_radiatorer(db, o)
     nya = [_i_langder(r) for r in nya]
@@ -974,6 +1015,7 @@ def _importera(db: Session, o: Offer, p: Project, body: ImportIn, user: User) ->
     have = {r["id"] for r in rows}
     rows += [r for r in fore if r.get("status") == "ny" and r["id"] not in have]
     rows += [r for r in behall.values() if r["id"] not in have and not str(r["id"]).startswith(("tb:", "ritn:", "rad:"))]
+    db.refresh(o, attribute_names=["settings"])     # importen tar tid: det som sparats under tiden (CRM-länken) ska stå kvar
     st = dict(o.settings or {})
     st["import"] = {"tid": dt.datetime.now(dt.timezone.utc).isoformat(), "delar": sorted(delar), "rader": len(nya),
                     "per_plan": body.per_plan, "per_rum": body.per_rum}
