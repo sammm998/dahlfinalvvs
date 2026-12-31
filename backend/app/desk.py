@@ -369,6 +369,8 @@ def tools_contract(user: User = Depends(current_user)):
 @router.post("/ask")
 def ask(body: Ask, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """En fråga till agenten. Modellen väljer verktyg, verktygen svarar ur filerna, ingenting skrivs."""
+    from . import ai_access as _AA
+    _AA.require(db, user, 'agent')
     from .agent import run_turn
     q = (body.fraga or "").strip()
     if not q:
@@ -457,11 +459,13 @@ def _visible(ev: dict) -> dict:
 
 
 @router.post("/ask/stream")
-def ask_stream(body: Ask, user: User = Depends(current_user)):
+def ask_stream(body: Ask, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Samma tur som /ask, men varje steg skickas medan det görs, så att samtalet kan visa det live.
 
     Svaret är en rad JSON per händelse: tanker (modellen funderar), startar (ett verktyg körs), verktyg (vad det
     gav, med sida att visa och bild att lägga i samtalet) och sist klart med hela svaret."""
+    from . import ai_access as _AA
+    _AA.require(db, user, 'agent')
     import queue
     import threading
     from fastapi.responses import StreamingResponse

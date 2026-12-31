@@ -430,6 +430,8 @@ class ProjectAsk(BaseModel):
 def project_agent(project_id: str, body: ProjectAsk, user: User = Depends(current_user),
                   db: Session = Depends(get_db)):
     """Fråga hela handlingen. Modellen väljer verktyg, verktygen svarar ur det som lästs."""
+    from . import ai_access as _AA
+    _AA.require(db, user, 'agent')
     p = _project(db, user, project_id)
     model = _project_model(db, p)
     from vvs_engine.agent import project_tools as PT

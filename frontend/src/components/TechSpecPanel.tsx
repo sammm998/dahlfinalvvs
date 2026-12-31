@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useAiModul } from "../aiBehorighet";
 import { api } from "../api";
 import SpecAnalysis from "./SpecAnalysis";
 import { t as tr, trf, locale } from "../i18n";
@@ -81,7 +82,9 @@ export default function TechSpecPanel({ project, source = "tb" }: { project: any
   const [qEdit, setQEdit] = useState<Record<string, string>>({});
   const [qSaved, setQSaved] = useState<Record<string, string>>({});
   const brandFile = useRef<HTMLInputElement>(null);
-  const [aiOn, setAiOn] = useState<boolean>(() => { try { return localStorage.getItem("vvs.tb.ai") !== "0"; } catch { return true; } });
+  const [aiOnSaved, setAiOn] = useState<boolean>(() => { try { return localStorage.getItem("vvs.tb.ai") !== "0"; } catch { return true; } });
+  const aiTillat = useAiModul("beskrivning");
+  const aiOn = aiOnSaved && aiTillat;
   const [aiBusy, setAiBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const catFile = useRef<HTMLInputElement>(null);
@@ -237,8 +240,9 @@ export default function TechSpecPanel({ project, source = "tb" }: { project: any
           <label className="pick" htmlFor={ifc ? "ifc-file" : "tspec-file"}>{ifc ? tr("Välj lista eller modell…") : tr("Välj beskrivning (PDF)…")}</label>
           {ifc && <button className="secondary small" onClick={() => setPasteOpen(!pasteOpen)}>{tr("Klistra in mejltext")}</button>}
           <label className="check small" title={tr("Letar efter det läsaren kan ha missat och väljer rätt artikel i katalogen där det finns flera. Bara text och bara det osäkra skickas, så det kostar några öre per beskrivning ur den gemensamma budgeten.")}>
-            <input type="checkbox" checked={aiOn} onChange={(e) => toggleAi(e.target.checked)} />{tr("AI-kontroll")}
+            <input type="checkbox" checked={aiOn} disabled={!aiTillat} onChange={(e) => toggleAi(e.target.checked)} />{tr("AI-kontroll")}
           </label>
+          {!aiTillat && <span className="muted small">{tr("AI är inte påslagen för ditt konto - en administratör slår på den.")}</span>}
           <button onClick={upload} disabled={busy || aiBusy}>{aiBusy ? tr("AI-kontroll…") : busy ? tr("Läser…") : ifc ? tr("Läs modellen") : tr("Läs beskrivningen")}</button>
         </div>
       </div>
@@ -324,7 +328,8 @@ export default function TechSpecPanel({ project, source = "tb" }: { project: any
                 </span>
               ) : <span className="muted small">{ifc ? tr("Inte körd. Väljer artikel i katalogen där det finns flera kandidater – för några öre.") : tr("Inte körd. Letar efter det som kan ha missats och väljer artikel där katalogen har flera – för några öre.")}</span>}
               <span style={{ flex: 1 }} />
-              <button className="secondary small" disabled={aiBusy} onClick={() => runAi()}>
+              {!aiTillat && <span className="muted small">{tr("AI är inte påslagen för ditt konto - en administratör slår på den.")}</span>}
+              <button className="secondary small" disabled={aiBusy || !aiTillat} onClick={() => runAi()}>
                 {aiBusy ? tr("Kör…") : data.ai ? tr("Kör igen") : tr("Kör AI-kontroll")}
               </button>
             </div>

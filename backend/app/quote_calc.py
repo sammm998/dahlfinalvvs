@@ -346,6 +346,11 @@ def system_ur(kod: str) -> str:
     return m.group(1) if m else ""
 
 
+def system_nyckel(system: str) -> str:
+    """Samma system oavsett hur numret skrivs: beskrivningens VS01 och ritningens VS1 är samma system."""
+    return re.sub(r"(?<=[A-ZÅÄÖ])0+(?=\d)", "", (system or "").strip().upper())
+
+
 # ---------------------------------------------------------------- rörmeter per rum
 RUM_RADIE_PT = 250.0      # längre än så från närmaste rumsetikett: röret ligger inte i något namngivet rum
 UTANFOR_RUM = "utanför namngivna rum"

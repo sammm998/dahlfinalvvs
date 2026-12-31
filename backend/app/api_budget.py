@@ -368,7 +368,9 @@ def blocked(model: str | None = None, db=None) -> str | None:
             return EXHAUSTED
         if model is not None and price_for(model, cfg["prices"]) is None:
             return f"Priset för {model} saknas i prislistan - fyll i det under Administration."
-        return None
+        # AI-behörigheten per användare: den som saknar modulen når inte modellen, vilken ingång det än är
+        from . import ai_access
+        return ai_access.blocked(db, WHO.get(), ai_access.MODUL.get())
     except SQLAlchemyError:
         # a database that cannot be read stops more than this; what is known about the price still holds
         log.warning("API-reskontran kunde inte läsas", exc_info=True)

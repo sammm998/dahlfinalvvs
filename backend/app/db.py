@@ -160,6 +160,8 @@ class User(Base):
     account_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(255), default="")
     last_seen_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # AI-modulerna användaren fått (ai_access.py); None följer tjänstens grundregel
+    ai_moduler: Mapped[list | None] = mapped_column(JSON, nullable=True)
     projects: Mapped[list["Project"]] = relationship(back_populates="owner")
 
 
@@ -1021,6 +1023,7 @@ _ADDED_COLUMNS = (
     ("projects", "abt_variant", "VARCHAR(16) DEFAULT ''"),
     ("api_spend", "user_id", "VARCHAR(32) DEFAULT ''"),
     ("tech_specs", "ai", "JSON"),
+    ("users", "ai_moduler", "JSON"),
     ("tech_specs", "source", "VARCHAR(8) DEFAULT 'tb'"),
     ("api_spend", "user_email", "VARCHAR(255) DEFAULT ''"),
     ("projects", "quantity_priority", "VARCHAR(16) DEFAULT 'flagga'"),
